@@ -17,6 +17,10 @@ namespace Avalonia.FreeDesktop.DBusIme.IBus
         private InputContext? _context;
         private string _preeditText = "";
         private int _preeditCursor;
+        private bool _preeditVisible;
+        private TextInputMethodClient? _preeditClient;
+        // What the client was last given, or null when it may show something else by now.
+        private string? _deliveredPreedit;
         private int _insideReset;
 
         public IBusX11TextInputMethod(DBusConnection connection) : base(connection, "org.freedesktop.portal.IBus") { }
@@ -36,23 +40,47 @@ namespace Avalonia.FreeDesktop.DBusIme.IBus
             return true;
         }
 
-        private void OnHidePreedit()
+        internal void OnHidePreedit()
         {
-            if (Client?.SupportsPreedit != true || string.IsNullOrEmpty(_preeditText))
+            _preeditVisible = false;
+            DeliverPreedit();
+        }
+
+        internal void OnShowPreedit()
+        {
+            _preeditVisible = true;
+            DeliverPreedit();
+        }
+
+        // The engine keeps a hidden preedit and can show it again without sending it again.
+        private void DeliverPreedit()
+        {
+            ForgetPreeditOfOtherClient();
+
+            var preedit = _preeditVisible ? _preeditText : "";
+
+            if (Client is null || preedit == _deliveredPreedit)
             {
                 return;
             }
 
-            _preeditText = "";
-
-            Client?.SetPreeditText(_preeditText, 0);
+            _deliveredPreedit = preedit;
+            DeliverComposition(preedit, preedit.Length > 0 ? _preeditCursor : 0);
         }
 
-        private void OnShowPreedit()
+        private void ForgetPreeditOfOtherClient()
         {
+            if (ReferenceEquals(_preeditClient, Client))
+            {
+                return;
+            }
+
+            _preeditClient = Client;
+            _preeditText = "";
+            _deliveredPreedit = "";
         }
 
-        private void OnUpdatePreedit((VariantValue Text, uint CursorPos, bool Visible) preeditComponents)
+        internal void OnUpdatePreedit((VariantValue Text, uint CursorPos, bool Visible) preeditComponents)
         {
             string? preeditText;
             
@@ -65,19 +93,17 @@ namespace Avalonia.FreeDesktop.DBusIme.IBus
                 preeditText = "";
             }
 
-            if (Client?.SupportsPreedit != true || preeditText == _preeditText)
-            {
-                return;
-            }
-            
+            ForgetPreeditOfOtherClient();
+
             _preeditText = preeditText;
 
             _preeditCursor = !string.IsNullOrEmpty(_preeditText) ?
                 Utf16Utils.CharacterOffsetToStringOffset(_preeditText,
                     (int)Math.Min(preeditComponents.CursorPos, int.MaxValue), false) :
                 0;
-            
-            Client.SetPreeditText(_preeditText, _preeditCursor);
+
+            _preeditVisible = preeditComponents.Visible;
+            DeliverPreedit();
         }
 
         private void OnForwardKey((uint keyval, uint keycode, uint state) k)
@@ -100,7 +126,7 @@ namespace Avalonia.FreeDesktop.DBusIme.IBus
             });
         }
 
-        private void OnCommitText(VariantValue variantItem)
+        internal void OnCommitText(VariantValue variantItem)
         {
             if (_insideReset > 0)
             {
@@ -110,6 +136,10 @@ namespace Avalonia.FreeDesktop.DBusIme.IBus
                 // check if we have any pending Reset calls and ignore the signal here
                 return;
             }
+
+            // The commit ends the composition, so the same text is a new preedit when it comes again.
+            _preeditText = "";
+            _deliveredPreedit = null;
 
             if (variantItem.Count >= 3 && variantItem.GetItem(2) is { Type: VariantValueType.String } stringItem)
                 FireCommit(stringItem.GetString());

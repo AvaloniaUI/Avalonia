@@ -13,6 +13,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Input.TextInput;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
@@ -3626,6 +3627,170 @@ namespace Avalonia.Controls.UnitTests
 
         private static (int Start, int End) ImeSpan(ITextView nav, ITextRange range)
             => (ImeOffset(nav, range.Start), ImeOffset(nav, range.End));
+
+        [Fact]
+        public void DeliverComposition_Composes_In_The_Document_Of_A_Structured_Client()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "ab", CaretIndex = 2 };
+            textBox.ApplyTemplate();
+
+            var client = GetInputMethodClient(textBox);
+
+            // A structured client still reports preedit support, so backends gating on it keep
+            // delivering composition text.
+            Assert.True(client.SupportsPreedit);
+
+            client.DeliverComposition("かな", 2);
+            Assert.Equal("abかな", textBox.Text);
+            Assert.NotNull(((IStructuredTextInput)client).CompositionRange);
+
+            client.DeliverComposition(null, null);
+            Assert.Equal("ab", textBox.Text);
+        }
+
+        [Fact]
+        public void CommitComposition_Commits_A_Structured_Client_In_One_Change()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "ab", CaretIndex = 2 };
+            textBox.ApplyTemplate();
+
+            var client = GetInputMethodClient(textBox);
+            client.DeliverComposition("かな", 2);
+
+            var changes = 0;
+            ((IStructuredTextInput)client).Document.TextChanged += (_, _) => changes++;
+
+            Assert.True(client.CommitComposition("仮名"));
+
+            Assert.Equal("ab仮名", textBox.Text);
+            Assert.Equal(1, changes);
+            Assert.Null(((IStructuredTextInput)client).CompositionRange);
+        }
+
+        [Fact]
+        public void CommitComposition_Leaves_A_Legacy_Client_To_The_Caller()
+        {
+            var client = new Mock<TextInputMethodClient>();
+            client.SetupGet(c => c.SupportsPreedit).Returns(true);
+
+            // The caller then sends the result as text input, as it did before.
+            Assert.False(client.Object.CommitComposition("x"));
+            client.Verify(c => c.SetPreeditText(null, null));
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData(null)]
+        public void CommitComposition_Without_A_Result_Cancels_The_Composition(string? result)
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "ab", CaretIndex = 2 };
+            textBox.ApplyTemplate();
+
+            var client = GetInputMethodClient(textBox);
+            client.DeliverComposition("かな", 2);
+
+            Assert.True(client.CommitComposition(result));
+
+            Assert.Equal("ab", textBox.Text);
+            Assert.Null(((IStructuredTextInput)client).CompositionRange);
+        }
+
+        [Theory]
+        [InlineData("仮名", "仮名")]
+        [InlineData(null, "かな")]
+        public void A_Composition_Result_Can_Be_Rejected_By_A_TextInput_Handler(string? result, string expected)
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox
+            {
+                Template = CreateTemplate(), Text = "abcd", SelectionStart = 1, SelectionEnd = 3
+            };
+            textBox.ApplyTemplate();
+
+            var inputs = new List<string?>();
+            textBox.AddHandler(InputElement.TextInputEvent, (_, e) =>
+            {
+                inputs.Add(e.Text);
+                e.Handled = true;
+            }, RoutingStrategies.Tunnel);
+
+            var structured = GetStructured(textBox);
+            structured.SetCompositionText("かな", 2);
+            structured.CommitComposition(result);
+
+            Assert.Equal(new[] { expected }, inputs);
+            Assert.Equal("abcd", textBox.Text);
+            Assert.Equal((1, 3), (textBox.SelectionStart, textBox.SelectionEnd));
+            Assert.Null(structured.CompositionRange);
+        }
+
+        [Fact]
+        public void A_Composition_Result_Is_Raised_As_Text_Input_Once()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "x", CaretIndex = 1 };
+            textBox.ApplyTemplate();
+
+            var inputs = new List<string?>();
+            textBox.AddHandler(InputElement.TextInputEvent, (_, e) => inputs.Add(e.Text),
+                RoutingStrategies.Bubble, handledEventsToo: true);
+
+            var structured = GetStructured(textBox);
+
+            structured.CommitComposition("a");
+            structured.SetCompositionText("かな", 1);
+            structured.CommitComposition(null);
+
+            Assert.Equal(new[] { "a", "かな" }, inputs);
+            Assert.Equal("xaかな", textBox.Text);
+            // Ending the composition with its text as it is leaves the caret where it was.
+            Assert.Equal(3, textBox.CaretIndex);
+
+            structured.SetCompositionText("k", 1);
+            structured.CommitComposition("漢");
+            Assert.Equal(new[] { "a", "かな", "漢" }, inputs);
+            Assert.Equal("xaか漢な", textBox.Text);
+
+            // Marking committed text and letting go of it types nothing.
+            var scope = structured.Document.GetLinearScope(structured.Document.DocumentStart);
+            structured.CompositionRange = scope.GetRange(0, 2);
+            structured.CommitComposition(null);
+            Assert.Equal(3, inputs.Count);
+
+            structured.CompositionRange = scope.GetRange(0, 2);
+            structured.CommitComposition("Z");
+            Assert.Equal("Zか漢な", textBox.Text);
+            Assert.Equal(1, textBox.CaretIndex);
+        }
+
+        [Fact]
+        public void A_TextInput_Handler_Can_Insert_Something_Else_For_A_Composition_Result()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "x", CaretIndex = 1 };
+            textBox.ApplyTemplate();
+            textBox.AddHandler(InputElement.TextInputEvent, (_, e) =>
+            {
+                textBox.Text = "other";
+                e.Handled = true;
+            }, RoutingStrategies.Tunnel);
+
+            var structured = GetStructured(textBox);
+            structured.SetCompositionText("かな", 2);
+            structured.CommitComposition("仮名");
+
+            Assert.Equal("other", textBox.Text);
+            Assert.Null(structured.CompositionRange);
+        }
 
         private static TestServices FocusServices => TestServices.MockThreadingInterface.With(
             keyboardDevice: () => new KeyboardDevice(),

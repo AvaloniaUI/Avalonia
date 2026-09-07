@@ -277,7 +277,7 @@ partial class AvaloniaView
                     selectedRange.Location, markedText);
 
             _markedText = markedText;
-            _client.SetPreeditText(markedText);
+            _client.DeliverComposition(markedText, null);
         }
 
         void IUITextInput.UnmarkText()
@@ -287,7 +287,21 @@ partial class AvaloniaView
                 return;
             var commitString = _markedText;
             _markedText = null;
-            _client.SetPreeditText(null);
+            // A structured client keeps the marked text in its document and commits it there in one
+            // change; any other client gets it as text input.
+            bool committed;
+            // UIKit makes this change itself, so its input delegate must not hear of it.
+            _isInUpdate = true;
+            try
+            {
+                committed = _client.CommitComposition(commitString);
+            }
+            finally
+            {
+                _isInUpdate = false;
+            }
+            if (committed)
+                return;
             if (string.IsNullOrWhiteSpace(commitString))
                 return;
             TextInput(commitString);

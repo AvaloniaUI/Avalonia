@@ -34,6 +34,8 @@ namespace Avalonia.Controls
         private bool _compositionHasText;
         private bool _compositionUndoStepTaken;
         private bool _applyingEdit;
+        private bool _committing;
+        private bool _commitsTextAsItIs;
         private IReadOnlyList<TextInputDecoration> _inputDecorations = Array.Empty<TextInputDecoration>();
 
         public event EventHandler? CompositionChanged;
@@ -120,12 +122,6 @@ namespace Avalonia.Controls
         public override bool SupportsSurroundingText => true;
 
         internal bool HasActiveComposition => _composition is not null;
-
-        /// <summary>
-        /// Whether the input method has set the composition's text. False while it only marked committed
-        /// text as the composition.
-        /// </summary>
-        internal bool HasComposedText => _composition is not null && _compositionHasText;
 
         private TextBoxTextView View =>
             _view ?? throw new InvalidOperationException("The input method client is not attached to a TextBox.");
@@ -380,32 +376,72 @@ namespace Avalonia.Controls
                 return;
             }
 
-            if (_composition is null)
+            var result = text;
+            if (result is null && _composition is not null && _compositionHasText)
             {
-                // A result without a composition is committed where the selection is, as typed text.
-                if (!string.IsNullOrEmpty(text) && !parent.IsReadOnly)
+                result = Document.GetText(_composition);
+            }
+
+            if (string.IsNullOrEmpty(result) || parent.IsReadOnly)
+            {
+                if (text is not null && _composition is not null)
                 {
-                    var selection = View.GetSelection();
-                    if (Apply(Document.GetOffset(selection.Start), Document.GetOffset(selection.End), text,
-                            startsUndoStep: true) is { } caret)
-                    {
-                        MoveCaret(caret);
-                    }
+                    ReplaceComposition(text);
                 }
 
+                EndComposition();
                 return;
             }
 
-            if (text is not null && !parent.IsReadOnly)
+            // The result is text input like any other, so handlers can observe, change or reject it.
+            // The control answers with CommitTextInput.
+            _committing = true;
+            _commitsTextAsItIs = text is null;
+            try
             {
-                var (start, end) = Document.GetOffsets(_composition);
-                if (Apply(start, end, text, startsUndoStep: !_compositionUndoStepTaken) is { } caret)
-                {
-                    MoveCaret(caret);
-                }
+                RaiseTextInput(parent, result);
+            }
+            finally
+            {
+                _committing = false;
+                _commitsTextAsItIs = false;
+            }
+
+            // Still composing means that a handler rejected the result.
+            CancelComposition();
+        }
+
+        /// <summary>
+        /// Commits text input as the result of the composition.
+        /// </summary>
+        /// <returns>False when the text is not a composition's result, and nothing was changed.</returns>
+        internal bool CommitTextInput(string text)
+        {
+            if (_parent is not { ComposesInDocument: true } parent || _composition is null ||
+                !(_compositionHasText || _committing))
+            {
+                return false;
+            }
+
+            using var _ = parent.BeginChange();
+
+            // Ending a composition with its text as it is leaves the caret where the input method put it.
+            if (!_commitsTextAsItIs || Document.GetText(_composition) != text)
+            {
+                ReplaceComposition(text);
             }
 
             EndComposition();
+            return true;
+        }
+
+        private void ReplaceComposition(string text)
+        {
+            var (start, end) = Document.GetOffsets(_composition!);
+            if (Apply(start, end, text, startsUndoStep: !_compositionUndoStepTaken) is { } caret)
+            {
+                MoveCaret(caret);
+            }
         }
 
         IReadOnlyList<TextInputDecoration> IStructuredTextInput.InputDecorations => _inputDecorations;
@@ -669,6 +705,11 @@ namespace Avalonia.Controls
                 return;
             }
 
+            RaiseTextInput(parent, text);
+        }
+
+        private static void RaiseTextInput(TextBox parent, string text)
+        {
             parent.RaiseEvent(new TextInputEventArgs
             {
                 RoutedEvent = InputElement.TextInputEvent,

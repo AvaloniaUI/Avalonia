@@ -55,8 +55,13 @@ namespace Avalonia.Input.TextInput
         /// <summary>
         /// Ends the composition. A non-null <paramref name="text"/> replaces the composition first, so a
         /// result that differs from the last composition text arrives as one change rather than as a
-        /// cancellation followed by an insertion; the caret then follows the committed text.
+        /// cancellation followed by an insertion; the caret then follows the committed text. Null commits
+        /// the composition text as it is and leaves the caret alone.
         /// </summary>
+        /// <remarks>
+        /// The committed text is text input to the control, which can change or reject it. Rejecting it
+        /// cancels the composition.
+        /// </remarks>
         void CommitComposition(string? text);
 
         /// <summary>

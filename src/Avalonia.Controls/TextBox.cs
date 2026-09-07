@@ -1474,11 +1474,7 @@ namespace Avalonia.Controls
             {
                 // An input method can deliver its result as typed text before it clears the preedit, so
                 // text that arrives while it composes is that result.
-                if (_imClient.HasComposedText && !string.IsNullOrEmpty(SanitizeInputText(e.Text)))
-                {
-                    ((IStructuredTextInput)_imClient).CommitComposition(e.Text);
-                }
-                else
+                if (string.IsNullOrEmpty(SanitizeInputText(e.Text)) || !_imClient.CommitTextInput(e.Text!))
                 {
                     HandleTextInput(e.Text);
                 }
