@@ -40,8 +40,6 @@ namespace Avalonia.Win32.Input.Tsf
             }
         }
 
-        public static void Clear(IntPtr hwnd) => Apply(hwnd, TextInputContentType.Normal);
-
         private static int Map(TextInputContentType contentType) => contentType switch
         {
             TextInputContentType.Alpha => IS_ALPHANUMERIC_HALFWIDTH,
