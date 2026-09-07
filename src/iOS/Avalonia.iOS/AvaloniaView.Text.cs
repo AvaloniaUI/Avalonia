@@ -28,6 +28,15 @@ public partial class AvaloniaView
 
     private bool IsDrivingText => CurrentAvaloniaResponder is TextInputResponder t && ReferenceEquals(t.NextResponder, this);
 
+    // Commits the marked text before a key that acts on the text reaches the control.
+    internal void FinishComposition()
+    {
+        if (IsDrivingText)
+        {
+            ((TextInputResponder)CurrentAvaloniaResponder!).FinishComposition();
+        }
+    }
+
     void ITextInputMethodImpl.SetClient(TextInputMethodClient? client)
     {
         _client = client;

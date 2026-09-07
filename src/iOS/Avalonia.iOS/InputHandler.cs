@@ -239,6 +239,10 @@ internal sealed class InputHandler
             if (key == Key.None)
                 continue;
 
+            if (p.Phase is UIPressPhase.Began or UIPressPhase.Changed or UIPressPhase.Stationary
+                && !IsModifierKey(key))
+                _view.FinishComposition();
+
             var ev = new RawKeyEventArgs(KeyboardDevice.Instance!, Ts(evt), Root,
                 p.Phase switch
                 {
@@ -267,6 +271,10 @@ internal sealed class InputHandler
 
         return handled;
     }
+
+    private static bool IsModifierKey(Key key) => key
+        is Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl
+        or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin or Key.CapsLock;
 
     public void Handle(UISwipeGestureRecognizer recognizer)
     {
