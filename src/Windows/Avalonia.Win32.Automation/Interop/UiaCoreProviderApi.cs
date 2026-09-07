@@ -87,5 +87,27 @@ namespace Avalonia.Win32.Automation.Interop
 
         [LibraryImport("UIAutomationCore.dll", StringMarshalling = StringMarshalling.Utf8)]
         public static partial int UiaDisconnectProvider(IRawElementProviderSimple? provider);
+
+        /// <summary>The object that stands for a text attribute the provider does not support.</summary>
+        public static object GetReservedNotSupportedValue()
+        {
+            Marshal.ThrowExceptionForHR(UiaGetReservedNotSupportedValue(out var value));
+            return value;
+        }
+
+        /// <summary>The object that stands for a text attribute that varies across a range.</summary>
+        public static object GetReservedMixedAttributeValue()
+        {
+            Marshal.ThrowExceptionForHR(UiaGetReservedMixedAttributeValue(out var value));
+            return value;
+        }
+
+        [LibraryImport("UIAutomationCore.dll")]
+        private static partial int UiaGetReservedNotSupportedValue(
+            [MarshalUsing(typeof(ComInterfaceMarshaller<object>))] out object value);
+
+        [LibraryImport("UIAutomationCore.dll")]
+        private static partial int UiaGetReservedMixedAttributeValue(
+            [MarshalUsing(typeof(ComInterfaceMarshaller<object>))] out object value);
     }
 }

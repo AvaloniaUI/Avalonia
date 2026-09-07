@@ -11,6 +11,7 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls.Automation.Peers;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Avalonia.Win32.Automation.Interop;
 using AAP = Avalonia.Automation.Provider;
 using UIA = Avalonia.Win32.Automation.Interop;
@@ -71,6 +72,8 @@ namespace Avalonia.Win32.Automation
             s_nodes.Add(peer, this);
             peer.ChildrenChanged += OnPeerChildrenChanged;
             peer.PropertyChanged += OnPeerPropertyChanged;
+            peer.TextChanged += OnPeerTextChanged;
+            peer.TextSelectionChanged += OnPeerTextSelectionChanged;
 
             if (peer.GetProvider<AAP.IEmbeddedRootProvider>() is { } embeddedRoot)
                 embeddedRoot.FocusChanged += OnEmbeddedRootFocusChanged;
@@ -82,6 +85,48 @@ namespace Avalonia.Win32.Automation
         public virtual Rect GetBoundingRectangle()
         {
             return InvokeSync(() => Peer.ToScreen(Peer.GetBoundingRectangle()) ?? default);
+        }
+
+        // Converts text-range rectangles (in the coordinates of the visual root) to a flat screen-pixel
+        // [x, y, w, h, ...] array, as UIA GetBoundingRectangles expects.
+        internal double[] PointsToScreen(IReadOnlyList<Rect> rects)
+        {
+            return InvokeSync(() =>
+            {
+                if (Peer.GetVisualRoot() is not { } root)
+                    return Array.Empty<double>();
+
+                var result = new double[rects.Count * 4];
+                for (var i = 0; i < rects.Count; i++)
+                {
+                    if (root.ToScreen(rects[i]) is not { } screen)
+                        return Array.Empty<double>();
+
+                    result[i * 4] = screen.X;
+                    result[i * 4 + 1] = screen.Y;
+                    result[i * 4 + 2] = screen.Width;
+                    result[i * 4 + 3] = screen.Height;
+                }
+
+                return result;
+            });
+        }
+
+        // Converts a screen-pixel point to the coordinates of the visual root (the inverse of
+        // PointsToScreen), for UIA RangeFromPoint hit-testing. Null when the element is not on screen.
+        internal Point? PointFromScreen(double x, double y)
+        {
+            return InvokeSync<Point?>(() =>
+            {
+                if (Peer.GetVisualRoot() is not ControlAutomationPeer root ||
+                    root.Owner.GetPresentationSource()?.RootVisual is not { } rootVisual)
+                {
+                    return null;
+                }
+
+                // The visual root and not the window, which can have a transform of its own.
+                return rootVisual.PointToClient(new PixelPoint((int)x, (int)y));
+            });
         }
 
         public virtual IRawElementProviderFragmentRoot? GetFragmentRoot()
@@ -96,6 +141,8 @@ namespace Avalonia.Win32.Automation
         {
             AutomationNode? ThisIfPeerImplementsProvider<T>() => InvokeSync(() => Peer.GetProvider<T>()) is object ? this : null;
 
+            AutomationNode? ThisIfTextIsAvailable<T>() => InvokeSync(() => !Peer.IsPassword() && Peer.GetProvider<T>() is not null) ? this : null;
+
             return (UiaPatternId)patternId switch
             {
                 UiaPatternId.ExpandCollapse => ThisIfPeerImplementsProvider<AAP.IExpandCollapseProvider>(),
@@ -105,6 +152,8 @@ namespace Avalonia.Win32.Automation
                 UiaPatternId.ScrollItem => this,
                 UiaPatternId.Selection => ThisIfPeerImplementsProvider<AAP.ISelectionProvider>(),
                 UiaPatternId.SelectionItem => ThisIfPeerImplementsProvider<AAP.ISelectionItemProvider>(),
+                UiaPatternId.Text => ThisIfTextIsAvailable<AAP.ITextProvider>(),
+                UiaPatternId.Text2 => ThisIfTextIsAvailable<AAP.ITextProvider2>(),
                 UiaPatternId.Toggle => ThisIfPeerImplementsProvider<AAP.IToggleProvider>(),
                 UiaPatternId.Value => ThisIfPeerImplementsProvider<AAP.IValueProvider>(),
                 _ => null,
@@ -234,7 +283,9 @@ namespace Avalonia.Win32.Automation
                 DispatcherPriority.Input);
         }
 
-        protected void InvokeSync(Action action)
+        // protected internal so the text-range provider (a separate COM object) can marshal its
+        // cross-platform calls onto the UI thread - UIA invokes those on its own thread.
+        protected internal void InvokeSync(Action action)
         {
             if (Dispatcher.UIThread.CheckAccess())
                 action();
@@ -242,7 +293,7 @@ namespace Avalonia.Win32.Automation
                 Dispatcher.UIThread.InvokeAsync(action).Wait();
         }
 
-        protected T InvokeSync<T>(Func<T> func)
+        protected internal T InvokeSync<T>(Func<T> func)
         {
             if (Dispatcher.UIThread.CheckAccess())
                 return func();
@@ -335,6 +386,18 @@ namespace Avalonia.Win32.Automation
             {
                 RaiseLiveRegionChanged();
             }
+        }
+
+        // UIA text events carry no payload; clients re-query the text pattern after the event.
+        private void OnPeerTextChanged(object? sender, EventArgs e) => RaiseTextEvent(UiaEventId.Text_TextChanged);
+
+        private void OnPeerTextSelectionChanged(object? sender, EventArgs e) => RaiseTextEvent(UiaEventId.Text_TextSelectionChanged);
+
+        private void RaiseTextEvent(UiaEventId id)
+        {
+            // Masked text has no text pattern to query again.
+            if (!Peer.IsPassword())
+                UiaCoreProviderApi.UiaRaiseAutomationEvent(this, (int)id);
         }
 
         private void OnEmbeddedRootFocusChanged(object? sender, EventArgs e)
