@@ -1,15 +1,16 @@
 using System;
-using System.Diagnostics;
+using System.Threading;
 using Avalonia.Browser.Interop;
 using Avalonia.Rendering;
-using Avalonia.Threading;
 
 namespace Avalonia.Browser.Rendering;
 
 internal class BrowserRenderTimer : IRenderTimer
 {
-    private Action<TimeSpan>? _tick;
-    private bool _started;
+    private readonly object _lock = new();
+    private volatile Action<TimeSpan>? _tick;
+    private SynchronizationContext? _timerContext;
+    private int _timerThreadId = -1;
 
     public BrowserRenderTimer(bool isBackground)
     {
@@ -25,26 +26,54 @@ internal class BrowserRenderTimer : IRenderTimer
             if (!BrowserWindowingPlatform.IsThreadingEnabled)
                 StartOnThisThread();
 
-            _tick = value;
+            lock (_lock)
+            {
+                _tick = value;
+
+                // Setting null needs no action: the animation frame loop stops on its next frame.
+                if (value is not null)
+                    RequestAnimationFrames();
+            }
         }
         get => _tick;
     }
 
+    /// <summary>
+    /// Binds the timer to the current thread, which requests and receives animation frames.
+    /// </summary>
     public void StartOnThisThread()
     {
-        if (!_started)
+        lock (_lock)
         {
-            _started = true;
-            TimerHelper.AnimationFrame += RenderFrameCallback;
-            TimerHelper.RunAnimationFrames();
+            if (_timerThreadId != -1)
+                return;
+
+            _timerThreadId = Environment.CurrentManagedThreadId;
+            _timerContext = SynchronizationContext.Current;
+            TimerHelper.AnimationFrame = RenderFrameCallback;
+
+            if (_tick is not null)
+                RequestAnimationFrames();
         }
     }
 
-    private void RenderFrameCallback(double timestamp)
+    private void RequestAnimationFrames()
     {
-        if (_tick is { } tick)
+        if (_timerThreadId == -1)
         {
-            tick.Invoke(TimeSpan.FromMilliseconds(timestamp));
+            // Not bound yet, StartOnThisThread will start the loop.
+            return;
         }
+
+        if (Environment.CurrentManagedThreadId == _timerThreadId)
+            TimerHelper.RequestAnimationFrames();
+        else
+            _timerContext?.Post(static _ => TimerHelper.RequestAnimationFrames(), null);
+    }
+
+    private bool RenderFrameCallback(double timestamp)
+    {
+        _tick?.Invoke(TimeSpan.FromMilliseconds(timestamp));
+        return _tick is not null;
     }
 }

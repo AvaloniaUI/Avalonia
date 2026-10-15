@@ -5,13 +5,17 @@ namespace Avalonia.Browser.Interop;
 
 internal static partial class TimerHelper
 {
-    [JSImport("TimerHelper.runAnimationFrames", AvaloniaModule.MainModuleName)]
-    public static partial void RunAnimationFrames();
+    [JSImport("TimerHelper.requestAnimationFrames", AvaloniaModule.MainModuleName)]
+    public static partial void RequestAnimationFrames();
 
-    public static Action<double>? AnimationFrame;
+    /// <summary>
+    /// Invoked on each animation frame with its timestamp. Returns true to request the next frame.
+    /// </summary>
+    public static Func<double, bool>? AnimationFrame;
+
     [JSExport]
-    public static void JsExportOnAnimationFrame(double d)
+    public static bool JsExportOnAnimationFrame(double timestamp)
     {
-        AnimationFrame?.Invoke(d);
+        return AnimationFrame?.Invoke(timestamp) ?? false;
     }
 }
