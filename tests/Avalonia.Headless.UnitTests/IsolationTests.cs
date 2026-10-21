@@ -1,67 +1,61 @@
 using System;
-using System.Reflection;
+using System.Threading.Tasks;
 using Avalonia.Threading;
 
 namespace Avalonia.Headless.UnitTests;
 
 public class IsolationTests
 {
-    private static WeakReference<Application> s_previousAppRef;
-    private static WeakReference<Dispatcher> s_previousDispatcherRef;
-
-#if NUNIT
-    [AvaloniaTheory]
-    [TestCase(1), TestCase(2), TestCase(3)]
-#elif XUNIT
-    [AvaloniaTheory]
-    [InlineData(1), InlineData(2), InlineData(3)]
-    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(
-        "Usage",
-        "xUnit1026:Theory methods should use all of their parameters",
-        Justification = "Used to run the test several times with the proper isolation level")]
-#endif
-    public void Application_Instance_Should_Match_Isolation_Level(int runIndex)
+    [Fact]
+    public async Task PerTest_Isolation_Creates_New_Application_And_Dispatcher_For_Each_Dispatch()
     {
-        var currentApp = Application.Current;
-        var currentDispatcher = Dispatcher.UIThread;
+        var ct = TestContext.Current.CancellationToken;
+        await using var session = TestSession.Start(AvaloniaTestIsolationLevel.PerTest);
 
-        if (s_previousAppRef is not null && s_previousDispatcherRef is not null)
+        var (previousAppRef, previousDispatcherRef) = await session.Dispatch(CaptureWeakReferences, ct);
+
+        for (var i = 0; i < 2; i++)
         {
-            var isolationLevel =
-                GetType().Assembly.GetCustomAttribute<AvaloniaTestIsolationAttribute>()?.IsolationLevel ??
-                AvaloniaTestIsolationLevel.PerTest;
-
-            if (isolationLevel == AvaloniaTestIsolationLevel.PerTest)
+            (previousAppRef, previousDispatcherRef) = await session.Dispatch(() =>
             {
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
                 GC.Collect();
 
-                AssertHelper.False(s_previousAppRef.TryGetTarget(out var previousApp),
+                Assert.False(previousAppRef.TryGetTarget(out _),
                     "Previous Application instance should have been collected.");
-                AssertHelper.False(s_previousDispatcherRef.TryGetTarget(out var previousDispatcher),
+                Assert.False(previousDispatcherRef.TryGetTarget(out _),
                     "Previous Dispatcher instance should have been collected.");
 
-                AssertHelper.False(previousApp == currentApp);
-                AssertHelper.False(previousDispatcher == currentDispatcher);
-            }
-            else if (isolationLevel == AvaloniaTestIsolationLevel.PerAssembly)
-            {
-                AssertHelper.True(s_previousAppRef.TryGetTarget(out var previousApp),
-                    "Previous Application instance should still be alive.");
-                AssertHelper.True(s_previousDispatcherRef.TryGetTarget(out var previousDispatcher),
-                    "Previous Dispatcher instance should still be alive.");
-
-                AssertHelper.True(previousApp == currentApp);
-                AssertHelper.True(previousDispatcher == currentDispatcher);
-            }
-            else
-            {
-                throw new InvalidOperationException($"Unknown isolation level: {isolationLevel}");
-            }
+                return CaptureWeakReferences();
+            }, ct);
         }
+    }
 
-        s_previousAppRef = new WeakReference<Application>(currentApp);
-        s_previousDispatcherRef = new WeakReference<Dispatcher>(currentDispatcher);
+    [Fact]
+    public async Task PerAssembly_Isolation_Shares_Application_And_Dispatcher_Between_Dispatches()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // A shared application is set up in the current locator scope and is never torn down,
+        // so keep it from leaking into sessions started by other tests.
+        using var locatorScope = AvaloniaLocator.EnterScope();
+        await using var session = TestSession.Start(AvaloniaTestIsolationLevel.PerAssembly);
+
+        var (firstApp, firstDispatcher) = await session.Dispatch(() => (Application.Current, Dispatcher.UIThread), ct);
+        Assert.IsType<TestApplication>(firstApp);
+
+        for (var i = 0; i < 2; i++)
+        {
+            var (app, dispatcher) = await session.Dispatch(() => (Application.Current, Dispatcher.UIThread), ct);
+
+            Assert.Same(firstApp, app);
+            Assert.Same(firstDispatcher, dispatcher);
+        }
+    }
+
+    private static (WeakReference<Application>, WeakReference<Dispatcher>) CaptureWeakReferences()
+    {
+        Assert.IsType<TestApplication>(Application.Current);
+        return (new WeakReference<Application>(Application.Current), new WeakReference<Dispatcher>(Dispatcher.UIThread));
     }
 }

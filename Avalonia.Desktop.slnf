@@ -62,6 +62,7 @@
       "tests\\Avalonia.DesignerSupport.TestApp\\Avalonia.DesignerSupport.TestApp.csproj",
       "tests\\Avalonia.DesignerSupport.Tests\\Avalonia.DesignerSupport.Tests.csproj",
       "tests\\Avalonia.Generators.Tests\\Avalonia.Generators.Tests.csproj",
+      "tests\\Avalonia.Headless.UnitTests\\Avalonia.Headless.UnitTests.csproj",
       "tests\\Avalonia.Headless.XUnit.UnitTests\\Avalonia.Headless.XUnit.UnitTests.csproj",
       "tests\\Avalonia.IntegrationTests.Win32\\Avalonia.IntegrationTests.Win32.csproj",
       "tests\\Avalonia.LeakTests\\Avalonia.LeakTests.csproj",
