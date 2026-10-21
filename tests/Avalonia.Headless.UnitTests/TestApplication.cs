@@ -14,7 +14,7 @@ public class TestApplication : Application
 
     public static AvaloniaHeadlessPlatformOptions DefaultOptions() => new()
     {
-        UseHeadlessDrawing = false, OverlayPopups = false
+        UseHeadlessDrawing = false, OverlayPopups = false, UseSharedMouseDevice = true
     };
 
     public static AvaloniaHeadlessPlatformOptions Options(Action<AvaloniaHeadlessPlatformOptions> configure)
@@ -23,6 +23,9 @@ public class TestApplication : Application
         configure(options);
         return options;
     }
+
+    // Entry point for HeadlessUnitTestSession.StartNew(Type).
+    public static AppBuilder BuildAvaloniaApp() => BuildAvaloniaApp(DefaultOptions());
 
     public static AppBuilder BuildAvaloniaApp(AvaloniaHeadlessPlatformOptions options) =>
         AppBuilder.Configure<TestApplication>()
