@@ -2,7 +2,6 @@
 global using Avalonia.Headless.NUnit;
 
 using Avalonia.Headless;
-using Avalonia.Headless.UnitTests;
+using Avalonia.Headless.NUnit.UnitTests;
 
 [assembly: AvaloniaTestApplication(typeof(TestApplication))]
-[assembly: AvaloniaTestIsolation(AvaloniaTestIsolationLevel.PerAssembly)]

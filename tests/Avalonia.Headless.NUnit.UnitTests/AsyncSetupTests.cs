@@ -1,8 +1,6 @@
-﻿#if NUNIT
-
 using System.Threading.Tasks;
 
-namespace Avalonia.Headless.UnitTests;
+namespace Avalonia.Headless.NUnit.UnitTests;
 
 public class AsyncSetupTests
 {
@@ -18,7 +16,7 @@ public class AsyncSetupTests
     [AvaloniaTest, TestCase(1), TestCase(2)]
     public void Async_Setup_TearDown_Should_Work(int index)
     {
-        AssertHelper.Equal(1, s_instanceCount);
+        Assert.That(s_instanceCount, Is.EqualTo(1));
     }
 
     [TearDown]
@@ -28,5 +26,3 @@ public class AsyncSetupTests
         --s_instanceCount;
     }
 }
-
-#endif
