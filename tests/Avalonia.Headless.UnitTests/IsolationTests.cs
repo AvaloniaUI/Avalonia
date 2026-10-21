@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 
@@ -49,6 +50,23 @@ public class IsolationTests
             Assert.Same(firstApp, app);
             Assert.Same(firstDispatcher, dispatcher);
         }
+    }
+
+    [Fact]
+    public async Task PerTest_Isolation_Cleanup_Should_Complete_Before_Dispatch_Returns()
+    {
+        // Regression test for https://github.com/AvaloniaUI/Avalonia/issues/20664.
+        // EnsureIsolatedApplication().Dispose() must complete before the dispatch task resolves.
+        // Otherwise, code continuing after the dispatch still sees the headless dispatcher and application.
+        // Dispatcher.FromThread is used instead of Dispatcher.UIThread, which would create
+        // a new UI dispatcher on this thread and leak it into the following tests.
+        var ct = TestContext.Current.CancellationToken;
+        await using var session = TestSession.Start(AvaloniaTestIsolationLevel.PerTest);
+
+        var sessionThread = await session.Dispatch(() => Thread.CurrentThread, ct);
+
+        Assert.Null(Dispatcher.FromThread(sessionThread));
+        Assert.Null(Application.Current);
     }
 
     private static (WeakReference<Application>, WeakReference<Dispatcher>) CaptureWeakReferences()
