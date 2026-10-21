@@ -16,6 +16,12 @@ internal static class TestSession
     }
 
     /// <summary>
+    /// A shared (PerAssembly) application is set up in the current locator scope and is never torn down.
+    /// </summary>
+    public static IDisposable? ScopeSharedApplication(AvaloniaTestIsolationLevel isolationLevel) =>
+        isolationLevel == AvaloniaTestIsolationLevel.PerAssembly ? AvaloniaLocator.EnterScope() : null;
+
+    /// <summary>
     /// Runs <paramref name="body"/> in a single dispatch of a new session, then disposes the session.
     /// </summary>
     public static async Task Run(Action body, AvaloniaHeadlessPlatformOptions? options = null)

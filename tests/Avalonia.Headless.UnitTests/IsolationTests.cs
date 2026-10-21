@@ -36,9 +36,7 @@ public class IsolationTests
     public async Task PerAssembly_Isolation_Shares_Application_And_Dispatcher_Between_Dispatches()
     {
         var ct = TestContext.Current.CancellationToken;
-        // A shared application is set up in the current locator scope and is never torn down,
-        // so keep it from leaking into sessions started by other tests.
-        using var locatorScope = AvaloniaLocator.EnterScope();
+        using var sharedScope = TestSession.ScopeSharedApplication(AvaloniaTestIsolationLevel.PerAssembly);
         await using var session = TestSession.Start(AvaloniaTestIsolationLevel.PerAssembly);
 
         var (firstApp, firstDispatcher) = await session.Dispatch(() => (Application.Current, Dispatcher.UIThread), ct);
