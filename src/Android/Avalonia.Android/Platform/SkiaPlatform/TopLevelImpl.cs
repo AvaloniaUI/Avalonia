@@ -99,6 +99,8 @@ namespace Avalonia.Android.Platform.SkiaPlatform
 
         public IInputRoot? InputRoot { get; private set; }
 
+        internal AvaloniaInputConnection? InputConnection => _textInputMethod.InputConnection;
+
         public Size ClientSize => _view?.Size.ToSize(RenderScaling) ?? default;
         public double RenderScaling => _view?.Scaling ?? 1;
 

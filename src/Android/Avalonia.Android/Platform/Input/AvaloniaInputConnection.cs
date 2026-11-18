@@ -12,7 +12,7 @@ using Java.Lang;
 
 namespace Avalonia.Android.Platform.Input
 {
-    internal class AvaloniaInputConnection : Object, IInputConnection
+    internal partial class AvaloniaInputConnection : Object, IInputConnection
     {
         private readonly TopLevelImpl _toplevel;
         private readonly IAndroidInputMethod _inputMethod;
@@ -27,6 +27,11 @@ namespace Avalonia.Android.Platform.Input
             _inputMethod = inputMethod;
             _editBuffer = new TextEditBuffer(_inputMethod, toplevel);
             _commandQueue = new ConcurrentQueue<EditCommand>();
+
+            if (inputMethod.Client is IStructuredTextInput)
+            {
+                _session = new StructuredInputSession(inputMethod.Client, this);
+            }
         }
 
         public int ExtractedTextToken { get; private set; }
@@ -35,7 +40,7 @@ namespace Avalonia.Android.Platform.Input
 
         public TopLevelImpl Toplevel => _toplevel;
 
-        public bool IsInBatchEdit => _batchLevel > 0;
+        public bool IsInBatchEdit => _session?.IsInBatchEdit ?? _batchLevel > 0;
         public bool IsInMonitorMode { get; private set; }
 
         public Handler? Handler => null;
@@ -46,6 +51,17 @@ namespace Avalonia.Android.Platform.Input
 
         internal void UpdateState()
         {
+            if (_session is not null)
+            {
+                _session.UpdateState();
+                return;
+            }
+
+            if (_detached)
+            {
+                return;
+            }
+
             var selection = _editBuffer.Selection;
 
             if (IsInMonitorMode && InputMethod.Client is { } client)
@@ -60,11 +76,18 @@ namespace Avalonia.Android.Platform.Input
 
         public bool SetComposingRegion(int start, int end)
         {
-            if (InputMethod.IsActive)
+            if (IsActive)
             {
+                if (_session is not null)
+                {
+                    _session.SetComposingRegion(start, end);
+                    AndroidImeTrace.Event(this, "SetComposingRegion [{Start},{End})", start, end);
+                    return true;
+                }
+
                 QueueCommand(new CompositionRegionCommand(start, end));
             }
-            return InputMethod.IsActive;
+            return IsActive;
         }
 
         public bool SetComposingText(ICharSequence? text, int newCursorPosition)
@@ -74,39 +97,65 @@ namespace Avalonia.Android.Platform.Input
                 return false;
             }
 
-            if (InputMethod.IsActive)
+            if (IsActive)
             {
+                if (_session is not null)
+                {
+                    _session.SetComposingText(text.ToString() ?? string.Empty, newCursorPosition);
+                    AndroidImeTrace.Event(this, "SetComposingText len={Length} newCursor={Cursor}", text.Length(), newCursorPosition);
+                    return true;
+                }
+
                 var compositionText = text.SubSequence(0, text.Length());
                 QueueCommand(new CompositionTextCommand(compositionText, newCursorPosition));
             }
 
-            return InputMethod.IsActive;
+            return IsActive;
         }
 
         public bool SetSelection(int start, int end)
         {
-            if (InputMethod.IsActive)
+            if (IsActive)
             {
+                if (_session is not null)
+                {
+                    _session.SetSelection(start, end);
+                    AndroidImeTrace.Event(this, "SetSelection [{Start},{End}]", start, end);
+                    return true;
+                }
+
                 if (IsInUpdate)
                     new SelectionCommand(start, end).Apply(EditBuffer);
                 else
                     QueueCommand(new SelectionCommand(start, end));
             }
 
-            return InputMethod.IsActive;
+            return IsActive;
         }
 
         public bool BeginBatchEdit()
         {
+            if (_session is not null)
+            {
+                _session.BeginBatchEdit();
+                return IsActive;
+            }
+
             _batchLevel = Interlocked.Increment(ref _batchLevel);
-            return InputMethod.IsActive;
+            return IsActive;
         }
 
         public bool EndBatchEdit()
         {
+            if (_session is not null)
+            {
+                _session.EndBatchEdit();
+                return IsInBatchEdit;
+            }
+
             _batchLevel = Interlocked.Decrement(ref _batchLevel);
 
-            if (!IsInBatchEdit)
+            if (!IsInBatchEdit && !_detached)
             {
                 IsInUpdate = true;
                 while (_commandQueue.TryDequeue(out var command))
@@ -117,37 +166,56 @@ namespace Avalonia.Android.Platform.Input
             }
 
             UpdateState();
+
             return IsInBatchEdit;
         }
 
         public bool CommitText(ICharSequence? text, int newCursorPosition)
         {
-            if (InputMethod.Client is null || text is null)
+            if (text is null)
             {
                 return false;
             }
 
-            if (InputMethod.IsActive)
+            if (IsActive)
             {
+                if (_session is not null)
+                {
+                    _session.CommitText(text.ToString() ?? string.Empty, newCursorPosition);
+                    AndroidImeTrace.Event(this, "CommitText len={Length} newCursor={Cursor}", text.Length(), newCursorPosition);
+                    return true;
+                }
+
                 var committedText = text.SubSequence(0, text.Length());
                 QueueCommand(new CommitTextCommand(committedText, newCursorPosition));
             }
 
-            return InputMethod.IsActive;
+            return IsActive;
         }
 
         public bool DeleteSurroundingText(int beforeLength, int afterLength)
         {
-            if (InputMethod.IsActive)
+            if (IsActive)
             {
+                if (_session is not null)
+                {
+                    AndroidImeTrace.Event(this, "DeleteSurroundingText before={Before} after={After}", beforeLength, afterLength);
+                    return _session.DeleteSurroundingText(beforeLength, afterLength, inCodePoints: false);
+                }
+
                 QueueCommand(new DeleteRegionCommand(beforeLength, afterLength));
             }
 
-            return InputMethod.IsActive;
+            return IsActive;
         }
 
         public bool PerformEditorAction([GeneratedEnum] ImeAction actionCode)
         {
+            if (!IsActive)
+            {
+                return false;
+            }
+
             switch (actionCode)
             {
                 case ImeAction.Done:
@@ -182,18 +250,29 @@ namespace Avalonia.Android.Platform.Input
                                       0,
                                       KeyEventFlags.SoftKeyboard | KeyEventFlags.KeepTouchMode | KeyEventFlags.EditorAction));
 
-            return InputMethod.IsActive;
+            return IsActive;
         }
 
         public ExtractedText? GetExtractedText(ExtractedTextRequest? request, [GeneratedEnum] GetTextFlags flags)
         {
-            IsInMonitorMode = ((int)flags & (int)TextExtractFlags.Monitor) != 0;
+            // A one-off read leaves an established monitoring session in place; only a monitoring request
+            // starts one or replaces its token.
+            var monitor = ((int)flags & (int)TextExtractFlags.Monitor) != 0;
 
-            ExtractedTextToken = IsInMonitorMode ? request?.Token ?? 0 : ExtractedTextToken;
+            if (monitor)
+            {
+                IsInMonitorMode = true;
+                ExtractedTextToken = request?.Token ?? 0;
+            }
 
-            if (!_inputMethod.IsActive)
+            if (!IsActive)
             {
                 return null;
+            }
+
+            if (_session is not null)
+            {
+                return GetExtractedText(_session, request, monitor);
             }
 
             return _editBuffer.ExtractedText;
@@ -201,7 +280,7 @@ namespace Avalonia.Android.Platform.Input
 
         public bool PerformContextMenuAction(int id)
         {
-            if (InputMethod.Client is not { } client)
+            if (_detached || InputMethod.Client is not { } client)
                 return false;
 
             switch (id)
@@ -221,7 +300,7 @@ namespace Avalonia.Android.Platform.Input
                 default:
                     break;
             }
-            return InputMethod.IsActive;
+            return IsActive;
         }
 
         public bool ClearMetaKeyStates([GeneratedEnum] MetaKeyStates states)
@@ -231,6 +310,7 @@ namespace Avalonia.Android.Platform.Input
 
         public void CloseConnection()
         {
+            Detach();
             _commandQueue.Clear();
             _batchLevel = 0;
         }
@@ -252,43 +332,96 @@ namespace Avalonia.Android.Platform.Input
 
         public bool DeleteSurroundingTextInCodePoints(int beforeLength, int afterLength)
         {
-            if (InputMethod.IsActive)
+            if (IsActive)
             {
+                if (_session is not null)
+                {
+                    AndroidImeTrace.Event(this, "DeleteSurroundingTextInCodePoints before={Before} after={After}", beforeLength, afterLength);
+                    return _session.DeleteSurroundingText(beforeLength, afterLength, inCodePoints: true);
+                }
+
                 QueueCommand(new DeleteRegionInCodePointsCommand(beforeLength, afterLength));
             }
 
-            return InputMethod.IsActive;
+            return IsActive;
         }
 
         public bool FinishComposingText()
         {
-            if (InputMethod.IsActive)
+            if (IsActive)
             {
+                if (_session is not null)
+                {
+                    _session.FinishComposingText();
+                    AndroidImeTrace.Event(this, "FinishComposingText");
+                    return true;
+                }
+
                 QueueCommand(new FinishComposingCommand());
             }
 
-            return InputMethod.IsActive;
+            return IsActive;
         }
 
         [return: GeneratedEnum]
         public CapitalizationMode GetCursorCapsMode([GeneratedEnum] CapitalizationMode reqModes)
         {
+            if (!IsActive)
+            {
+                return 0;
+            }
+
+            if (_session is not null)
+            {
+                return _session.GetTextForCapsMode() is { } text ? TextUtils.GetCapsMode(text, text.Length, reqModes) : 0;
+            }
+
             return TextUtils.GetCapsMode(_editBuffer.Text, _editBuffer.Selection.Start, reqModes);
         }
 
         public ICharSequence? GetSelectedTextFormatted([GeneratedEnum] GetTextFlags flags)
         {
+            if (!IsActive)
+            {
+                return null;
+            }
+
+            if (_session is not null)
+            {
+                return _session.GetSelectedText() is { } text ? new Java.Lang.String(text) : null;
+            }
+
             return new Java.Lang.String(_editBuffer.SelectedText ?? "");
         }
 
         public ICharSequence? GetTextAfterCursorFormatted(int n, [GeneratedEnum] GetTextFlags flags)
         {
+            if (!IsActive)
+            {
+                return null;
+            }
+
+            if (_session is not null)
+            {
+                return new Java.Lang.String(_session.GetTextAfterCursor(n));
+            }
+
             var end = Math.Min(_editBuffer.Selection.End, _editBuffer.Text.Length);
             return SafeSubstring(_editBuffer.Text, end, Math.Min(n, _editBuffer.Text.Length - end));
         }
 
         public ICharSequence? GetTextBeforeCursorFormatted(int n, [GeneratedEnum] GetTextFlags flags)
         {
+            if (!IsActive)
+            {
+                return null;
+            }
+
+            if (_session is not null)
+            {
+                return new Java.Lang.String(_session.GetTextBeforeCursor(n));
+            }
+
             var start = Math.Max(0, _editBuffer.Selection.Start - n);
             var length = _editBuffer.Selection.Start - start;
             return SafeSubstring(_editBuffer.Text, start, length);
@@ -311,6 +444,18 @@ namespace Avalonia.Android.Platform.Input
 
         public bool SendKeyEvent(KeyEvent? e)
         {
+            if (!IsActive)
+            {
+                return false;
+            }
+
+            if (_session is not null)
+            {
+                // The view reports the key to this connection, which ends a composition before it.
+                InputMethod.View.DispatchKeyEvent(e);
+                return true;
+            }
+
             QueueCommand(new KeyEventCommand(e));
 
             return true;

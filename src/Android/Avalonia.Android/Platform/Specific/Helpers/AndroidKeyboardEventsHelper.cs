@@ -40,8 +40,23 @@ namespace Avalonia.Android.Platform.Specific.Helpers
                 return null;
             }
 
-            return DispatchKeyEventInternal(e, out callBase);
+            // The key can move the focus, which replaces the connection.
+            var connection = _view.InputConnection;
+            connection?.BeginKey(EndsComposition(e));
+
+            try
+            {
+                return DispatchKeyEventInternal(e, out callBase);
+            }
+            finally
+            {
+                connection?.EndKey();
+            }
         }
+
+        // Modifiers and system keys, such as the volume keys, leave the text alone.
+        private static bool EndsComposition(KeyEvent e) =>
+            e.Action != KeyEventActions.Up && !e.IsSystem && !KeyEvent.IsModifierKey(e.KeyCode);
 
         [ObsoletedOSPlatform("android29.0")]
         static string? UnicodeTextInput(KeyEvent keyEvent)

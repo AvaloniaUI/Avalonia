@@ -23,6 +23,9 @@ namespace Avalonia.Android.Platform.Input
         public InputMethodManager IMM { get; }
 
         void OnBatchEditEnded();
+
+        /// <summary>Restarts input, so the IME asks for a new connection and re-reads the field.</summary>
+        void RestartInput();
     }
 
     enum CustomImeFlags
@@ -64,6 +67,11 @@ namespace Avalonia.Android.Platform.Input
 
         public InputMethodManager IMM => _imm;
 
+        public void RestartInput() => _imm.RestartInput(View);
+
+        /// <summary>The connection that serves the IME, which key events have to be announced to.</summary>
+        public AvaloniaInputConnection? InputConnection => _inputConnection;
+
         public void Reset()
         {
 
@@ -80,6 +88,9 @@ namespace Avalonia.Android.Platform.Input
 
             _client = client;
 
+            // The connection served the previous client; it must not report this one's state.
+            _inputConnection?.Detach();
+
             if (IsActive)
             {
                 _host.RequestFocus();
@@ -90,8 +101,13 @@ namespace Avalonia.Android.Platform.Input
 
                 _inputConnection?.UpdateState();
 
-                _client.SurroundingTextChanged += _client_SurroundingTextChanged;
-                _client.SelectionChanged += _client_SelectionChanged;
+                // The connection of a structured client listens to it itself.
+                if (_client is not IStructuredTextInput)
+                {
+                    _client.SurroundingTextChanged += _client_SurroundingTextChanged;
+                    _client.SelectionChanged += _client_SelectionChanged;
+                }
+
                 _client.InputPaneActivationRequested += _client_InputPaneActivationRequested;
             }
             else
@@ -170,7 +186,18 @@ namespace Avalonia.Android.Platform.Input
                     return null!;
                 }
 
-                _inputConnection = new AvaloniaInputConnection(topLevel, this);
+                _inputConnection?.Detach();
+                _inputConnection = new AvaloniaInputConnection(topLevel, this)
+                {
+                    IsMultiline = options.Multiline,
+                    IsSecure = options.ContentType is TextInputContentType.Password or TextInputContentType.Pin
+                        || options.IsSensitive
+                };
+
+                if (_client is IStructuredTextInput)
+                {
+                    (outAttrs.InitialSelStart, outAttrs.InitialSelEnd) = _inputConnection.InitialSelection;
+                }
 
                 outAttrs.InputType = options.ContentType switch
                 {
