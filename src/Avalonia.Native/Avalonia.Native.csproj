@@ -20,6 +20,10 @@
     <MicroComIdl Include="avn.idl" />
   </ItemGroup>
 
+  <ItemGroup Label="InternalsVisibleTo">
+    <InternalsVisibleTo Include="Avalonia.Controls.UnitTests, PublicKey=$(AvaloniaPublicKey)" />
+  </ItemGroup>
+
   <ItemGroup Condition="'$(IncludeAvaloniaDylib)' == 'true'">
     <Content Include="$(AvaloniaNativeDylibPath)">
       <Link>libAvaloniaNative.dylib</Link>
