@@ -696,6 +696,21 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Fact]
+        public void Backdrop_Defaults_Should_Configure_PlatformImpl_When_Constructed()
+        {
+            var windowImpl = MockWindowingPlatform.CreateWindowMock();
+            var backdropImpl = windowImpl.As<IWin32BackdropImpl>();
+            using var app = UnitTestApplication.Start(TestServices.StyledWindow.With(
+                windowingPlatform: new MockWindowingPlatform(() => windowImpl.Object)));
+
+            var window = new BackdropWindow();
+
+            backdropImpl.Verify(impl => impl.SetBackdropGeometry(new Thickness(16), 12), Times.Once);
+            Win32Properties.SetBackdropCornerRadius(window, 0);
+            backdropImpl.Verify(impl => impl.SetBackdropGeometry(new Thickness(16), 0), Times.Once);
+        }
+
+        [Fact]
         public void CanMaximize_Should_Be_False_If_CanResize_Is_False()
         {
             var windowImpl = MockWindowingPlatform.CreateWindowMock();
@@ -1909,6 +1924,15 @@ namespace Avalonia.Controls.UnitTests
             static TopmostWindow()
             {
                 TopmostProperty.OverrideDefaultValue<TopmostWindow>(true);
+            }
+        }
+
+        private class BackdropWindow : Window
+        {
+            static BackdropWindow()
+            {
+                Win32Properties.BackdropInsetProperty.OverrideDefaultValue<BackdropWindow>(new Thickness(16));
+                Win32Properties.BackdropCornerRadiusProperty.OverrideDefaultValue<BackdropWindow>(12);
             }
         }
     }
