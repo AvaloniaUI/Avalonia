@@ -5,6 +5,10 @@ using Avalonia.Controls.Templates;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
+using Avalonia.Themes.Simple;
 using Avalonia.UnitTests;
 using Avalonia.VisualTree;
 using Xunit;
@@ -377,6 +381,73 @@ public class ContentPageTests
 
             // The top inset is taken by the command bar, the page padding still wins on the other edges.
             Assert.Equal(new Thickness(1, 60, 2, 34), content.Padding);
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        public void MissingCommandBarPresenter_LeavesInsetToTheContent(bool hasTop, bool hasBottom)
+        {
+            // A custom template that only provides the content presenter.
+            var page = new ContentPage
+            {
+                Template = new FuncControlTemplate<ContentPage>((_, scope) =>
+                    new ContentPresenter { Name = "PART_ContentPresenter" }.RegisterInNameScope(scope)),
+            };
+            var root = new TestRoot { Child = page };
+            page.ApplyTemplate();
+
+            page.TopCommandBar = hasTop ? new Border() : null;
+            page.BottomCommandBar = hasBottom ? new Border() : null;
+            page.SafeAreaPadding = Insets;
+
+            var content = page.GetVisualDescendants().OfType<ContentPresenter>().Single();
+            Assert.Equal(Insets, content.Padding);
+        }
+    }
+
+    public class ContentPageThemeTests : ScopedTestBase
+    {
+        private static readonly IBrush PageBackground = new SolidColorBrush(Colors.Lime);
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void PageBackground_WrapsTheCommandBarPresenters(bool fluent)
+        {
+            using var app = UnitTestApplication.Start(TestServices.StyledWindow.With(
+                theme: () => fluent ? new FluentTheme() : new SimpleTheme()));
+            var page = new ContentPage
+            {
+                Background = PageBackground,
+                TopCommandBar = new Border(),
+                BottomCommandBar = new Border(),
+            };
+            var window = new Window { Content = page };
+            window.Show();
+
+            try
+            {
+                var presenters = page.GetVisualDescendants().OfType<ContentPresenter>().ToArray();
+                var top = presenters.First(x => x.Name == "PART_TopCommandBar");
+                var bottom = presenters.First(x => x.Name == "PART_BottomCommandBar");
+
+                AssertCoveredByPageBackground(page, top);
+                AssertCoveredByPageBackground(page, bottom);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+
+        private static void AssertCoveredByPageBackground(ContentPage page, ContentPresenter presenter)
+        {
+            Assert.Contains(
+                presenter.GetVisualAncestors(),
+                x => x is Border border && ReferenceEquals(border.Background, PageBackground) && x.Parent == page);
         }
     }
 

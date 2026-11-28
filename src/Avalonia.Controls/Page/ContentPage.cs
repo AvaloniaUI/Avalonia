@@ -191,18 +191,21 @@ namespace Avalonia.Controls
         {
             var safeArea = AutomaticallyApplySafeAreaPadding ? SafeAreaPadding : default;
 
-            UpdateCommandBarPadding(_topCommandBarPresenter, TopCommandBar,
+            var topAbsorbed = TopCommandBar is not null && _topCommandBarPresenter is not null;
+            var bottomAbsorbed = BottomCommandBar is not null && _bottomCommandBarPresenter is not null;
+
+            UpdateCommandBarPadding(_topCommandBarPresenter, topAbsorbed,
                 new Thickness(safeArea.Left, safeArea.Top, safeArea.Right, 0));
-            UpdateCommandBarPadding(_bottomCommandBarPresenter, BottomCommandBar,
+            UpdateCommandBarPadding(_bottomCommandBarPresenter, bottomAbsorbed,
                 new Thickness(safeArea.Left, 0, safeArea.Right, safeArea.Bottom));
 
             if (_contentPresenter is not null)
             {
                 var contentSafeArea = new Thickness(
                     safeArea.Left,
-                    TopCommandBar is null ? safeArea.Top : 0,
+                    topAbsorbed ? 0 : safeArea.Top,
                     safeArea.Right,
-                    BottomCommandBar is null ? safeArea.Bottom : 0);
+                    bottomAbsorbed ? 0 : safeArea.Bottom);
 
                 _contentPresenter.Padding = AutomaticallyApplySafeAreaPadding
                     ? Padding.ApplySafeAreaPadding(contentSafeArea)
@@ -211,9 +214,9 @@ namespace Avalonia.Controls
             }
         }
 
-        private static void UpdateCommandBarPadding(ContentPresenter? presenter, object? commandBar, Thickness padding)
+        private static void UpdateCommandBarPadding(ContentPresenter? presenter, bool absorbs, Thickness padding)
         {
-            presenter?.Padding = commandBar is null ? default : padding;
+            presenter?.Padding = absorbs ? padding : default;
         }
 
         private void ContentChanged(AvaloniaPropertyChangedEventArgs e)
