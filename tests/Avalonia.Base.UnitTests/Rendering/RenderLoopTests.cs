@@ -67,7 +67,8 @@ public class RenderLoopTests : ScopedTestBase
         Action<TimeSpan> nextTick;
         try
         {
-            Assert.True(captured.Wait(s_timeout), "The timer did not capture the first run's callback.");
+            Assert.True(captured.Wait(s_timeout, TestContext.Current.CancellationToken),
+                "The timer did not capture the first run's callback.");
             WaitForWorker(RunOnWorker(timer.DeliverTick));
             Assert.Null(timer.Tick);
             Assert.Equal(1, task.RenderCount);
@@ -112,7 +113,8 @@ public class RenderLoopTests : ScopedTestBase
         Action<TimeSpan> nextTick;
         try
         {
-            Assert.True(rendering.Wait(s_timeout), "The first tick did not enter Render.");
+            Assert.True(rendering.Wait(s_timeout, TestContext.Current.CancellationToken),
+                "The first tick did not enter Render.");
             loop.Remove(oldTask);
             loop.Add(newTask);
             nextTick = Assert.IsType<Action<TimeSpan>>(timer.Tick);
