@@ -22,12 +22,13 @@ public class AsyncFileDragDataObjectTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public unsafe void AcceptedOperationKeepsOnlyTheSnapshotUntilCompletionOrFinalRelease(bool callEndOperation)
+    public async Task AcceptedOperationKeepsOnlyTheSnapshotUntilCompletionOrFinalRelease(bool callEndOperation)
     {
         using var file = new DragFile();
         var source = new TrackingDataTransfer();
         using var wrapper = new AsyncFileDragDataObject(source, Assert.IsType<FileDragSnapshot>(FileDragSnapshot.TryCreate(file.Data)));
         Task<bool> completion;
+        unsafe
         {
             var pointer = MicroComRuntime.GetNativeIntPtr<OleDataObject>(wrapper, owned: true);
             using var native = MicroComRuntime.CreateProxyFor<OleDataObject>(pointer, ownsHandle: true);
@@ -57,28 +58,36 @@ public class AsyncFileDragDataObjectTests
         AssertUnavailable((OleDataObject)wrapper);
         Assert.Equal(1, source.DisposeCount);
         Assert.True(completion.IsCompletedSuccessfully);
-        Assert.Equal(!callEndOperation, completion.GetAwaiter().GetResult());
+        Assert.Equal(!callEndOperation, await completion);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public unsafe void EarlyCompletionOrCancellationReleasesTheSnapshotAtDragLoopExit(bool completed)
+    public async Task EarlyCompletionOrCancellationReleasesTheSnapshotAtDragLoopExit(bool completed)
     {
         using var file = new DragFile();
         using var wrapper = AsyncFileDragDataObject.Create(file.Data, DragDropEffects.Copy);
         var capability = Assert.IsAssignableFrom<IDataObjectAsyncCapability>(wrapper);
-        capability.StartOperation(null);
-        if (completed)
+        unsafe
         {
-            capability.EndOperation(0, null, 1);
-            Assert.Equal(file.Path, Read(wrapper, (ushort)Native.ClipboardFormat.CF_HDROP, fileDrop: true));
+            capability.StartOperation(null);
+            if (completed)
+            {
+                capability.EndOperation(0, null, 1);
+                Assert.Equal(file.Path, Read(wrapper, (ushort)Native.ClipboardFormat.CF_HDROP, fileDrop: true));
+            }
         }
 
+        var completion = wrapper.FinishDrag(accepted: completed);
         if (completed)
-            Assert.True(Assert.IsAssignableFrom<Task<bool>>(wrapper.FinishDrag(accepted: true)).GetAwaiter().GetResult());
+        {
+            Assert.NotNull(completion);
+            Assert.True(completion.IsCompletedSuccessfully);
+            Assert.True(await completion);
+        }
         else
-            Assert.Null(wrapper.FinishDrag(accepted: false));
+            Assert.Null(completion);
         Assert.Equal(0, capability.InOperation());
         AssertUnavailable(wrapper);
     }
