@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Avalonia.Controls.UnitTests;
 
-public class ListBoxVirtualizationIssueTests : ScopedTestBase
+public class ListBoxVirtualizationTests : ScopedTestBase
 {
     [Fact]
     public void Opening_SplitView_Pane_After_Scrolling_ListBox_Does_Not_Show_Unrealized_Containers()
