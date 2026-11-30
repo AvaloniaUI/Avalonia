@@ -33,10 +33,10 @@ namespace Avalonia.Win32.DirectX
 
         private IDXGIOutput? _output;
 
-        // The active window's monitor, whose output the loop waits on.
-        private IntPtr _pacingWindow;
-        private volatile IntPtr _wantedMonitor;
-        private volatile bool _reselect;
+        // The monitor each render target last drew on, and how many targets are on each monitor.
+        private readonly Dictionary<DxgiRenderTarget, IntPtr> _targetMonitors = new();
+        private readonly Dictionary<IntPtr, int> _activeMonitors = new();
+        private volatile bool _reselectOutput;
 
         private Stopwatch? _stopwatch;
         private const string LogArea = "DXGI";
@@ -102,11 +102,9 @@ namespace Avalonia.Win32.DirectX
 
                     lock (_syncLock)
                     {
-                        if (_reselect)
+                        if (_reselectOutput)
                         {
-                            _reselect = false;
-                            _output?.Dispose();
-                            _output = null;
+                            _reselectOutput = false;
                             GetBestOutputToVWaitOn();
                         }
 
@@ -143,38 +141,71 @@ namespace Avalonia.Win32.DirectX
             }
         }
 
-        // Waiting on another output than the window's lets the ticks drift through the window's
-        // vblanks when the rates differ slightly (59.95 vs 60 Hz: once every 20 s).
-        internal static void FollowWindow(IntPtr hwnd, bool activated)
+        internal void SetTargetMonitor(DxgiRenderTarget target, IntPtr monitor)
         {
-            if (AvaloniaLocator.Current.GetService<IWindowsSurfaceFactory>() is not DxgiConnection connection)
-                return;
-            if (activated)
-                connection._pacingWindow = hwnd;
-            else if (hwnd != connection._pacingWindow)
-                return;
-
-            var monitor = MonitorFromWindow(hwnd, MONITOR.MONITOR_DEFAULTTONEAREST);
-            if (monitor != connection._wantedMonitor)
+            lock (_targetMonitors)
             {
-                connection._wantedMonitor = monitor;
-                connection._reselect = true;
+                if (_targetMonitors.TryGetValue(target, out var previous))
+                {
+                    if (previous == monitor)
+                        return;
+                    RemoveActiveMonitor(previous);
+                }
+
+                _targetMonitors[target] = monitor;
+                _activeMonitors.TryGetValue(monitor, out var count);
+                _activeMonitors[monitor] = count + 1;
+                if (count == 0)
+                    _reselectOutput = true;
             }
+        }
+
+        internal void RemoveTarget(DxgiRenderTarget target)
+        {
+            lock (_targetMonitors)
+            {
+                if (_targetMonitors.Remove(target, out var monitor))
+                    RemoveActiveMonitor(monitor);
+            }
+        }
+
+        private void RemoveActiveMonitor(IntPtr monitor)
+        {
+            var count = _activeMonitors[monitor] - 1;
+            if (count > 0)
+            {
+                _activeMonitors[monitor] = count;
+                return;
+            }
+
+            _activeMonitors.Remove(monitor);
+            _reselectOutput = true;
         }
 
         internal static void DisplaysChanged()
         {
             if (AvaloniaLocator.Current.GetService<IWindowsSurfaceFactory>() is DxgiConnection connection)
-                connection._reselect = true;
+                connection._reselectOutput = true;
         }
 
-        // The output of the active window's monitor; the highest refresh rate before any window
-        // was active or when that monitor has no output.
+        // Selects the output with the highest refresh rate among the monitors that windows render on.
+        // All outputs are candidates while no window renders, or when none of those monitors has an output.
         private void GetBestOutputToVWaitOn()
         {
+            HashSet<IntPtr> activeMonitors;
+            lock (_targetMonitors)
+                activeMonitors = new HashSet<IntPtr>(_activeMonitors.Keys);
+
+            if (activeMonitors.Count == 0 || !TrySelectOutput(activeMonitors))
+                TrySelectOutput(null);
+        }
+
+        private bool TrySelectOutput(HashSet<IntPtr>? monitors)
+        {
+            _output?.Dispose();
+            _output = null;
+
             double highestRefreshRate = 0.0d;
-            var wantedMonitor = _wantedMonitor;
-            var found = false;
 
             // IDXGIFactory Guid: [Guid("7B7166EC-21C7-44AE-B21A-C9AE321AE369")]
             Guid factoryGuid = MicroComRuntime.GetGuidFor(typeof(IDXGIFactory));
@@ -201,19 +232,13 @@ namespace Avalonia.Win32.DirectX
 
                     var hMonitor = new HMONITOR(outputDesc.Monitor.Value);
 
-                    if (!found && wantedMonitor != IntPtr.Zero && (IntPtr)outputDesc.Monitor.Value == wantedMonitor)
-                    {
-                        _output?.Dispose();
-                        _output = MicroComRuntime.CloneReference(output);
-                        found = true;
-                    }
-
                     var frequency =
                         monitorFrequencies.TryGetValue(hMonitor, out uint frequencyValue) ?
                             frequencyValue :
                             highestRefreshRate;
 
-                    if (!found && highestRefreshRate < frequency)
+                    if (highestRefreshRate < frequency
+                        && (monitors is null || monitors.Contains((IntPtr)outputDesc.Monitor.Value)))
                     {
                         // ooh I like this output! 
                         if (_output is not null)
@@ -231,6 +256,7 @@ namespace Avalonia.Win32.DirectX
                 adapterIndex++;
             }
 
+            return _output is not null;
         }
 
         private unsafe Dictionary<HMONITOR /*MonitorHandler*/, uint /*Frequency*/> GetAllMonitorFrequencies()
