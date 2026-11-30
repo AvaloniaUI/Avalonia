@@ -270,14 +270,10 @@ namespace Avalonia.Base.UnitTests.Input
             PointerType pointerType,
             double secondPressX)
         {
-            using var scope = AvaloniaLocator.EnterScope();
-            var iSettingsMock = new Mock<IPlatformSettings>();
-            iSettingsMock.Setup(x => x.HoldWaitDuration).Returns(TimeSpan.FromMilliseconds(300));
-            iSettingsMock.Setup(x => x.GetTapSize(It.IsAny<PointerType>())).Returns(new Size(10, 10));
-            AvaloniaLocator.CurrentMutable.BindToSelf(this)
-                .Bind<IPlatformSettings>().ToConstant(iSettingsMock.Object);
+            var settings = new Mock<DefaultPlatformSettings> { CallBase = true };
+            settings.Setup(x => x.GetTapSize(It.IsAny<PointerType>())).Returns(new Size(10, 10));
 
-            using var app = UnitTestApplication.Start();
+            using var app = UnitTestApplication.Start(new TestServices(platformSettings: settings.Object));
 
             Border border = new Border();
             var root = new TestRoot
