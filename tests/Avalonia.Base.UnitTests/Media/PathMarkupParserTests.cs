@@ -352,5 +352,98 @@ namespace Avalonia.Base.UnitTests.Media
 
             Assert.Equal(new Point(50, 50), secondFigure.StartPoint);
         }
+
+        private static PathFigure ParseFirstFigure(string pathData)
+        {
+            var pathGeometry = new PathGeometry();
+            using var context = new PathGeometryContext(pathGeometry);
+            using var parser = new PathMarkupParser(context);
+            parser.Parse(pathData);
+
+            Assert.NotNull(pathGeometry.Figures);
+            return pathGeometry.Figures[0];
+        }
+
+        [Fact]
+        public void Smooth_Cubic_Reflects_Previous_Cubic_Control_Point()
+        {
+            var figure = ParseFirstFigure("M0,0 C10,10 20,10 30,0 S50,-10 60,0");
+
+            Assert.NotNull(figure.Segments);
+            var segment = Assert.IsType<BezierSegment>(figure.Segments[1]);
+
+            Assert.Equal(new Point(40, -10), segment.Point1);
+            Assert.Equal(new Point(50, -10), segment.Point2);
+            Assert.Equal(new Point(60, 0), segment.Point3);
+        }
+
+        [Theory]
+        [InlineData("M0,0 C10,10 20,10 20,0 L30,0 S50,10 60,0")]
+        [InlineData("M0,0 C10,10 20,10 20,0 H30 S50,10 60,0")]
+        [InlineData("M0,0 C10,10 20,10 30,10 V0 S50,10 60,0")]
+        [InlineData("M0,0 C10,10 20,10 20,0 A5,5 0 0 1 30,0 S50,10 60,0")]
+        [InlineData("M0,0 C10,10 20,10 20,0 M30,0 S50,10 60,0")]
+        public void Smooth_Cubic_Uses_Current_Point_When_Previous_Command_Is_Not_Cubic(string pathData)
+        {
+            var figures = new PathGeometry();
+            using (var context = new PathGeometryContext(figures))
+            using (var parser = new PathMarkupParser(context))
+            {
+                parser.Parse(pathData);
+            }
+
+            var figure = figures.Figures![figures.Figures.Count - 1];
+            var segment = Assert.IsType<BezierSegment>(figure.Segments![figure.Segments.Count - 1]);
+
+            Assert.Equal(new Point(30, 0), segment.Point1);
+        }
+
+        [Fact]
+        public void Smooth_Cubic_Uses_Current_Point_After_Quadratic()
+        {
+            var figure = ParseFirstFigure("M0,0 Q10,10 20,0 S30,10 40,0");
+
+            var segment = Assert.IsType<BezierSegment>(figure.Segments![1]);
+
+            Assert.Equal(new Point(20, 0), segment.Point1);
+        }
+
+        [Fact]
+        public void Smooth_Quadratic_Reflects_Previous_Quadratic_Control_Point()
+        {
+            var figure = ParseFirstFigure("M0,0 Q10,10 20,0 T40,0 T60,0");
+
+            var first = Assert.IsType<QuadraticBezierSegment>(figure.Segments![1]);
+            var second = Assert.IsType<QuadraticBezierSegment>(figure.Segments![2]);
+
+            Assert.Equal(new Point(30, -10), first.Point1);
+            Assert.Equal(new Point(50, 10), second.Point1);
+        }
+
+        [Theory]
+        [InlineData("M0,0 C1,1 2,2 3,3 T10,10")]
+        [InlineData("M0,0 Q1,2 2,2 L3,3 T10,10")]
+        public void Smooth_Quadratic_Uses_Current_Point_When_Previous_Command_Is_Not_Quadratic(string pathData)
+        {
+            var figure = ParseFirstFigure(pathData);
+
+            var segment = Assert.IsType<QuadraticBezierSegment>(figure.Segments![figure.Segments.Count - 1]);
+
+            Assert.Equal(new Point(3, 3), segment.Point1);
+        }
+
+        [Fact]
+        public void Smooth_Quadratic_Chain_Reflects_Implicit_Control_Point()
+        {
+            // The first T has no previous quadratic curve, so its control point is the current point (0,0).
+            // The second T must reflect that control point about its start point (10,0).
+            var figure = ParseFirstFigure("M0,0 T10,0 T20,0");
+
+            var first = Assert.IsType<QuadraticBezierSegment>(figure.Segments![0]);
+            var second = Assert.IsType<QuadraticBezierSegment>(figure.Segments![1]);
+
+            Assert.Equal(new Point(0, 0), first.Point1);
+            Assert.Equal(new Point(20, 0), second.Point1);
+        }
     }
 }
