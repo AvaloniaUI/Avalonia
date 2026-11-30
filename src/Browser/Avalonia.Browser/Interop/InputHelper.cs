@@ -67,7 +67,7 @@ internal static partial class InputHelper
     public static partial void FocusElement(JSObject htmlElement);
 
     [JSImport("InputHelper.focusHost", AvaloniaModule.MainModuleName)]
-    public static partial void FocusHost(JSObject host);
+    public static partial void FocusHost(JSObject host, JSObject inputElement);
 
     [JSImport("InputHelper.setCursor", AvaloniaModule.MainModuleName)]
     public static partial void SetCursor(JSObject htmlElement, string kind);
