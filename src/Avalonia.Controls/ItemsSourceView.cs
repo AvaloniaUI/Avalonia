@@ -39,6 +39,7 @@ namespace Avalonia.Controls
         private NotifyCollectionChangedEventHandler? _preCollectionChanged;
         private NotifyCollectionChangedEventHandler? _postCollectionChanged;
         private bool _listening;
+        private int _collectionChangingCount;
 
         /// <summary>
         /// Initializes a new instance of the ItemsSourceView class for the specified data source.
@@ -138,7 +139,8 @@ namespace Avalonia.Controls
             }
         }
 
-        internal bool IsCollectionChanging { get; private set; }
+        internal bool IsCollectionChanging
+            => _collectionChangingCount > 0;
 
         /// <summary>
         /// Retrieves the item at the specified index.
@@ -234,7 +236,7 @@ namespace Avalonia.Controls
 
         void ICollectionChangedListener.PreChanged(INotifyCollectionChanged sender, NotifyCollectionChangedEventArgs e)
         {
-            IsCollectionChanging = true;
+            ++_collectionChangingCount;
             _preCollectionChanged?.Invoke(this, e);
         }
 
@@ -251,7 +253,7 @@ namespace Avalonia.Controls
             }
             finally
             {
-                IsCollectionChanging = false;
+                --_collectionChangingCount;
             }
         }
 
@@ -269,7 +271,7 @@ namespace Avalonia.Controls
 
         private protected void RaiseCollectionChanged(NotifyCollectionChangedEventArgs e)
         {
-            IsCollectionChanging = true;
+            ++_collectionChangingCount;
 
             try
             {
@@ -279,7 +281,7 @@ namespace Avalonia.Controls
             }
             finally
             {
-                IsCollectionChanging = false;
+                --_collectionChangingCount;
             }
         }
 
