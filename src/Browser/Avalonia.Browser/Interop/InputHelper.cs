@@ -56,22 +56,6 @@ internal static partial class InputHelper
         RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as BrowserTextInputMethod)?.OnCompositionEnd((ulong)timeStamp, data));
 
     [JSExport]
-    public static Task OnEditContextCompositionStart(int topLevelId) =>
-        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as EditContextTextInputMethod)?.OnCompositionStart());
-
-    [JSExport]
-    public static Task OnEditContextTextUpdate(int topLevelId, double timeStamp, int rangeStart, int rangeEnd, string? text, int selectionStart, int selectionEnd) =>
-        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as EditContextTextInputMethod)?.OnTextUpdate((ulong)timeStamp, rangeStart, rangeEnd, text, selectionStart, selectionEnd));
-
-    [JSExport]
-    public static Task OnEditContextCharacterBoundsUpdate(int topLevelId, int rangeStart, int rangeEnd) =>
-        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as EditContextTextInputMethod)?.OnCharacterBoundsUpdate(rangeStart, rangeEnd));
-
-    [JSExport]
-    public static Task OnEditContextCompositionEnd(int topLevelId) =>
-        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as EditContextTextInputMethod)?.OnCompositionEnd());
-
-    [JSExport]
     public static Task OnDragDrop(int topLevelId, string type, double offsetX, double offsetY, int keyModifiers, int buttons, JSObject dataTransfer, JSObject items) =>
         RedirectInputAsync(topLevelId, t => t.InputHandler.OnDragEvent(type, offsetX, offsetY, keyModifiers, buttons, dataTransfer, items));
 

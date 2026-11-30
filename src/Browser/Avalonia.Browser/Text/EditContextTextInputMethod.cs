@@ -180,6 +180,16 @@ internal class EditContextTextInputMethod(
             return;
 
         var text = _client.SurroundingText ?? "";
+
+        // With the managed dispatcher the browser keeps applying the user's edits while ours are on their way to it,
+        // so the copy tracked here can fall behind; the diff is taken against what the EditContext holds now.
+        if (BrowserWindowingPlatform.IsThreadingEnabled)
+        {
+            _editContextText = _editContext.GetPropertyAsString("text") ?? "";
+            _editContextSelection = new TextSelection(_editContext.GetPropertyAsInt32("selectionStart"),
+                _editContext.GetPropertyAsInt32("selectionEnd"));
+        }
+
         var old = _editContextText;
 
         if (!string.Equals(text, old, StringComparison.Ordinal))

@@ -22,6 +22,7 @@ internal class BrowserInputHandler
     private readonly List<BrowserMouseDevice> _mouseDevices;
     private readonly RawEventGrouper _rawEventGrouper;
     private IInputRoot? _inputRoot;
+    private bool _dispatchDirectInputInline;
 
     public BrowserInputHandler(BrowserTopLevelImpl topLevelImpl, JSObject container, JSObject inputElement, int topLevelId)
     {
@@ -243,16 +244,59 @@ internal class BrowserInputHandler
     /// </summary>
     private void ScheduleDirectInput(RawInputEventArgs args)
     {
-        if (BrowserWindowingPlatform.IsThreadingEnabled)
+        if (BrowserWindowingPlatform.IsThreadingEnabled && !_dispatchDirectInputInline)
             Dispatcher.UIThread.Post(() => _rawEventGrouper.HandleEvent(args), DispatcherPriority.Input);
         else
             DispatchInput(args);
+    }
+
+    /// <summary>
+    /// Queues a text input method callback that reads and changes the text input client. It goes through the grouper
+    /// like key and pointer input, so it runs in DOM event order relative to them.
+    /// </summary>
+    internal RawInputEventArgs? OnQueuedTextInputCallback(ulong timestamp, Action callback)
+    {
+        if (_inputRoot is null)
+            return null;
+
+        var args = new TextInputCallbackEventArgs(BrowserWindowingPlatform.Keyboard, timestamp, _inputRoot, callback);
+        _rawEventGrouper.HandleEvent(args);
+        return args;
+    }
+
+    /// <summary>
+    /// An edit sets the client's selection, sends text or key events and moves the selection again, so the events it
+    /// sends are dispatched inline instead of being posted after it.
+    /// </summary>
+    private void RunTextInputCallback(TextInputCallbackEventArgs args)
+    {
+        _dispatchDirectInputInline = true;
+        try
+        {
+            args.Callback();
+        }
+        finally
+        {
+            _dispatchDirectInputInline = false;
+        }
+    }
+
+    private sealed class TextInputCallbackEventArgs(IInputDevice device, ulong timestamp, IInputRoot root,
+        Action callback) : RawInputEventArgs(device, timestamp, root)
+    {
+        public Action Callback { get; } = callback;
     }
 
     private void DispatchInput(RawInputEventArgs args)
     {
         if (_inputRoot is null)
             return;
+
+        if (args is TextInputCallbackEventArgs callback)
+        {
+            RunTextInputCallback(callback);
+            return;
+        }
 
         _topLevelImpl.Input?.Invoke(args);
 

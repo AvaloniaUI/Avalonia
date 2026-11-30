@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Avalonia.Browser.Interop;
+using Avalonia.Browser.Text;
 using Avalonia.Collections.Pooled;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
@@ -144,6 +145,9 @@ internal static unsafe class BrowserInputQueue
             DecodePointer(As<PointerRecord>(record)),
         RecordType.Wheel => DecodeWheel(As<WheelRecord>(record)),
         RecordType.KeyDown or RecordType.KeyUp => DecodeKey(As<KeyRecord>(record)),
+        RecordType.EditContextTextUpdate or RecordType.EditContextCompositionStart
+            or RecordType.EditContextCompositionEnd or RecordType.EditContextCharacterBoundsUpdate =>
+            DecodeEditContext(As<EditContextRecord>(record)),
         _ => null
     };
 
@@ -224,6 +228,45 @@ internal static unsafe class BrowserInputQueue
         return topLevel.InputHandler.OnQueuedKeyEvent(
             record->Header.Type == RecordType.KeyDown ? RawKeyEventType.KeyDown : RawKeyEventType.KeyUp,
             (ulong)record->TimeStamp, code, key, ToModifiers(record->KeyModifiers, 0, BrowserPointerType.Mouse));
+    }
+
+    private static RawInputEventArgs? DecodeEditContext(EditContextRecord* record)
+    {
+        if (BrowserTopLevelImpl.TryGetTopLevel(record->TopLevelId) is not { } topLevel
+            || topLevel.InputHandler.TextInputMethod is not EditContextTextInputMethod textInputMethod)
+            return null;
+
+        var timestamp = (ulong)record->TimeStamp;
+        var rangeStart = record->RangeStart;
+        var rangeEnd = record->RangeEnd;
+        Action callback;
+
+        switch (record->Header.Type)
+        {
+            case RecordType.EditContextTextUpdate:
+                var textLength = record->TextLength;
+                if (textLength < 0)
+                    throw Corrupted();
+                EnsureTrailer(&record->Header, sizeof(EditContextRecord), (long)textLength * sizeof(char));
+
+                var text = new string((char*)(record + 1), 0, textLength);
+                var selectionStart = record->SelectionStart;
+                var selectionEnd = record->SelectionEnd;
+                callback = () => textInputMethod.OnTextUpdate(timestamp, rangeStart, rangeEnd, text,
+                    selectionStart, selectionEnd);
+                break;
+            case RecordType.EditContextCompositionStart:
+                callback = textInputMethod.OnCompositionStart;
+                break;
+            case RecordType.EditContextCompositionEnd:
+                callback = textInputMethod.OnCompositionEnd;
+                break;
+            default:
+                callback = () => textInputMethod.OnCharacterBoundsUpdate(rangeStart, rangeEnd);
+                break;
+        }
+
+        return topLevel.InputHandler.OnQueuedTextInputCallback(timestamp, callback);
     }
 
     private static RawPointerPoint ToRawPoint(PointRecord* p) => new()

@@ -354,29 +354,28 @@ export class InputHelper {
     }
 
     public static subscribeEditContextEvents(editContext: EditContext, topLevelId: number) {
-        // EditContext events bypass the input queue; flushing first keeps them ordered after queued input.
+        // EditContext events go through the input queue, so they reach Avalonia in order with key and pointer input.
         const textUpdateHandler = (args: TextUpdateEvent) => {
-            InputQueue.flush();
-            JsExports.InputHelper.OnEditContextTextUpdate(topLevelId, args.timeStamp,
-                args.updateRangeStart, args.updateRangeEnd, args.text, args.selectionStart, args.selectionEnd);
+            InputQueue.postEditContext(RecordType.EditContextTextUpdate, topLevelId, args.timeStamp,
+                args.updateRangeStart, args.updateRangeEnd, args.selectionStart, args.selectionEnd, args.text ?? "");
         };
         editContext.addEventListener("textupdate", textUpdateHandler);
 
         const compositionStartHandler = (args: Event) => {
-            InputQueue.flush();
-            JsExports.InputHelper.OnEditContextCompositionStart(topLevelId);
+            InputQueue.postEditContext(RecordType.EditContextCompositionStart, topLevelId, args.timeStamp,
+                0, 0, 0, 0, "");
         };
         editContext.addEventListener("compositionstart", compositionStartHandler);
 
         const characterBoundsUpdateHandler = (args: CharacterBoundsUpdateEvent) => {
-            JsExports.InputHelper.OnEditContextCharacterBoundsUpdate(topLevelId,
-                args.rangeStart, args.rangeEnd);
+            InputQueue.postEditContext(RecordType.EditContextCharacterBoundsUpdate, topLevelId, args.timeStamp,
+                args.rangeStart, args.rangeEnd, 0, 0, "");
         };
         editContext.addEventListener("characterboundsupdate", characterBoundsUpdateHandler);
 
         const compositionEndHandler = (args: Event) => {
-            InputQueue.flush();
-            JsExports.InputHelper.OnEditContextCompositionEnd(topLevelId);
+            InputQueue.postEditContext(RecordType.EditContextCompositionEnd, topLevelId, args.timeStamp,
+                0, 0, 0, 0, "");
         };
         editContext.addEventListener("compositionend", compositionEndHandler);
 

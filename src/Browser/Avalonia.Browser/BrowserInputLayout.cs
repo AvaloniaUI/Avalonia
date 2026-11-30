@@ -107,6 +107,24 @@ internal static class BrowserInputLayout
         public int CodeLength;
     }
 
+    /// <summary>
+    /// An EditContext event. Ranges and the selection are UTF-16 offsets into the EditContext's text.
+    /// For <see cref="RecordType.EditContextTextUpdate"/>, UTF-16 text[<see cref="TextLength"/>] follows;
+    /// <see cref="RecordType.EditContextCharacterBoundsUpdate"/> only uses the range.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    public struct EditContextRecord
+    {
+        public RecordHeader Header;
+        public double TimeStamp;
+        public int TopLevelId;
+        public int RangeStart;
+        public int RangeEnd;
+        public int SelectionStart;
+        public int SelectionEnd;
+        public int TextLength;
+    }
+
     public enum RecordType
     {
         PointerMove = 1,
@@ -115,7 +133,11 @@ internal static class BrowserInputLayout
         PointerCancel = 4,
         Wheel = 5,
         KeyDown = 6,
-        KeyUp = 7
+        KeyUp = 7,
+        EditContextTextUpdate = 8,
+        EditContextCompositionStart = 9,
+        EditContextCompositionEnd = 10,
+        EditContextCharacterBoundsUpdate = 11
     }
 
     public enum PointerType
