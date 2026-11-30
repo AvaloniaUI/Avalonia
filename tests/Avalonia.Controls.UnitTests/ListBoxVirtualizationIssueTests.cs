@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using Avalonia.Controls.Presenters;
@@ -452,6 +453,66 @@ public class ListBoxVirtualizationIssueTests : ScopedTestBase
             var visibleChildren = panel.Children.Where(c => c.IsVisible).ToList();
             Assert.Equal(target.GetRealizedContainers().Count(), visibleChildren.Count);
         }
+    }
+
+    [Fact]
+    public void Removing_Item_Before_Out_Of_View_Selection_With_AutoScrollToSelectedItem_Keeps_Containers_In_Sync()
+    {
+        using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+        var (target, items) = CreateAutoScrollTargetWithOutOfViewSelection();
+
+        items.RemoveAt(0);
+        target.UpdateLayout();
+
+        Assert.Equal(19, target.SelectedIndex);
+        AssertRealizedItems(target, Enumerable.Range(11, 10).Select(x => $"Item{x}"));
+    }
+
+    [Fact]
+    public void Inserting_Item_At_Out_Of_View_Selection_With_AutoScrollToSelectedItem_Keeps_Containers_In_Sync()
+    {
+        using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+        var (target, items) = CreateAutoScrollTargetWithOutOfViewSelection();
+
+        items.Insert(target.SelectedIndex, "Inserted");
+        target.UpdateLayout();
+
+        Assert.Equal(21, target.SelectedIndex);
+        AssertRealizedItems(
+            target,
+            Enumerable.Range(12, 8).Select(x => $"Item{x}").Append("Inserted").Append("Item20"));
+    }
+
+    private (ListBox Target, ObservableCollection<string> Items) CreateAutoScrollTargetWithOutOfViewSelection()
+    {
+        var items = new ObservableCollection<string>(Enumerable.Range(0, 100).Select(x => $"Item{x}"));
+        var target = new ListBox
+        {
+            Template = new FuncControlTemplate(CreateListBoxTemplate),
+            ItemsSource = items,
+            ItemTemplate = new FuncDataTemplate<string>((_, _) => new Canvas { Height = 10 }),
+            AutoScrollToSelectedItem = true,
+        };
+
+        Prepare(target);
+
+        target.SelectedIndex = 20;
+        target.UpdateLayout();
+        AssertRealizedItems(target, Enumerable.Range(11, 10).Select(x => $"Item{x}"));
+
+        target.Scroll!.Offset = default;
+        target.UpdateLayout();
+        AssertRealizedItems(target, Enumerable.Range(0, 10).Select(x => $"Item{x}"));
+
+        return (target, items);
+    }
+
+    private static void AssertRealizedItems(ListBox target, IEnumerable<string> expected)
+    {
+        var realized = target.GetRealizedContainers().Cast<ListBoxItem>().ToList();
+
+        Assert.Equal(expected, realized.Select(x => (string?)x.DataContext));
+        Assert.All(realized, x => Assert.Equal(target.Items[target.IndexFromContainer(x)], x.DataContext));
     }
 
     private static ListBox CreateSizedListBox()
