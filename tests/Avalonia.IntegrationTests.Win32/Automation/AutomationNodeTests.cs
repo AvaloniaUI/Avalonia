@@ -1,9 +1,15 @@
+using System;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.Win32.Automation;
+using Avalonia.Win32.Automation.Marshalling;
 using Xunit;
 using UIA = Avalonia.Win32.Automation.Interop;
 
@@ -33,6 +39,150 @@ public class AutomationNodeTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal(ToggleState.On, state);
+    }
+
+    [Fact]
+    public async Task Invoke_Returns_Without_Waiting_For_Click_Handler_Running_Nested_Frame()
+    {
+        var clicked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var (node, frame) = await Dispatcher.UIThread.InvokeAsync(
+            () =>
+            {
+                var frame = new DispatcherFrame();
+                var button = new Button();
+
+                button.Click += (_, _) =>
+                {
+                    clicked.TrySetResult();
+                    Dispatcher.UIThread.PushFrame(frame);
+                };
+
+                return (new AutomationNode(new ButtonAutomationPeer(button)), frame);
+            },
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        try
+        {
+            var invokeTask = Task.Run(
+                () => ((UIA.IInvokeProvider)node).Invoke(),
+                TestContext.Current.CancellationToken);
+
+            await invokeTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await clicked.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            frame.Continue = false;
+        }
+    }
+
+    [Fact]
+    public async Task Invoke_Throws_ElementNotEnabled_For_Disabled_Button()
+    {
+        var node = await Dispatcher.UIThread.InvokeAsync(
+            () => new AutomationNode(new ButtonAutomationPeer(new Button { IsEnabled = false })),
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        var exception = await Assert.ThrowsAsync<COMException>(
+            () => Task.Run(() => ((UIA.IInvokeProvider)node).Invoke(), TestContext.Current.CancellationToken));
+
+        Assert.Equal(UIA.UiaCoreProviderApi.UIA_E_ELEMENTNOTENABLED, exception.HResult);
+    }
+
+    [Fact]
+    public async Task Toggle_Throws_ElementNotEnabled_For_Disabled_ToggleButton()
+    {
+        var node = await Dispatcher.UIThread.InvokeAsync(
+            () => new AutomationNode(new ToggleButtonAutomationPeer(new ToggleButton { IsEnabled = false })),
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        var exception = await Assert.ThrowsAsync<COMException>(
+            () => Task.Run(() => ((UIA.IToggleProvider)node).Toggle(), TestContext.Current.CancellationToken));
+
+        Assert.Equal(UIA.UiaCoreProviderApi.UIA_E_ELEMENTNOTENABLED, exception.HResult);
+    }
+
+    [Fact]
+    public async Task GetPropertyValue_LabeledBy_Returns_Label_AutomationNode()
+    {
+        var (textBoxNode, labelNode) = await Dispatcher.UIThread.InvokeAsync(
+            () =>
+            {
+                var label = new TextBlock { Text = "Label" };
+                var textBox = new TextBox();
+                AutomationProperties.SetLabeledBy(textBox, label);
+
+                var textBoxNode = AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(textBox));
+                var labelNode = AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(label));
+                return (textBoxNode, labelNode);
+            },
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        var value = await Task.Run(
+            () => textBoxNode.GetPropertyValue((int)UIA.UiaPropertyId.LabeledBy),
+            TestContext.Current.CancellationToken);
+
+        Assert.Same(labelNode, value);
+
+        var variant = ComVariantMarshaller.ConvertToUnmanaged(value);
+        try
+        {
+            Assert.Equal(VarEnum.VT_UNKNOWN, variant.VarType);
+            Assert.Same(labelNode, ComVariantMarshaller.ConvertToManaged(variant));
+        }
+        finally
+        {
+            ComVariantMarshaller.Free(variant);
+        }
+    }
+
+    [Fact]
+    public async Task GetPropertyValue_LabeledBy_Returns_Null_When_Not_Set()
+    {
+        var textBoxNode = await Dispatcher.UIThread.InvokeAsync(
+            () => AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(new TextBox())),
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        var value = await Task.Run(
+            () => textBoxNode.GetPropertyValue((int)UIA.UiaPropertyId.LabeledBy),
+            TestContext.Current.CancellationToken);
+
+        Assert.Null(value);
+    }
+
+    [Fact]
+    public async Task Root_Overrides_NativeControlHost_Window_With_Interop_Node()
+    {
+        var host = new NativeControlHost();
+        var window = new Window { Content = host };
+
+        try
+        {
+            window.Show();
+            await window.WhenLoadedAsync();
+
+            var root = Assert.IsType<RootAutomationNode>(
+                AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(window)));
+            var windowHandle = Assert.IsAssignableFrom<IPlatformHandle>(window.TryGetPlatformHandle()).Handle;
+            var holder = UnmanagedMethods.GetWindow(windowHandle, UnmanagedMethods.GW_CHILD);
+            Assert.NotEqual(IntPtr.Zero, holder);
+
+            var provider = await Task.Run(
+                () => root.GetOverrideProviderForHwnd(holder),
+                TestContext.Current.CancellationToken);
+
+            Assert.IsType<InteropAutomationNode>(provider);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     private static async Task<AutomationNode> CreateMenuItemNodeAsync(bool isChecked)

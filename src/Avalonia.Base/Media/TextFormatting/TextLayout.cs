@@ -427,7 +427,7 @@ namespace Avalonia.Media.TextFormatting
                 {
                     characterHit = currentLine.GetCharacterHitFromDistance(point.X);
 
-                    return GetHitTestResult(currentLine, characterHit, point);
+                    return GetHitTestResult(currentLine, characterHit, new Point(point.X - currentLine.Start, point.Y - currentY));
                 }
 
                 currentY += currentLine.Height;
@@ -440,7 +440,7 @@ namespace Avalonia.Media.TextFormatting
 
             characterHit = currentLine.GetCharacterHitFromDistance(point.X);
 
-            return GetHitTestResult(currentLine, characterHit, point);
+            return GetHitTestResult(currentLine, characterHit, new Point(point.X - currentLine.Start, point.Y - (currentY - currentLine.Height)));
         }
 
 
@@ -475,9 +475,17 @@ namespace Avalonia.Media.TextFormatting
             return _textLines.Length - 1;
         }
 
-        private TextHitTestResult GetHitTestResult(TextLine textLine, CharacterHit characterHit, Point point)
+        /// <summary>
+        /// Creates the <see cref="TextHitTestResult"/> for a point that hit the specified line.
+        /// </summary>
+        /// <param name="textLine">The line that was hit.</param>
+        /// <param name="characterHit">The character hit within the line.</param>
+        /// <param name="linePoint">
+        /// The point, relative to the top of <paramref name="textLine"/> and its <see cref="TextLine.Start"/>.
+        /// </param>
+        private TextHitTestResult GetHitTestResult(TextLine textLine, CharacterHit characterHit, Point linePoint)
         {
-            var (x, y) = point;
+            var (x, y) = linePoint;
 
             var isInside = x >= 0 && x <= textLine.Width && y >= 0 && y <= textLine.Height;
 
@@ -513,7 +521,7 @@ namespace Avalonia.Media.TextFormatting
             var textPosition = characterHit.FirstCharacterIndex + characterHit.TrailingLength;
 
             var isTrailing = lastTrailingIndex == textPosition && characterHit.TrailingLength > 0 ||
-                             y > Height;
+                             y > textLine.Height;
 
             if (textPosition == textLine.FirstTextSourceIndex + textLine.Length)
             {
@@ -562,6 +570,7 @@ namespace Avalonia.Media.TextFormatting
 
             if (MathUtilities.IsZero(MaxWidth) || MathUtilities.IsZero(MaxHeight))
             {
+                // A layout with no room lays out no indent either, so its width stays 0.
                 var textLine = TextFormatterImpl.CreateEmptyTextLine(0, double.PositiveInfinity, _paragraphProperties);
 
                 UpdateMetrics(textLine, ref first);
@@ -589,7 +598,8 @@ namespace Avalonia.Media.TextFormatting
                         if (previousLine != null && previousLine.NewLineLength > 0)
                         {
                             var emptyTextLine = TextFormatterImpl.CreateEmptyTextLine(_textSourceLength, MaxWidth,
-                                _paragraphProperties);
+                                _paragraphProperties,
+                                TextFormatterImpl.GetLineIndent(_paragraphProperties, previousLine.TextLineBreak));
 
                             textLines.Add(emptyTextLine);
 
@@ -643,7 +653,7 @@ namespace Avalonia.Media.TextFormatting
 
                     if (hasOverflowed && _textTrimming != TextTrimming.None)
                     {
-                        textLine = (TextLineImpl)textLine.Collapse(GetCollapsingProperties(MaxWidth));
+                        textLine = Collapse(textLine, GetCollapsingProperties(MaxWidth - textLine.LineIndent));
                     }
 
                     textLines.Add(textLine);
@@ -660,7 +670,8 @@ namespace Avalonia.Media.TextFormatting
 
                 if (textLines.Count == 0)
                 {
-                    var textLine = TextFormatterImpl.CreateEmptyTextLine(0, MaxWidth, _paragraphProperties);
+                    var textLine = TextFormatterImpl.CreateEmptyTextLine(0, MaxWidth, _paragraphProperties,
+                        TextFormatterImpl.GetLineIndent(_paragraphProperties, null));
 
                     textLines.Add(textLine);
 
@@ -716,7 +727,8 @@ namespace Avalonia.Media.TextFormatting
 
             // 2) For the layout’s Width and WidthIncludingTrailingWhitespace,
             //    use the maximum of the line widths rather than the bounding box.
-            _metrics.Width = Math.Max(_metrics.Width, currentLine.Width);
+            //    An indented line occupies its indent as well, so a host sized to the layout fits it.
+            _metrics.Width = Math.Max(_metrics.Width, currentLine.LineIndent + currentLine.Width);
 
             // 3) Extent is the max black-pixel extent among lines.
             _metrics.Extent = Math.Max(_metrics.Extent, currentLine.Extent);
@@ -725,11 +737,11 @@ namespace Avalonia.Media.TextFormatting
             // We choose to update all related metrics at once (OverhangLeading, WidthIncludingTrailingWhitespace, OverhangTrailing)
             // if the current line has a larger text width.
             var previousTextWidth = _metrics.WidthIncludingTrailingWhitespace;
-            var textWidth = currentLine.WidthIncludingTrailingWhitespace;
+            var textWidth = currentLine.LineIndent + currentLine.WidthIncludingTrailingWhitespace;
 
             if (previousTextWidth < textWidth)
             {
-                _metrics.WidthIncludingTrailingWhitespace = currentLine.WidthIncludingTrailingWhitespace;
+                _metrics.WidthIncludingTrailingWhitespace = textWidth;
                 _metrics.OverhangLeading = currentLine.OverhangLeading;
                 _metrics.OverhangTrailing = currentLine.OverhangTrailing;
             }
@@ -773,7 +785,24 @@ namespace Avalonia.Media.TextFormatting
                 return line;
             }
 
-            return (TextLineImpl)line.Collapse(collapsingProperties);
+            return Collapse(line, collapsingProperties);
+        }
+
+        /// <summary>
+        /// Collapses <paramref name="line"/> and releases it when the collapsed line replaces it.
+        /// The collapsed line holds its own references to the runs it reuses, so the layout,
+        /// which keeps only the collapsed line, has to release the original.
+        /// </summary>
+        private static TextLineImpl Collapse(TextLineImpl line, TextCollapsingProperties? collapsingProperties)
+        {
+            var collapsedLine = (TextLineImpl)line.Collapse(collapsingProperties);
+
+            if (!ReferenceEquals(collapsedLine, line))
+            {
+                line.Dispose();
+            }
+
+            return collapsedLine;
         }
 
         public void Dispose()
