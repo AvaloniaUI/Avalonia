@@ -30,6 +30,10 @@ internal class EditContextTextInputMethod(
     // notifications are not echoed back into the EditContext.
     private bool _isUpdating;
 
+    // What the EditContext holds, so a client change is sent as the one span that differs.
+    private string _editContextText = "";
+    private TextSelection _editContextSelection;
+
     public void SetClient(TextInputMethodClient? client)
     {
         if (_client != null)
@@ -50,6 +54,8 @@ internal class EditContextTextInputMethod(
             client.SelectionChanged += SurroundingTextChanged;
 
             _editContext = InputHelper.AttachEditContext(inputElement);
+            _editContextText = "";
+            _editContextSelection = default;
             _subscription = InputHelper.SubscribeEditContextEvents(_editContext, topLevelId);
 
             ShowIme();
@@ -75,13 +81,25 @@ internal class EditContextTextInputMethod(
     public void Reset()
     {
         if (_editContext != null)
+        {
             InputHelper.ClearText(_editContext);
+            _editContextText = "";
+            _editContextSelection = default;
+        }
+
+        SyncText();
     }
 
     internal void OnTextUpdate(ulong timestamp, int rangeStart, int rangeEnd, string? text, int selectionStart, int selectionEnd)
     {
         if (_client == null || _isUpdating)
             return;
+
+        // The EditContext has applied the edit to its own copy already.
+        var start = Math.Clamp(rangeStart, 0, _editContextText.Length);
+        var end = Math.Clamp(rangeEnd, start, _editContextText.Length);
+        _editContextText = string.Concat(_editContextText.AsSpan(0, start), text, _editContextText.AsSpan(end));
+        _editContextSelection = new TextSelection(selectionStart, selectionEnd);
 
         _isUpdating = true;
         try
@@ -101,8 +119,12 @@ internal class EditContextTextInputMethod(
         finally
         {
             _isUpdating = false;
-            _client.Selection = new TextSelection(selectionStart, selectionEnd);
         }
+
+        // Places the caret where the browser expects it, and sends back whatever the client applied
+        // differently from the browser's own copy, a rejected character for example.
+        _client.Selection = new TextSelection(selectionStart, selectionEnd);
+        SyncText();
     }
 
     internal void OnCharacterBoundsUpdate(int rangeStart, int rangeEnd)
@@ -157,17 +179,31 @@ internal class EditContextTextInputMethod(
         if (_client == null || _editContext == null || _isUpdating)
             return;
 
-        _isUpdating = true;
-        try
+        var text = _client.SurroundingText ?? "";
+        var old = _editContextText;
+
+        if (!string.Equals(text, old, StringComparison.Ordinal))
         {
-            var selection = _client.Selection;
-            InputHelper.ClearText(_editContext);
-            InputHelper.UpdateText(_editContext, 0, 0, _client.SurroundingText ?? "");
-            InputHelper.UpdateSelection(_editContext, selection.Start, selection.End);
+            var prefix = 0;
+            var maxPrefix = Math.Min(text.Length, old.Length);
+            while (prefix < maxPrefix && text[prefix] == old[prefix])
+                prefix++;
+
+            var suffix = 0;
+            var maxSuffix = maxPrefix - prefix;
+            while (suffix < maxSuffix && text[text.Length - 1 - suffix] == old[old.Length - 1 - suffix])
+                suffix++;
+
+            InputHelper.UpdateText(_editContext, prefix, old.Length - suffix,
+                text.Substring(prefix, text.Length - suffix - prefix));
+            _editContextText = text;
         }
-        finally
+
+        var selection = _client.Selection;
+        if (selection != _editContextSelection)
         {
-            _isUpdating = false;
+            InputHelper.UpdateSelection(_editContext, selection.Start, selection.End);
+            _editContextSelection = selection;
         }
     }
 
