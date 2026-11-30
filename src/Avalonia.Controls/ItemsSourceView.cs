@@ -138,6 +138,8 @@ namespace Avalonia.Controls
             }
         }
 
+        internal bool IsCollectionChanging { get; private set; }
+
         /// <summary>
         /// Retrieves the item at the specified index.
         /// </summary>
@@ -232,6 +234,7 @@ namespace Avalonia.Controls
 
         void ICollectionChangedListener.PreChanged(INotifyCollectionChanged sender, NotifyCollectionChangedEventArgs e)
         {
+            IsCollectionChanging = true;
             _preCollectionChanged?.Invoke(this, e);
         }
 
@@ -242,7 +245,14 @@ namespace Avalonia.Controls
 
         void ICollectionChangedListener.PostChanged(INotifyCollectionChanged sender, NotifyCollectionChangedEventArgs e)
         {
-            _postCollectionChanged?.Invoke(this, e);
+            try
+            {
+                _postCollectionChanged?.Invoke(this, e);
+            }
+            finally
+            {
+                IsCollectionChanging = false;
+            }
         }
 
         int IList.Add(object? value) => ThrowReadOnly();
@@ -259,9 +269,18 @@ namespace Avalonia.Controls
 
         private protected void RaiseCollectionChanged(NotifyCollectionChangedEventArgs e)
         {
-            _preCollectionChanged?.Invoke(this, e);
-            _collectionChanged?.Invoke(this, e);
-            _postCollectionChanged?.Invoke(this, e);
+            IsCollectionChanging = true;
+
+            try
+            {
+                _preCollectionChanged?.Invoke(this, e);
+                _collectionChanged?.Invoke(this, e);
+                _postCollectionChanged?.Invoke(this, e);
+            }
+            finally
+            {
+                IsCollectionChanging = false;
+            }
         }
 
         [MemberNotNull(nameof(_source))]
