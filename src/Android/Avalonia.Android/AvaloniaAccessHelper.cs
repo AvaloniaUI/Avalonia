@@ -11,6 +11,8 @@ using Avalonia.Automation.Provider;
 using Avalonia.Controls.Automation.Peers;
 using Java.Lang;
 
+using static Avalonia.Android.AndroidAccessRoleHelper;
+
 namespace Avalonia.Android
 {
     internal class AvaloniaAccessHelper : ExploreByTouchHelper
@@ -203,7 +205,7 @@ namespace Avalonia.Android
                 }
 
                 int virtualViewId;
-                if (peer.GetParent() is AutomationPeer parent && 
+                if (peer.GetParent() is AutomationPeer parent &&
                     !s_containerTypes.Contains(parent.GetAutomationControlType()))
                 {
                     GetOrCreateNodeInfoProvidersFromPeer(parent, out virtualViewId);
@@ -317,7 +319,7 @@ namespace Avalonia.Android
             }
 
             // UI debug metadata
-            nodeInfo.ClassName = peer.GetClassName();
+            nodeInfo.ClassName = GetClassName(peer);
             var automationId = peer.GetAutomationId();
             nodeInfo.UniqueId = automationId;
             nodeInfo.ViewIdResourceName = automationId;
@@ -333,12 +335,22 @@ namespace Avalonia.Android
             nodeInfo.AccessibilityFocused = peer.HasKeyboardFocus();
             nodeInfo.Focused = peer.HasKeyboardFocus();
 
+            // Control Parent
+            if (peer.GetParent() is { } parent && parent != _peers[0])
+            {
+                GetOrCreateNodeInfoProvidersFromPeer(parent, out var parentVirtualViewId);
+                nodeInfo.SetParent(_view, parentVirtualViewId);
+            }
+
             // On-screen bounds
             Rect bounds = peer.GetBoundingRectangle();
-            PixelRect screenRect = new PixelRect(
-                _view.TopLevelImpl.InputRoot?.RootElement.PointToScreen(bounds.TopLeft) ?? default,
-                _view.TopLevelImpl.InputRoot?.RootElement.PointToScreen(bounds.BottomRight) ?? default
-                );
+
+            var rootElement = _view.TopLevelImpl.InputRoot?.RootElement;
+
+            var screenRect = rootElement is null ? default : new PixelRect(
+                rootElement.PointToScreen(bounds.TopLeft),
+                rootElement.PointToScreen(bounds.BottomRight));
+
             nodeInfo.SetBoundsInScreen(new(
                 screenRect.X, screenRect.Y,
                 screenRect.Right, screenRect.Bottom
