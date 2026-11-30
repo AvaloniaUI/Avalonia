@@ -160,12 +160,11 @@ internal static partial class InputHelper
     [JSImport("InputHelper.updateSelection", AvaloniaModule.MainModuleName)]
     public static partial void UpdateSelection(JSObject item, int start, int end);
 
-    [JSImport("InputHelper.updateControlBounds", AvaloniaModule.MainModuleName)]
-    public static partial void UpdateControlBounds(JSObject item, int x, int y, int width, int height);
+    [JSImport("InputHelper.updateEditContextBounds", AvaloniaModule.MainModuleName)]
+    public static partial void UpdateEditContextBounds(JSObject editContext, JSObject host,
+        double x, double y, double width, double height);
 
-    [JSImport("InputHelper.updateSelectionBounds", AvaloniaModule.MainModuleName)]
-    public static partial void UpdateSelectionBounds(JSObject item, int x, int y, int width, int height);
-
-    [JSImport("InputHelper.updateCharacterBounds", AvaloniaModule.MainModuleName)]
-    public static partial void UpdateCharacterBounds(JSObject item, int rangeStart, int x, int y, int width, int height);
+    [JSImport("InputHelper.updateEditContextCharacterBounds", AvaloniaModule.MainModuleName)]
+    public static partial void UpdateEditContextCharacterBounds(JSObject editContext, JSObject host, int rangeStart,
+        [JSMarshalAs<JSType.Array<JSType.Number>>] double[] rects);
 }

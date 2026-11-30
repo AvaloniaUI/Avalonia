@@ -22,6 +22,10 @@ internal class EditContextTextInputMethod(
     private JSObject? _editContext;
     private JSObject? _subscription;
 
+    // The caret in top-level coordinates, and where it was when the current composition started.
+    private Rect _cursorRect;
+    private Rect? _compositionStartRect;
+
     // Set while an edit reported by the browser is applied to the client, so the client's change
     // notifications are not echoed back into the EditContext.
     private bool _isUpdating;
@@ -50,6 +54,7 @@ internal class EditContextTextInputMethod(
 
             ShowIme();
             SyncText();
+            UpdateBounds();
         }
         else
         {
@@ -59,7 +64,8 @@ internal class EditContextTextInputMethod(
 
     public void SetCursorRect(Rect rect)
     {
-        UpdateCharacterBounds();
+        _cursorRect = rect;
+        UpdateBounds();
     }
 
     public void SetOptions(TextInputOptions options)
@@ -101,15 +107,41 @@ internal class EditContextTextInputMethod(
 
     internal void OnCharacterBoundsUpdate(int rangeStart, int rangeEnd)
     {
-        UpdateCharacterBounds();
+        if (_editContext == null || rangeEnd <= rangeStart)
+            return;
+
+        InputHelper.UpdateEditContextCharacterBounds(_editContext, containerElement, rangeStart,
+            GetCharacterBounds(rangeEnd - rangeStart));
     }
 
     internal void OnCompositionStart()
     {
+        _compositionStartRect = _cursorRect;
     }
 
     internal void OnCompositionEnd()
     {
+        _compositionStartRect = null;
+    }
+
+    // The client only exposes the caret, so a composition on one line is laid out evenly between the caret
+    // at its start and the caret now; otherwise every character gets the caret rectangle.
+    private double[] GetCharacterBounds(int count)
+    {
+        var end = _cursorRect;
+        var start = _compositionStartRect is { } s && s.Y == end.Y && s.X <= end.X ? s : end;
+        var width = (end.X - start.X) / count;
+        var rects = new double[count * 4];
+
+        for (var i = 0; i < count; i++)
+        {
+            rects[i * 4] = start.X + width * i;
+            rects[i * 4 + 1] = end.Y;
+            rects[i * 4 + 2] = width;
+            rects[i * 4 + 3] = end.Height;
+        }
+
+        return rects;
     }
 
     private void InputPaneActivationRequested(object? sender, EventArgs e)
@@ -139,13 +171,12 @@ internal class EditContextTextInputMethod(
         }
     }
 
-    private void UpdateCharacterBounds()
+    private void UpdateBounds()
     {
-        if (_client != null && _editContext != null)
+        if (_editContext != null)
         {
-            var rect = _client.CursorRectangle;
-            InputHelper.UpdateCharacterBounds(_editContext, _client.Selection.Start,
-                (int)rect.X, (int)rect.Y, (int)rect.Width, (int)rect.Height);
+            InputHelper.UpdateEditContextBounds(_editContext, containerElement,
+                _cursorRect.X, _cursorRect.Y, _cursorRect.Width, _cursorRect.Height);
         }
     }
 

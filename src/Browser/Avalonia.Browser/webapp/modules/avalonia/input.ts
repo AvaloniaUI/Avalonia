@@ -613,16 +613,23 @@ export class InputHelper {
         editContext.updateSelection(start, end);
     }
 
-    public static updateControlBounds(editContext: EditContext, x: number, y: number, width: number, height: number) {
-        editContext.updateControlBounds(new DOMRect(x, y, width, height));
+    // Avalonia reports geometry relative to the host, EditContext expects viewport coordinates.
+    public static updateEditContextBounds(editContext: EditContext, host: HTMLElement,
+        x: number, y: number, width: number, height: number) {
+        const hostRect = host.getBoundingClientRect();
+        editContext.updateControlBounds(hostRect);
+        editContext.updateSelectionBounds(new DOMRect(hostRect.x + x, hostRect.y + y, width, height));
     }
 
-    public static updateSelectionBounds(editContext: EditContext, x: number, y: number, width: number, height: number) {
-        editContext.updateSelectionBounds(new DOMRect(x, y, width, height));
-    }
-
-    public static updateCharacterBounds(editContext: EditContext, rangeStart: number, x: number, y: number, width: number, height: number) {
-        editContext.updateCharacterBounds(rangeStart, [new DOMRect(x, y, width, height)]);
+    // rects holds x, y, width and height of each character from rangeStart on.
+    public static updateEditContextCharacterBounds(editContext: EditContext, host: HTMLElement,
+        rangeStart: number, rects: number[]) {
+        const hostRect = host.getBoundingClientRect();
+        const bounds: DOMRect[] = [];
+        for (let i = 0; i + 3 < rects.length; i += 4) {
+            bounds.push(new DOMRect(hostRect.x + rects[i], hostRect.y + rects[i + 1], rects[i + 2], rects[i + 3]));
+        }
+        editContext.updateCharacterBounds(rangeStart, bounds);
     }
 
     public static setCursor(inputElement: HTMLInputElement, kind: string) {
