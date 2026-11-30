@@ -301,6 +301,13 @@ class WSurface : IPersistentWaylandObject, IWSurface, IWaylandFramebufferSurface
         _frameCallback = WlSurface!.Frame(new FrameListener(this));
     }
 
+    internal void OnBufferAttachAborted()
+    {
+        // A callback staged before a failed EGL swap will never be committed.
+        _frameCallback?.Dispose();
+        _frameCallback = null;
+    }
+
     class FrameListener(WSurface p) : WlCallback.Listener
     {
         protected override void Done(WlCallback eventSender, uint callbackData)
@@ -1100,10 +1107,7 @@ class WXdgPopup : WXdgShellSurface, IWXdgPopup
     {
         protected override void Configure(XdgPopup eventSender, int x, int y, int width, int height)
         {
-            p._pendingBatch.X = x;
-            p._pendingBatch.Y = y;
-            p._pendingBatch.Width = width;
-            p._pendingBatch.Height = height;
+            p._pendingBatch.Geometry = new PixelRect(x, y, width, height);
         }
 
         protected override void PopupDone(XdgPopup eventSender) =>
