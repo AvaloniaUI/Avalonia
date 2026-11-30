@@ -13,7 +13,7 @@ namespace Avalonia.Controls.UnitTests.PullToRefresh
             var provider = new RefreshInfoProvider(
                 PullDirection.TopToBottom,
                 new Size(100, 100),
-                visual: null);
+                scrollViewer: null);
 
             var visualizer = new RefreshVisualizer();
             visualizer.RefreshInfoProvider = provider;
