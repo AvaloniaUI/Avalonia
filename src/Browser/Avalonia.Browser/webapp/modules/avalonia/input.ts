@@ -597,7 +597,7 @@ export class InputHelper {
     }
 
     public static detachEditContext(inputElement: HTMLElement) {
-        inputElement.editContext = undefined; DOMRect
+        inputElement.editContext = undefined;
     }
 
     public static updateText(editContext: EditContext, rangeStart: number, rangeEnd: number, text: string) {
