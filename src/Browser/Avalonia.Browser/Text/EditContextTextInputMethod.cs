@@ -30,6 +30,10 @@ internal class EditContextTextInputMethod(
     // notifications are not echoed back into the EditContext.
     private bool _isUpdating;
 
+    // The keyboard and the IME read the EditContext's text, so sensitive text is sent masked, keeping its length
+    // and with it every offset the browser reports.
+    private bool _isSensitive;
+
     // What the EditContext holds, so a client change is sent as the one span that differs.
     private string _editContextText = "";
     private TextSelection _editContextSelection;
@@ -76,6 +80,39 @@ internal class EditContextTextInputMethod(
 
     public void SetOptions(TextInputOptions options)
     {
+        _isSensitive = options.IsSensitive
+                       || options.ContentType is TextInputContentType.Password or TextInputContentType.Pin;
+
+        var inputMode = options.ContentType switch
+        {
+            TextInputContentType.Digits or TextInputContentType.Pin => "numeric",
+            TextInputContentType.Number => "decimal",
+            TextInputContentType.Email => "email",
+            TextInputContentType.Url => "url",
+            TextInputContentType.Search => "search",
+            _ => "text"
+        };
+
+        var enterKeyHint = options.ReturnKeyType switch
+        {
+            TextInputReturnKeyType.Return => "enter",
+            TextInputReturnKeyType.Done => "done",
+            TextInputReturnKeyType.Go => "go",
+            TextInputReturnKeyType.Send => "send",
+            TextInputReturnKeyType.Search => "search",
+            TextInputReturnKeyType.Next => "next",
+            TextInputReturnKeyType.Previous => "previous",
+            _ => ""
+        };
+
+        var autoCapitalize = options.Uppercase ? "characters"
+            : options.AutoCapitalization && !options.Lowercase ? "sentences"
+            : "off";
+
+        InputHelper.SetInputOptions(inputElement, inputMode, enterKeyHint, autoCapitalize,
+            !_isSensitive && options.ShowSuggestions != false);
+
+        SyncText();
     }
 
     public void Reset()
@@ -180,6 +217,8 @@ internal class EditContextTextInputMethod(
             return;
 
         var text = _client.SurroundingText ?? "";
+        if (_isSensitive)
+            text = new string('\u2022', text.Length);
 
         // With the managed dispatcher the browser keeps applying the user's edits while ours are on their way to it,
         // so the copy tracked here can fall behind; the diff is taken against what the EditContext holds now.

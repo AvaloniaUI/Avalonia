@@ -612,6 +612,23 @@ export class InputHelper {
         editContext.updateSelection(start, end);
     }
 
+    // Hints for the software keyboard. An empty value removes the attribute.
+    public static setInputOptions(element: HTMLElement, inputMode: string, enterKeyHint: string,
+        autoCapitalize: string, suggestions: boolean) {
+        const set = (name: string, value: string) => {
+            if (value) {
+                element.setAttribute(name, value);
+            } else {
+                element.removeAttribute(name);
+            }
+        };
+        set("inputmode", inputMode);
+        set("enterkeyhint", enterKeyHint);
+        set("autocapitalize", autoCapitalize);
+        set("autocorrect", suggestions ? "on" : "off");
+        element.spellcheck = suggestions;
+    }
+
     // Avalonia reports geometry relative to the host, EditContext expects viewport coordinates.
     public static updateEditContextBounds(editContext: EditContext, host: HTMLElement,
         x: number, y: number, width: number, height: number) {

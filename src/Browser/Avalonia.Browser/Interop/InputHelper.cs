@@ -144,6 +144,10 @@ internal static partial class InputHelper
     [JSImport("InputHelper.updateSelection", AvaloniaModule.MainModuleName)]
     public static partial void UpdateSelection(JSObject item, int start, int end);
 
+    [JSImport("InputHelper.setInputOptions", AvaloniaModule.MainModuleName)]
+    public static partial void SetInputOptions(JSObject element, string inputMode, string enterKeyHint,
+        string autoCapitalize, bool suggestions);
+
     [JSImport("InputHelper.updateEditContextBounds", AvaloniaModule.MainModuleName)]
     public static partial void UpdateEditContextBounds(JSObject editContext, JSObject host,
         double x, double y, double width, double height);
