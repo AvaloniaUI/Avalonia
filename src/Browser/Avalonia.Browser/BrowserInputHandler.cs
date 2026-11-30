@@ -6,6 +6,7 @@ using Avalonia.Browser.Text;
 using Avalonia.Collections.Pooled;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Input.TextInput;
 using Avalonia.Threading;
 using BrowserPointerType = Avalonia.Browser.BrowserInputLayout.PointerType;
 
@@ -34,13 +35,15 @@ internal class BrowserInputHandler
 
         _rawEventGrouper = new RawEventGrouper(DispatchInput, BrowserWindowingPlatform.EventGrouperDispatchQueue);
 
-        TextInputMethod = new BrowserTextInputMethod(this, container, inputElement, topLevelId);
+        TextInputMethod = InputHelper.SupportsEditContext()
+            ? new EditContextTextInputMethod(this, container, inputElement, topLevelId)
+            : new BrowserTextInputMethod(this, container, inputElement);
         InputPane = new BrowserInputPane();
 
         InputHelper.SubscribeInputEvents(container, topLevelId);
     }
 
-    public BrowserTextInputMethod? TextInputMethod { get; }
+    public ITextInputMethodImpl TextInputMethod { get; }
     public BrowserInputPane InputPane { get; }
 
     internal void SetInputRoot(IInputRoot inputRoot)

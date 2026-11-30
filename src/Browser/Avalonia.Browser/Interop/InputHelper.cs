@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
+using Avalonia.Browser.Text;
 
 namespace Avalonia.Browser.Interop;
 
@@ -39,20 +40,36 @@ internal static partial class InputHelper
     }
 
     [JSExport]
+    public static Task OnBeforeInput(int topLevelId, string inputType, int start, int end) =>
+        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as BrowserTextInputMethod)?.OnBeforeInput(inputType, start, end));
+
+    [JSExport]
     public static Task OnCompositionStart(int topLevelId) =>
-        RedirectInputAsync(topLevelId, t => t.InputHandler.TextInputMethod?.OnCompositionStart());
+        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as BrowserTextInputMethod)?.OnCompositionStart());
 
     [JSExport]
-    public static Task OnTextUpdate(int topLevelId, double timeStamp, int rangeStart, int rangeEnd, string? text, int selectionStart, int selectionEnd) =>
-        RedirectInputAsync(topLevelId, t => t.InputHandler.TextInputMethod?.OnTextUpdate((ulong)timeStamp, rangeStart, rangeEnd, text, selectionStart, selectionEnd));
+    public static Task OnCompositionUpdate(int topLevelId, string? data) =>
+        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as BrowserTextInputMethod)?.OnCompositionUpdate(data));
 
     [JSExport]
-    public static Task OnCharacterBoundsUpdate(int topLevelId, int rangeStart, int rangeEnd) =>
-        RedirectInputAsync(topLevelId, t => t.InputHandler.TextInputMethod?.OnCharacterBoundsUpdate(rangeStart, rangeEnd));
+    public static Task OnCompositionEnd(int topLevelId, double timeStamp, string? data) =>
+        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as BrowserTextInputMethod)?.OnCompositionEnd((ulong)timeStamp, data));
 
     [JSExport]
-    public static Task OnCompositionEnd(int topLevelId) =>
-        RedirectInputAsync(topLevelId, t => t.InputHandler.TextInputMethod?.OnCompositionEnd());
+    public static Task OnEditContextCompositionStart(int topLevelId) =>
+        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as EditContextTextInputMethod)?.OnCompositionStart());
+
+    [JSExport]
+    public static Task OnEditContextTextUpdate(int topLevelId, double timeStamp, int rangeStart, int rangeEnd, string? text, int selectionStart, int selectionEnd) =>
+        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as EditContextTextInputMethod)?.OnTextUpdate((ulong)timeStamp, rangeStart, rangeEnd, text, selectionStart, selectionEnd));
+
+    [JSExport]
+    public static Task OnEditContextCharacterBoundsUpdate(int topLevelId, int rangeStart, int rangeEnd) =>
+        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as EditContextTextInputMethod)?.OnCharacterBoundsUpdate(rangeStart, rangeEnd));
+
+    [JSExport]
+    public static Task OnEditContextCompositionEnd(int topLevelId) =>
+        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as EditContextTextInputMethod)?.OnCompositionEnd());
 
     [JSExport]
     public static Task OnDragDrop(int topLevelId, string type, double offsetX, double offsetY, int keyModifiers, int buttons, JSObject dataTransfer, JSObject items) =>
