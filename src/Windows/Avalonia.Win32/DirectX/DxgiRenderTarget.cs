@@ -24,7 +24,7 @@ namespace Avalonia.Win32.DirectX
 
         private IUnknown? _renderTexture;
         private PixelSize _bufferSize;
-        private uint? _backgroundApplied;
+        private Avalonia.Media.Color? _backgroundApplied;
         private EglSurface? _surface;
 
         public DxgiRenderTarget(EglGlPlatformSurface.IEglWindowGlPlatformSurfaceInfo window, EglContext context, DxgiConnection connection) : base(context)
@@ -58,10 +58,8 @@ namespace Avalonia.Win32.DirectX
             dxgiSwapChainDesc.BufferCount = 2U;
             dxgiSwapChainDesc.SwapEffect = DXGI_SWAP_EFFECT.DXGI_SWAP_EFFECT_FLIP_DISCARD;
 
-            // A buffer that does not match the window yet (after WM_SIZE, before the next present)
-            // is shown at the top left as it is, never stretched: stretching blurs and shifts the
-            // whole window for a frame while it is resized. The area it leaves uncovered shows
-            // the swap chain's background color.
+            // While the window is resized, the last buffer stays at the top left in its own size;
+            // the swap chain's background color fills the rest of the window.
             dxgiSwapChainDesc.Scaling = DXGI_SCALING.DXGI_SCALING_NONE;
 
             // okay I know this looks bad, but we're hitting our render-calls by awaiting via dxgi 
@@ -97,16 +95,9 @@ namespace Avalonia.Win32.DirectX
             {
                 ApplyBackground(sceneInfo.BackgroundColor);
 
-                // The buffer takes the size of the frame being drawn, not the window's current
-                // client size: while the window is resized it runs ahead of the frame, and a
-                // buffer larger than the frame would show an undrawn strip along its edges.
-                var size = sceneInfo.Size;
-                if (size.Width <= 0 || size.Height <= 0)
-                    size = _window.Size;
+                var size = new PixelSize(Math.Max(1, sceneInfo.Size.Width), Math.Max(1, sceneInfo.Size.Height));
                 if (size != _bufferSize)
                 {
-                    _bufferSize = size;
-
                     if (_renderTexture is not null)
                     {
                         _surface?.Dispose();
@@ -117,11 +108,12 @@ namespace Avalonia.Win32.DirectX
                     }
 
                     _swapChain.ResizeBuffers(2,
-                        (ushort)size.Width,
-                        (ushort)size.Height,
+                        (uint)size.Width,
+                        (uint)size.Height,
                         DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
-                        (ushort)_flagsUsed
+                        _flagsUsed
                         );
+                    _bufferSize = size;
                 }
 
                 // Get swapchain texture here 
@@ -143,9 +135,9 @@ namespace Avalonia.Win32.DirectX
                         0, 0, size.Width, size.Height);
                 }
 
-                var res = base.BeginDraw(_surface, size, _window.Scaling, () =>
+                var res = base.BeginDraw(_surface, size, sceneInfo.Scaling, () =>
                 {
-                    _swapChain.Present((ushort)0U, (ushort)0U);
+                    _swapChain.Present(0U, 0U);
                     transaction?.Dispose();
                     contextLock?.Dispose();
                 }, true);
@@ -171,19 +163,20 @@ namespace Avalonia.Win32.DirectX
 
         private void ApplyBackground(Avalonia.Media.Color background)
         {
-            // A transparent color means the scene has no opaque background: black, the swap chain's default.
-            var argb = background.A == 0 ? 0xFF000000u : background.ToUInt32();
-            if (argb == _backgroundApplied)
+            if (background == _backgroundApplied)
                 return;
-            _backgroundApplied = argb;
+
+            // The swap chain is opaque, so a translucent color is blended onto black.
+            var alpha = background.A / 255f;
             var color = new DXGI_RGBA
             {
-                r = ((argb >> 16) & 0xFF) / 255f,
-                g = ((argb >> 8) & 0xFF) / 255f,
-                b = (argb & 0xFF) / 255f,
+                r = background.R / 255f * alpha,
+                g = background.G / 255f * alpha,
+                b = background.B / 255f * alpha,
                 a = 1f,
             };
             _swapChain!.SetBackgroundColor(&color);
+            _backgroundApplied = background;
         }
 
         public override void Dispose()

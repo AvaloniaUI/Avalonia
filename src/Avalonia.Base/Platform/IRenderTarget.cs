@@ -48,9 +48,9 @@ namespace Avalonia.Platform
             CompositionTransparencyLevel TransparencyLevel, object? PlatformSpecificSceneInfo = null)
         {
             /// <summary>
-            /// The top level's background when it is a single opaque color, for a platform to fill an area
-            /// the scene does not cover yet (a resized window before its frame arrives); transparent
-            /// (the default) when there is none.
+            /// The solid color behind the top level's content, for a platform to fill an area the scene
+            /// does not cover yet, such as a resized window before its next frame. Transparent (the
+            /// default) when there is none.
             /// </summary>
             public Media.Color BackgroundColor { get; init; }
 
