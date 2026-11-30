@@ -1653,6 +1653,115 @@ namespace Avalonia.Skia.UnitTests.Media.TextFormatting
             }
         }
 
+        [Theory]
+        [InlineData("abc אבג", FlowDirection.LeftToRight)]
+        [InlineData("abc אבג", FlowDirection.RightToLeft)]
+        [InlineData("אבג", FlowDirection.LeftToRight)]
+        [InlineData("אבג", FlowDirection.RightToLeft)]
+        [InlineData("אבג abc", FlowDirection.LeftToRight)]
+        [InlineData("אבג abc", FlowDirection.RightToLeft)]
+        [InlineData("abc", FlowDirection.LeftToRight)]
+        [InlineData("abc", FlowDirection.RightToLeft)]
+        public void EndOfParagraph_Should_Not_Change_Hit_Testing(string text, FlowDirection flowDirection)
+        {
+            using (Start())
+            {
+                var defaultProperties = new GenericTextRunProperties(Typeface.Default);
+                var paragraphProperties = new GenericTextParagraphProperties(flowDirection, TextAlignment.Left,
+                    true, true, defaultProperties, TextWrapping.NoWrap, 0, 0, 0);
+                var formatter = new TextFormatterImpl();
+
+                var withEnd = formatter.FormatLine(new SingleBufferTextSource(text, defaultProperties, true), 0,
+                    double.PositiveInfinity, paragraphProperties);
+                var withoutEnd = formatter.FormatLine(new SingleBufferTextSource(text, defaultProperties), 0,
+                    double.PositiveInfinity, paragraphProperties);
+
+                Assert.NotNull(withEnd);
+                Assert.NotNull(withoutEnd);
+
+                for (var start = 0; start < text.Length; start++)
+                {
+                    for (var length = 1; length <= text.Length - start; length++)
+                    {
+                        var expected = withoutEnd.GetTextBounds(start, length);
+                        var actual = withEnd.GetTextBounds(start, length);
+
+                        Assert.Equal(expected.Count, actual.Count);
+
+                        for (var i = 0; i < expected.Count; i++)
+                        {
+                            Assert.Equal(expected[i].Rectangle.Left, actual[i].Rectangle.Left, 5);
+                            Assert.Equal(expected[i].Rectangle.Right, actual[i].Rectangle.Right, 5);
+                            Assert.Equal(expected[i].FlowDirection, actual[i].FlowDirection);
+                            Assert.Equal(
+                                expected[i].TextRunBounds.Select(x => (x.TextSourceCharacterIndex, x.Length)),
+                                actual[i].TextRunBounds.Select(x => (x.TextSourceCharacterIndex, x.Length)));
+                        }
+                    }
+
+                    foreach (var characterHit in new[] { new CharacterHit(start), new CharacterHit(start, 1) })
+                    {
+                        Assert.Equal(withoutEnd.GetDistanceFromCharacterHit(characterHit),
+                            withEnd.GetDistanceFromCharacterHit(characterHit), 5);
+                    }
+                }
+
+                // The paragraph end covers one more character but adds no width.
+                var allBounds = withEnd.GetTextBounds(0, text.Length + 1);
+
+                Assert.Equal(text.Length + 1, allBounds.Sum(x => x.TextRunBounds.Sum(r => r.Length)));
+                Assert.Equal(withEnd.Start, allBounds.Min(x => x.Rectangle.Left), 5);
+                Assert.Equal(withEnd.Start + withEnd.WidthIncludingTrailingWhitespace,
+                    allBounds.Max(x => x.Rectangle.Right), 5);
+            }
+        }
+
+        [Theory]
+        [InlineData("abc", FlowDirection.LeftToRight)]
+        [InlineData("abc", FlowDirection.RightToLeft)]
+        [InlineData("אבג", FlowDirection.LeftToRight)]
+        [InlineData("אבג", FlowDirection.RightToLeft)]
+        [InlineData("abc אבג", FlowDirection.LeftToRight)]
+        [InlineData("abc אבג", FlowDirection.RightToLeft)]
+        [InlineData("אבג abc", FlowDirection.LeftToRight)]
+        [InlineData("אבג abc", FlowDirection.RightToLeft)]
+        public void EndOfParagraph_Should_Be_Placed_At_The_Paragraph_End(string text, FlowDirection flowDirection)
+        {
+            using (Start())
+            {
+                var defaultProperties = new GenericTextRunProperties(Typeface.Default);
+                var formatter = new TextFormatterImpl();
+
+                var textLine = formatter.FormatLine(new SingleBufferTextSource(text, defaultProperties, true), 0,
+                    double.PositiveInfinity, new GenericTextParagraphProperties(flowDirection, TextAlignment.Left,
+                        true, true, defaultProperties, TextWrapping.NoWrap, 0, 0, 0));
+
+                Assert.NotNull(textLine);
+
+                var paragraphEnd = flowDirection == FlowDirection.LeftToRight ?
+                    textLine.Start + textLine.WidthIncludingTrailingWhitespace :
+                    textLine.Start;
+
+                Assert.IsType<TextEndOfParagraph>(textLine.TextLineBreak?.TextEndOfLine);
+
+                Assert.Equal(paragraphEnd, textLine.GetDistanceFromCharacterHit(new CharacterHit(text.Length)), 5);
+
+                var endOfParagraphBounds = Assert.Single(textLine.GetTextBounds(text.Length, 1)
+                    .SelectMany(x => x.TextRunBounds)
+                    .Where(x => x.TextRun is TextEndOfParagraph));
+
+                Assert.Equal(paragraphEnd, endOfParagraphBounds.Rectangle.Left, 5);
+                Assert.Equal(0, endOfParagraphBounds.Rectangle.Width);
+
+                foreach (var distance in new[] { -1, textLine.WidthIncludingTrailingWhitespace + 1 })
+                {
+                    var characterHit = textLine.GetCharacterHitFromDistance(distance);
+
+                    Assert.True(characterHit.FirstCharacterIndex + characterHit.TrailingLength <= text.Length);
+                }
+            }
+        }
+
         [Fact]
         public void Should_GetTextBounds_With_EndOfParagraph_RightToLeft()
         {
@@ -1797,9 +1906,17 @@ namespace Avalonia.Skia.UnitTests.Media.TextFormatting
 
                 bounds = textLine.GetTextBounds(0, 25);
 
-                Assert.Equal(4, bounds.Count);
+                Assert.Equal(5, bounds.Count);
 
                 Assert.Equal(textLine.WidthIncludingTrailingWhitespace, bounds.Last().Rectangle.Right);
+
+                // The paragraph end takes the left-to-right paragraph level, so it closes the line as an empty
+                // left-to-right span after the trailing Hebrew word instead of joining it.
+                var endOfParagraphBounds = bounds.Last();
+
+                Assert.Equal(FlowDirection.LeftToRight, endOfParagraphBounds.FlowDirection);
+                Assert.Equal(0, endOfParagraphBounds.Rectangle.Width);
+                Assert.IsType<TextEndOfParagraph>(Assert.Single(endOfParagraphBounds.TextRunBounds).TextRun);
             }
         }
 
@@ -2363,6 +2480,66 @@ namespace Avalonia.Skia.UnitTests.Media.TextFormatting
 
                 Assert.Equal(3, backspaceHit.FirstCharacterIndex);
             }
+        }
+
+        [Theory]
+        [InlineData("a\U0001F5C2\uFE0F", 1)]
+        [InlineData("a\u2601\uFE0F", 1)]
+        [InlineData("a1\uFE0F", 1)]
+        [InlineData("\u845B\U000E0100", 0)]
+        [InlineData("a\U0001F1EF\U0001F1F5", 1)]
+        [InlineData("\U0001F1EF\U0001F1F5\U0001F1FA\U0001F1F8", 4)]
+        [InlineData("a\U0001F468\u200D\U0001F4BB", 3)]
+        [InlineData("a\U0001F441\uFE0F\u200D\U0001F5E8\uFE0F", 4)]
+        [InlineData("a\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F", 3)]
+        public void Backspace_Should_Keep_Variation_Sequences_Flags_And_Joiners_Together(string text, int expectedIndex)
+        {
+            using (Start())
+            {
+                var textLine = FormatBackspaceLine(text);
+
+                var backspaceHit = textLine.GetBackspaceCaretCharacterHit(new CharacterHit(text.Length));
+
+                Assert.Equal(expectedIndex, backspaceHit.FirstCharacterIndex);
+            }
+        }
+
+        [Theory]
+        [InlineData("\u0915\u093F\u0903", 2)]
+        [InlineData("\u0B95\u0BBE", 1)]
+        [InlineData("e\u0301", 1)]
+        [InlineData("a\U0001F44D\U0001F3FD", 3)]
+        [InlineData("a1\uFE0F\u20E3", 3)]
+        [InlineData("a\U0001F1EF\U0001F1F5\U0001F1FA", 5)]
+        [InlineData("a\u200D", 1)]
+        [InlineData("\u0915\u094D\u200D\u0937", 3)]
+        public void Backspace_Should_Remove_Last_Codepoint_Of_Cluster(string text, int expectedIndex)
+        {
+            using (Start())
+            {
+                var textLine = FormatBackspaceLine(text);
+
+                var backspaceHit = textLine.GetBackspaceCaretCharacterHit(new CharacterHit(text.Length));
+
+                Assert.Equal(expectedIndex, backspaceHit.FirstCharacterIndex);
+            }
+        }
+
+        private static TextLine FormatBackspaceLine(string text)
+        {
+            var typeface = new Typeface(FontFamily.Parse("resm:Avalonia.Skia.UnitTests.Fonts?assembly=Avalonia.Skia.UnitTests#Manrope"));
+            var defaultProperties = new GenericTextRunProperties(typeface);
+            var textSource = new SingleBufferTextSource(text, defaultProperties);
+
+            var formatter = new TextFormatterImpl();
+
+            var textLine =
+                formatter.FormatLine(textSource, 0, double.PositiveInfinity,
+                    new GenericTextParagraphProperties(defaultProperties));
+
+            Assert.NotNull(textLine);
+
+            return textLine;
         }
 
         [Fact]
