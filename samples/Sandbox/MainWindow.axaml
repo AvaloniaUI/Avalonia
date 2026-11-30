@@ -1,4 +1,23 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-        x:Class="Sandbox.MainWindow">
+        x:Class="Sandbox.MainWindow"
+        Title="X11 drag anchor repro"
+        Width="600" Height="400">
+  <DockPanel>
+    <!-- A wide grip with a line down its middle, so it's easy to see where the pointer ends up. -->
+    <Border DockPanel.Dock="Right" Width="24" Background="Orange" Cursor="SizeWestEast"
+            PointerPressed="ResizeGrip_PointerPressed">
+      <Border Width="2" Background="Black" />
+    </Border>
+    <StackPanel Margin="16" Spacing="16">
+      <Border Width="120" Height="60" HorizontalAlignment="Left" Background="SteelBlue" Cursor="SizeAll"
+              PointerPressed="MoveHandle_PointerPressed">
+        <TextBlock Text="Drag to move" Foreground="White"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Border>
+      <CheckBox Name="Stall" IsChecked="True" Content="Stall the press handler for 300 ms" />
+      <TextBlock TextWrapping="Wrap"
+                 Text="Press on the orange grip's black line and immediately drag right in one quick motion, then release.&#10;&#10;Expected: the black line is still under the pointer.&#10;Actual on X11: the line is left of the pointer by however far the pointer moved during the stall.&#10;&#10;The same happens when you drag the blue handle: afterwards, the point you grabbed is no longer under the pointer.&#10;&#10;With the stall off, both behave correctly when dragged by hand." />
+    </StackPanel>
+  </DockPanel>
 </Window>
