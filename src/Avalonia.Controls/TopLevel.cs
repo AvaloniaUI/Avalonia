@@ -272,8 +272,8 @@ namespace Avalonia.Controls
 
             _backgroundBrushSubscriber = new TargetWeakEventSubscriber<TopLevel, AvaloniaPropertyChangedEventArgs>(
                 this, static (target, _, _, _) => target.UpdateRenderBackground());
-            SubscribeToBackgroundBrush(null, Background);
-            SubscribeToBackgroundBrush(null, TransparencyBackgroundFallback);
+            SubscribeToBackgroundBrush(Background);
+            SubscribeToBackgroundBrush(TransparencyBackgroundFallback);
             UpdateRenderBackground();
 
             ClientSize = impl.ClientSize;
@@ -443,12 +443,16 @@ namespace Avalonia.Controls
         /// </returns>
         public IPlatformHandle? TryGetPlatformHandle() => PlatformImpl?.Handle;
 
-        private void SubscribeToBackgroundBrush(IBrush? oldBrush, IBrush? newBrush)
+        private void SubscribeToBackgroundBrush(IBrush? brush)
         {
-            if (oldBrush is AvaloniaObject oldObject)
-                WeakEvents.AvaloniaPropertyChanged.Unsubscribe(oldObject, _backgroundBrushSubscriber);
-            if (newBrush is AvaloniaObject newObject)
-                WeakEvents.AvaloniaPropertyChanged.Subscribe(newObject, _backgroundBrushSubscriber);
+            if (brush is AvaloniaObject brushObject)
+                WeakEvents.AvaloniaPropertyChanged.Subscribe(brushObject, _backgroundBrushSubscriber);
+        }
+
+        private void UnsubscribeFromBackgroundBrush(IBrush? brush)
+        {
+            if (brush is AvaloniaObject brushObject)
+                WeakEvents.AvaloniaPropertyChanged.Unsubscribe(brushObject, _backgroundBrushSubscriber);
         }
 
         private void UpdateRenderBackground()
@@ -687,10 +691,14 @@ namespace Avalonia.Controls
             {
                 InvalidateChildInsetsPadding();
             }
-            else if (!_isClosed && (change.Property == BackgroundProperty || change.Property == TransparencyBackgroundFallbackProperty))
+            else if (change.Property == BackgroundProperty || change.Property == TransparencyBackgroundFallbackProperty)
             {
-                SubscribeToBackgroundBrush(change.GetOldValue<IBrush?>(), change.GetNewValue<IBrush?>());
-                UpdateRenderBackground();
+                UnsubscribeFromBackgroundBrush(change.GetOldValue<IBrush?>());
+                if (!_isClosed)
+                {
+                    SubscribeToBackgroundBrush(change.GetNewValue<IBrush?>());
+                    UpdateRenderBackground();
+                }
             }
             else if (_platformImplBindings.TryGetValue(change.Property, out var bindingAction))
             {
@@ -783,8 +791,8 @@ namespace Avalonia.Controls
 
             LayoutManager.Dispose();
             _platformImplBindings.Clear();
-            SubscribeToBackgroundBrush(Background, null);
-            SubscribeToBackgroundBrush(TransparencyBackgroundFallback, null);
+            UnsubscribeFromBackgroundBrush(Background);
+            UnsubscribeFromBackgroundBrush(TransparencyBackgroundFallback);
             _openedPopups = null;
         }
 
