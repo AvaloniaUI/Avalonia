@@ -90,6 +90,8 @@ namespace Avalonia.Win32.DirectX
             var success = false;
             try
             {
+                _connection.SetTargetMonitor(this, MonitorFromWindow(_window.Handle, MONITOR.MONITOR_DEFAULTTONEAREST));
+
                 GetClientRect(_window.Handle, out var pClientRect);
                 if (!RectsEqual(pClientRect, _clientRect))
                 {
@@ -162,6 +164,7 @@ namespace Avalonia.Win32.DirectX
 
         public override void Dispose()
         {
+            _connection.RemoveTarget(this);
             base.Dispose();
             _dxgiDevice?.Dispose();
             _dxgiFactory?.Dispose();
