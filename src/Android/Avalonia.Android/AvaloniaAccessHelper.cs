@@ -186,6 +186,9 @@ namespace Avalonia.Android
                     nodeInfoProviders.Add(new ToggleNodeInfoProvider(this, peer, peerViewId));
                 if (peer.GetProvider<IValueProvider>() is not null)
                     nodeInfoProviders.Add(new ValueNodeInfoProvider(this, peer, peerViewId));
+
+                // Add the default info provider to handle actions like bringing into view
+                nodeInfoProviders.Add(new DefaultControlNodeInfoProvider(this, peer, peerViewId));
             }
 
             virtualViewId = peerViewId;
@@ -276,6 +279,16 @@ namespace Avalonia.Android
             catch (NotSupportedException)
             {
                 return false;
+            }
+        }
+
+        protected override void OnVirtualViewKeyboardFocusChanged(int virtualViewId, bool hasFocus)
+        {
+            // ExploreByTouch handles ACTION_FOCUS and instead raises OnVirtualViewKeyboardFocusChanged.
+            // ACTION_FOCUS isn't forwarded to the accessibility node, so we handle focus change here.
+            if (hasFocus && _peers.TryGetValue(virtualViewId, out AutomationPeer? peer) && peer.IsKeyboardFocusable())
+            {
+                peer.SetFocus();
             }
         }
 
