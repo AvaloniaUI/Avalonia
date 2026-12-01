@@ -93,6 +93,8 @@ namespace Avalonia.Win32.DirectX
             var success = false;
             try
             {
+                _connection.SetTargetMonitor(this, MonitorFromWindow(_window.Handle, MONITOR.MONITOR_DEFAULTTONEAREST));
+
                 ApplyBackground(sceneInfo.BackgroundColor);
 
                 var size = new PixelSize(Math.Max(1, sceneInfo.Size.Width), Math.Max(1, sceneInfo.Size.Height));
@@ -181,6 +183,7 @@ namespace Avalonia.Win32.DirectX
 
         public override void Dispose()
         {
+            _connection.RemoveTarget(this);
             base.Dispose();
             _dxgiDevice?.Dispose();
             _dxgiFactory?.Dispose();
