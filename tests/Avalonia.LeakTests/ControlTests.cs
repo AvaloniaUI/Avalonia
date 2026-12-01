@@ -12,6 +12,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Diagnostics;
 using Avalonia.Input;
+using Avalonia.Input.GestureRecognizers;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
@@ -1116,6 +1117,33 @@ namespace Avalonia.LeakTests
                     Assert.False(weakWindow.IsAlive, $"Window kept alive by '{text}'");
                     GC.KeepAlive(accessText);
                 }
+            }
+        }
+
+        [ReleaseFact]
+        public void Removed_GestureRecognizer_Is_Freed()
+        {
+            using (Start())
+            {
+                var border = new Border();
+                var window = new Window { Content = border };
+                window.Show();
+
+                static WeakReference Run(Border border)
+                {
+                    var recognizer = new PinchGestureRecognizer();
+                    border.GestureRecognizers.Add(recognizer);
+                    border.GestureRecognizers.Remove(recognizer);
+                    return new WeakReference(recognizer);
+                }
+
+                var weakRecognizer = Run(border);
+
+                CollectGarbage();
+
+                Assert.False(weakRecognizer.IsAlive);
+                GC.KeepAlive(border);
+                GC.KeepAlive(window);
             }
         }
 
