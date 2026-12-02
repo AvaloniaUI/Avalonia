@@ -196,9 +196,11 @@ namespace Avalonia.Android.Platform.Specific.Helpers
                 case MotionEventActions.Outside:
                 case MotionEventActions.HoverMove:
                 case MotionEventActions.Move:
+                case MotionEventActions.HoverEnter:
                     return isTouch ? RawPointerEventType.TouchUpdate : RawPointerEventType.Move;
                 // CANCEL
                 case MotionEventActions.Cancel:
+                case MotionEventActions.HoverExit:
                     return isTouch ? RawPointerEventType.TouchCancel : RawPointerEventType.LeaveWindow;
                 default:
                     return (RawPointerEventType)(-1);
