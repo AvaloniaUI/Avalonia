@@ -6,6 +6,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls.Automation.Peers;
 using Avalonia.Input;
+using Avalonia.Platform;
 using CoreGraphics;
 using Foundation;
 using UIKit;
@@ -62,12 +63,14 @@ namespace Avalonia.iOS
             };
 
         private readonly AvaloniaView _view;
+        private CGRect _viewFrame;
+        private CGRect? _explicitAccessibilityFrame;
 
         private readonly AutomationPeer _peer;
 
         private readonly AutomationPeerWrapper? _parent;
 
-        private readonly List<AutomationPeer> _childrenList;
+        private readonly List<NSObject> _childrenElements;
 
         private readonly Dictionary<AutomationPeer, AutomationPeerWrapper> _childrenMap;
 
@@ -89,7 +92,7 @@ namespace Avalonia.iOS
                 IsAccessibilityElement = false;
             }
 
-            _childrenList = new();
+            _childrenElements = new();
             _childrenMap = new();
         }
 
@@ -109,7 +112,7 @@ namespace Avalonia.iOS
                 IsAccessibilityElement = false;
             }
 
-            _childrenList = new();
+            _childrenElements = new();
             _childrenMap = new();
         }
 
@@ -117,26 +120,28 @@ namespace Avalonia.iOS
         public nint AccessibilityElementCount()
         {
             UpdateChildren();
-            return _childrenList.Count;
+            return _childrenElements.Count;
         }
 
         [Export("accessibilityElementAtIndex:")]
         public NSObject GetAccessibilityElementAt(nint index)
         {
-            AutomationPeer child = _childrenList[(int)index];
-            return _childrenMap[child];
+            return index >= 0 && index < _childrenElements.Count ? _childrenElements[(int)index] : null!;
         }
 
         [Export("indexOfAccessibilityElement:")]
         public nint GetIndexOfAccessibilityElement(NSObject element)
         {
-            if (element is not AutomationPeerWrapper wrapper)
-            {
-                return NSRange.NotFound;
-            }
-
-            int indexOf = _childrenList.IndexOf(wrapper._peer);
+            int indexOf = _childrenElements.IndexOf(element);
             return indexOf < 0 ? NSRange.NotFound : indexOf;
+        }
+
+        // Without this list, VoiceOver can't swipe out of a native control's view; count/index alone aren't enough.
+        [Export("accessibilityElements")]
+        public NSObject GetAccessibilityElements()
+        {
+            UpdateChildren();
+            return NSArray.FromNSObjects(_childrenElements.ToArray());
         }
 
         [Export("accessibilityContainerType")]
@@ -147,12 +152,22 @@ namespace Avalonia.iOS
             UpdateAllProperties();
             UpdateTraits();
 
-            List<AutomationPeer> children = new();
+            List<NSObject> elements = new();
             HashSet<AutomationPeer> retainedChildren = new();
             foreach (AutomationPeer child in _peer.GetChildren())
             {
-                // The peer of a native control throws from almost every member: it must never be wrapped.
-                if (child is InteropAutomationPeer || child.IsOffscreen())
+                // A native control's peer throws from most members, so its view is listed instead of a wrapper.
+                if (child is InteropAutomationPeer interop)
+                {
+                    if (FindNativeControlView(interop.NativeControlHandle) is { } nativeView)
+                    {
+                        elements.Add(nativeView);
+                    }
+
+                    continue;
+                }
+
+                if (child.IsOffscreen())
                 {
                     continue;
                 }
@@ -163,7 +178,7 @@ namespace Avalonia.iOS
                     _childrenMap.Add(child, wrapper);
                 }
 
-                children.Add(child);
+                elements.Add(wrapper);
                 retainedChildren.Add(child);
                 wrapper.UpdateAllProperties();
                 wrapper.UpdateTraits();
@@ -178,8 +193,27 @@ namespace Avalonia.iOS
                 }
             }
 
-            _childrenList.Clear();
-            _childrenList.AddRange(children);
+            _childrenElements.Clear();
+            _childrenElements.AddRange(elements);
+        }
+
+        // Attached native views are subviews of the AvaloniaView; detached or hidden ones are not listed.
+        private UIView? FindNativeControlView(IPlatformHandle handle)
+        {
+            if (handle.HandleDescriptor != UIViewControlHandle.UIViewDescriptor || handle.Handle == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            foreach (UIView subview in _view.Subviews)
+            {
+                if (subview.Handle.Handle == handle.Handle)
+                {
+                    return subview.Hidden ? null : subview;
+                }
+            }
+
+            return null;
         }
 
         private static void UpdateAutomationId(AutomationPeerWrapper self)
@@ -213,10 +247,17 @@ namespace Avalonia.iOS
                 screenRect.X, screenRect.Y,
                 screenRect.Width, screenRect.Height
                 );
-            if (self.AccessibilityFrame != nativeRect)
-            {
-                self.AccessibilityFrame = nativeRect;
-            }
+            self._viewFrame = nativeRect;
+            self._explicitAccessibilityFrame = null;
+        }
+
+        // The peer bounds are in AvaloniaView coordinates, but UIKit reads accessibilityFrame in screen coordinates:
+        // convert on every read so a view that is not at the screen origin, or that moves (sheet, drawer), stays right.
+        public override CGRect AccessibilityFrame
+        {
+            get => _explicitAccessibilityFrame ??
+                (_view.Window is null ? _viewFrame : UIAccessibility.ConvertFrameToScreenCoordinates(_viewFrame, _view));
+            set => _explicitAccessibilityFrame = value;
         }
 
         private static void UpdateIsReadOnly(AutomationPeerWrapper self)
@@ -473,7 +514,7 @@ namespace Avalonia.iOS
                     child.Dispose();
                 }
 
-                _childrenList.Clear();
+                _childrenElements.Clear();
                 _childrenMap.Clear();
             }
 
