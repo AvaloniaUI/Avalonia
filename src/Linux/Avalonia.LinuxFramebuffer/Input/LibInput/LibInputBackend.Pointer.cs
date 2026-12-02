@@ -12,6 +12,9 @@ public partial class LibInputBackend
     private Point _mousePosition;
     private const string Pointer = LibInput + "/" + nameof(Pointer);
 
+    private const int RawDeltaModeDiscrete = 0;
+    private const int RawDeltaModeV120 = 1;
+
     private void HandlePointer(IntPtr ev, LibInputEventType type)
     {
         var modifiers = RawInputModifiers.None; //TODO: support input modifiers
@@ -73,7 +76,10 @@ public partial class LibInputBackend
                                     , InputRoot
                                     , _mousePosition
                                     , new Vector(0, -value)
-                                    , modifiers));
+                                    , modifiers)
+                                {
+                                    PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(new Vector(0, value), RawDeltaModeDiscrete)
+                                });
                             }
                             break;
                         case LibInputPointerAxisSource.LIBINPUT_POINTER_AXIS_SOURCE_FINGER:
@@ -89,15 +95,18 @@ public partial class LibInputBackend
             // Hi-Res wheel
             case LibInputEventType.LIBINPUT_EVENT_POINTER_SCROLL_WHEEL:
                 {
-                    var value = new Vector(0,
-                        -libinput_event_pointer_get_scroll_value_v120(pev,
-                            LibInputPointerAxis.LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL) / 120);
+                    var v120 = libinput_event_pointer_get_scroll_value_v120(pev,
+                        LibInputPointerAxis.LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL);
+                    var value = new Vector(0, -v120 / 120);
                     ScheduleInput(new RawMouseWheelEventArgs(_mouse
                         , ts
                         , InputRoot
                         , _mousePosition
                         , value
-                        , modifiers));
+                        , modifiers)
+                    {
+                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(new Vector(0, v120), RawDeltaModeV120)
+                    });
                 }
                 break;
             default:

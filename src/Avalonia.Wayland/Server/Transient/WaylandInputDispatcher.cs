@@ -450,7 +450,8 @@ partial class WaylandInputDispatcher : IDisposable
                     {
                         // Wayland: positive = scroll down/right. Avalonia: positive Y = scroll up.
                         var delta = new Vector(-deltaX, -deltaY);
-                        handler._focusedSink?.OnPointerAxis(handler._frameAxisTimestamp, delta,
+                        var rawDelta = new Vector(handler._frameAxisRawX, handler._frameAxisRawY);
+                        handler._focusedSink?.OnPointerAxis(handler._frameAxisTimestamp, delta, rawDelta,
                             handler._modifiers | handler._seat.KeyboardModifiers, handler._pointerPosition);
                     }
                 });

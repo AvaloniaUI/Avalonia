@@ -670,7 +670,10 @@ namespace Avalonia.X11
                                 : new Vector(-1, 0);
                     ScheduleInput(new RawMouseWheelEventArgs(_mouse, (ulong)ev.ButtonEvent.time.ToInt64(),
                         _inputRoot, new Point(ev.ButtonEvent.x, ev.ButtonEvent.y), delta,
-                        ev.ButtonEvent.state.ToRawInputModifiers()), ref ev);
+                        ev.ButtonEvent.state.ToRawInputModifiers())
+                    {
+                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(delta, 0)
+                    }, ref ev);
                 }
                 
             }
