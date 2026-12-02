@@ -19,7 +19,10 @@ internal static partial class InputHelper
     public static partial void SubscribeInputEvents(JSObject htmlElement, int topLevelId);
 
     [JSImport("InputHelper.subscribeEditContextEvents", AvaloniaModule.MainModuleName)]
-    public static partial JSObject SubscribeEditContextEvents(JSObject htmlElement, int topLevelId);
+    public static partial JSObject SubscribeEditContextEvents(JSObject editContext, int topLevelId, int generation);
+
+    [JSImport("InputHelper.getEditContextSequence", AvaloniaModule.MainModuleName)]
+    public static partial int GetEditContextSequence(JSObject editContext);
 
     /// <summary>
     /// Hands the input queue control block to JS. <paramref name="threadingEnabled"/> tells JS that

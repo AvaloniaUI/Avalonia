@@ -239,6 +239,8 @@ internal static unsafe class BrowserInputQueue
         var timestamp = (ulong)record->TimeStamp;
         var rangeStart = record->RangeStart;
         var rangeEnd = record->RangeEnd;
+        var generation = record->Generation;
+        var sequence = record->Sequence;
         Action callback;
 
         switch (record->Header.Type)
@@ -252,17 +254,17 @@ internal static unsafe class BrowserInputQueue
                 var text = new string((char*)(record + 1), 0, textLength);
                 var selectionStart = record->SelectionStart;
                 var selectionEnd = record->SelectionEnd;
-                callback = () => textInputMethod.OnTextUpdate(timestamp, rangeStart, rangeEnd, text,
-                    selectionStart, selectionEnd);
+                callback = () => textInputMethod.OnTextUpdate(generation, sequence, timestamp, rangeStart, rangeEnd,
+                    text, selectionStart, selectionEnd);
                 break;
             case RecordType.EditContextCompositionStart:
-                callback = textInputMethod.OnCompositionStart;
+                callback = () => textInputMethod.OnCompositionStart(generation);
                 break;
             case RecordType.EditContextCompositionEnd:
-                callback = textInputMethod.OnCompositionEnd;
+                callback = () => textInputMethod.OnCompositionEnd(generation);
                 break;
             default:
-                callback = () => textInputMethod.OnCharacterBoundsUpdate(rangeStart, rangeEnd);
+                callback = () => textInputMethod.OnCharacterBoundsUpdate(generation, rangeStart, rangeEnd);
                 break;
         }
 

@@ -22,6 +22,13 @@ internal class EditContextTextInputMethod(
     private JSObject? _editContext;
     private JSObject? _subscription;
 
+    // Identifies the attached EditContext, so events queued by one that was replaced since are dropped.
+    private int _generation;
+
+    // The text updates of the attached EditContext applied to the client so far. The EditContext counts the ones
+    // it has queued; while some are still waiting, the client's text is older than the EditContext's.
+    private int _appliedSequence;
+
     // The caret in top-level coordinates, and where it was when the current composition started.
     private Rect _cursorRect;
     private Rect? _compositionStartRect;
@@ -60,7 +67,8 @@ internal class EditContextTextInputMethod(
             _editContext = InputHelper.AttachEditContext(inputElement);
             _editContextText = "";
             _editContextSelection = default;
-            _subscription = InputHelper.SubscribeEditContextEvents(_editContext, topLevelId);
+            _appliedSequence = 0;
+            _subscription = InputHelper.SubscribeEditContextEvents(_editContext, topLevelId, ++_generation);
 
             ShowIme();
             SyncText();
@@ -127,10 +135,13 @@ internal class EditContextTextInputMethod(
         SyncText();
     }
 
-    internal void OnTextUpdate(ulong timestamp, int rangeStart, int rangeEnd, string? text, int selectionStart, int selectionEnd)
+    internal void OnTextUpdate(int generation, int sequence, ulong timestamp, int rangeStart, int rangeEnd,
+        string? text, int selectionStart, int selectionEnd)
     {
-        if (_client == null || _isUpdating)
+        if (generation != _generation || _client == null || _isUpdating)
             return;
+
+        _appliedSequence = sequence;
 
         // The EditContext has applied the edit to its own copy already.
         var start = Math.Clamp(rangeStart, 0, _editContextText.Length);
@@ -164,23 +175,25 @@ internal class EditContextTextInputMethod(
         SyncText();
     }
 
-    internal void OnCharacterBoundsUpdate(int rangeStart, int rangeEnd)
+    internal void OnCharacterBoundsUpdate(int generation, int rangeStart, int rangeEnd)
     {
-        if (_editContext == null || rangeEnd <= rangeStart)
+        if (generation != _generation || _editContext == null || rangeEnd <= rangeStart)
             return;
 
         InputHelper.UpdateEditContextCharacterBounds(_editContext, containerElement, rangeStart,
             GetCharacterBounds(rangeEnd - rangeStart));
     }
 
-    internal void OnCompositionStart()
+    internal void OnCompositionStart(int generation)
     {
-        _compositionStartRect = _cursorRect;
+        if (generation == _generation)
+            _compositionStartRect = _cursorRect;
     }
 
-    internal void OnCompositionEnd()
+    internal void OnCompositionEnd(int generation)
     {
-        _compositionStartRect = null;
+        if (generation == _generation)
+            _compositionStartRect = null;
     }
 
     // The client only exposes the caret, so a composition on one line is laid out evenly between the caret
@@ -224,6 +237,12 @@ internal class EditContextTextInputMethod(
         // so the copy tracked here can fall behind; the diff is taken against what the EditContext holds now.
         if (BrowserWindowingPlatform.IsThreadingEnabled)
         {
+            // Text updates still queued were made on top of the EditContext's text. Sending the client's older
+            // text would undo them and leave their ranges pointing into text the client never had, so the sync
+            // waits for the last of them.
+            if (InputHelper.GetEditContextSequence(_editContext) != _appliedSequence)
+                return;
+
             _editContextText = _editContext.GetPropertyAsString("text") ?? "";
             _editContextSelection = new TextSelection(_editContext.GetPropertyAsInt32("selectionStart"),
                 _editContext.GetPropertyAsInt32("selectionEnd"));

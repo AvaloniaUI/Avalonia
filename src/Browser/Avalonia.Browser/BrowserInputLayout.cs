@@ -111,6 +111,8 @@ internal static class BrowserInputLayout
     /// An EditContext event. Ranges and the selection are UTF-16 offsets into the EditContext's text.
     /// For <see cref="RecordType.EditContextTextUpdate"/>, UTF-16 text[<see cref="TextLength"/>] follows;
     /// <see cref="RecordType.EditContextCharacterBoundsUpdate"/> only uses the range.
+    /// <see cref="Generation"/> identifies the EditContext the event came from, and <see cref="Sequence"/> is the
+    /// number of text updates it had reported when the event was queued.
     /// </summary>
     [StructLayout(LayoutKind.Sequential, Pack = 1)]
     public struct EditContextRecord
@@ -118,6 +120,8 @@ internal static class BrowserInputLayout
         public RecordHeader Header;
         public double TimeStamp;
         public int TopLevelId;
+        public int Generation;
+        public int Sequence;
         public int RangeStart;
         public int RangeEnd;
         public int SelectionStart;

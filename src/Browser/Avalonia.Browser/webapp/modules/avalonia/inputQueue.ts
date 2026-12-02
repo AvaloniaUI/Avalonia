@@ -201,8 +201,8 @@ export class InputQueue {
      * Queues an EditContext event behind the input before it. Ranges and the selection are string offsets
      * into the EditContext's text.
      */
-    public static postEditContext(type: EditContextRecordType, topLevelId: number, timeStamp: number,
-        rangeStart: number, rangeEnd: number, selectionStart: number, selectionEnd: number, text: string): void {
+    public static postEditContext(type: EditContextRecordType, topLevelId: number, generation: number,
+        sequence: number, timeStamp: number, rangeStart: number, rangeEnd: number, selectionStart: number, selectionEnd: number, text: string): void {
         if (!this.isAttached) {
             return;
         }
@@ -214,6 +214,8 @@ export class InputQueue {
         InputQueue.writeHeader(h, p + EditContextRecord.Header, type, size);
         h.f64[(p + EditContextRecord.TimeStamp) >>> 3] = timeStamp;
         h.i32[(p + EditContextRecord.TopLevelId) >>> 2] = topLevelId;
+        h.i32[(p + EditContextRecord.Generation) >>> 2] = generation;
+        h.i32[(p + EditContextRecord.Sequence) >>> 2] = sequence;
         h.i32[(p + EditContextRecord.RangeStart) >>> 2] = rangeStart;
         h.i32[(p + EditContextRecord.RangeEnd) >>> 2] = rangeEnd;
         h.i32[(p + EditContextRecord.SelectionStart) >>> 2] = selectionStart;

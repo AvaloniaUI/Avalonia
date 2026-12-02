@@ -2,9 +2,12 @@ import { CaretHelper } from "./caretHelper";
 import { JsExports } from "./jsExports";
 import { IMemoryView } from "../../types/dotnet";
 import { StorageItem } from "../storage/storageItem";
-import { InputQueue } from "./inputQueue";
+import { EditContextRecordType, InputQueue } from "./inputQueue";
 import { RecordType } from "./inputLayout.g";
 declare var EditContext: any;
+
+// The number of text updates each EditContext has queued.
+const editContextSequences = new WeakMap<EditContext, number>();
 
 /*
 * This is a hack to handle older Firefox (before v127 from June 2024) clipboard events in a more convenient way for framework users.
@@ -353,29 +356,35 @@ export class InputHelper {
         };
     }
 
-    public static subscribeEditContextEvents(editContext: EditContext, topLevelId: number) {
+    public static subscribeEditContextEvents(editContext: EditContext, topLevelId: number, generation: number) {
         // EditContext events go through the input queue, so they reach Avalonia in order with key and pointer input.
+        // The generation tells Avalonia which EditContext an event came from when it is dispatched, and the sequence
+        // whether text updates of that EditContext are still queued behind it.
+        const post = (type: EditContextRecordType, timeStamp: number, rangeStart = 0, rangeEnd = 0,
+            selectionStart = 0, selectionEnd = 0, text = "") => {
+            InputQueue.postEditContext(type, topLevelId, generation, editContextSequences.get(editContext) ?? 0, timeStamp,
+                rangeStart, rangeEnd, selectionStart, selectionEnd, text);
+        };
+
         const textUpdateHandler = (args: TextUpdateEvent) => {
-            InputQueue.postEditContext(RecordType.EditContextTextUpdate, topLevelId, args.timeStamp,
-                args.updateRangeStart, args.updateRangeEnd, args.selectionStart, args.selectionEnd, args.text ?? "");
+            editContextSequences.set(editContext, (editContextSequences.get(editContext) ?? 0) + 1);
+            post(RecordType.EditContextTextUpdate, args.timeStamp, args.updateRangeStart, args.updateRangeEnd,
+                args.selectionStart, args.selectionEnd, args.text ?? "");
         };
         editContext.addEventListener("textupdate", textUpdateHandler);
 
         const compositionStartHandler = (args: Event) => {
-            InputQueue.postEditContext(RecordType.EditContextCompositionStart, topLevelId, args.timeStamp,
-                0, 0, 0, 0, "");
+            post(RecordType.EditContextCompositionStart, args.timeStamp);
         };
         editContext.addEventListener("compositionstart", compositionStartHandler);
 
         const characterBoundsUpdateHandler = (args: CharacterBoundsUpdateEvent) => {
-            InputQueue.postEditContext(RecordType.EditContextCharacterBoundsUpdate, topLevelId, args.timeStamp,
-                args.rangeStart, args.rangeEnd, 0, 0, "");
+            post(RecordType.EditContextCharacterBoundsUpdate, args.timeStamp, args.rangeStart, args.rangeEnd);
         };
         editContext.addEventListener("characterboundsupdate", characterBoundsUpdateHandler);
 
         const compositionEndHandler = (args: Event) => {
-            InputQueue.postEditContext(RecordType.EditContextCompositionEnd, topLevelId, args.timeStamp,
-                0, 0, 0, 0, "");
+            post(RecordType.EditContextCompositionEnd, args.timeStamp);
         };
         editContext.addEventListener("compositionend", compositionEndHandler);
 
@@ -385,6 +394,10 @@ export class InputHelper {
             editContext.removeEventListener("characterboundsupdate", characterBoundsUpdateHandler);
             editContext.removeEventListener("compositionend", compositionEndHandler);
         };
+    }
+
+    public static getEditContextSequence(editContext: EditContext): number {
+        return editContextSequences.get(editContext) ?? 0;
     }
 
     public static subscribeKeyEvents(element: HTMLInputElement, topLevelId: number) {
