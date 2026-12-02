@@ -160,6 +160,20 @@ namespace Avalonia.Input
                 nameof(PointerTouchPadGestureSwipeEnded), RoutingStrategies.Bubble);
 
         /// <summary>
+        /// Defines the <see cref="PointerTouchPadGestureSmartMagnify"/> event.
+        /// </summary>
+        public static readonly RoutedEvent<PointerEventArgs> PointerTouchPadGestureSmartMagnifyEvent =
+            RoutedEvent.Register<InputElement, PointerEventArgs>(
+                nameof(PointerTouchPadGestureSmartMagnify), RoutingStrategies.Bubble);
+
+        /// <summary>
+        /// Defines the <see cref="PointerTouchPadGestureQuickLook"/> event.
+        /// </summary>
+        public static readonly RoutedEvent<PointerEventArgs> PointerTouchPadGestureQuickLookEvent =
+            RoutedEvent.Register<InputElement, PointerEventArgs>(
+                nameof(PointerTouchPadGestureQuickLook), RoutingStrategies.Bubble);
+
+        /// <summary>
         /// Defines the <see cref="Tapped"/> event.
         /// </summary>
         public static readonly RoutedEvent<TappedEventArgs> TappedEvent =
@@ -410,6 +424,28 @@ namespace Avalonia.Input
         {
             add { AddHandler(PointerTouchPadGestureSwipeEndedEvent, value); }
             remove { RemoveHandler(PointerTouchPadGestureSwipeEndedEvent, value); }
+        }
+
+        /// <summary>
+        /// Occurs when the user performs a smart magnify gesture on a touchpad.
+        /// </summary>
+        /// <remarks>
+        /// This gesture asks to zoom on the content under the pointer, or to zoom out if it's already zoomed in.
+        /// </remarks>
+        public event EventHandler<PointerEventArgs>? PointerTouchPadGestureSmartMagnify
+        {
+            add { AddHandler(PointerTouchPadGestureSmartMagnifyEvent, value); }
+            remove { RemoveHandler(PointerTouchPadGestureSmartMagnifyEvent, value); }
+        }
+
+        /// <summary>
+        /// Occurs when the user performs a quick look gesture on a touchpad, asking for a preview of,
+        /// or more information about, the content under the pointer.
+        /// </summary>
+        public event EventHandler<PointerEventArgs>? PointerTouchPadGestureQuickLook
+        {
+            add { AddHandler(PointerTouchPadGestureQuickLookEvent, value); }
+            remove { RemoveHandler(PointerTouchPadGestureQuickLookEvent, value); }
         }
 
         /// <summary>
