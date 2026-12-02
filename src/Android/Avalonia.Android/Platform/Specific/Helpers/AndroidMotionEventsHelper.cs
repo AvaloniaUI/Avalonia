@@ -90,7 +90,10 @@ namespace Avalonia.Android.Platform.Specific.Helpers
                 if (actionMasked == MotionEventActions.Scroll && toolType == MotionEventToolType.Mouse)
                 {
                     var delta = new Vector(e.GetAxisValue(Axis.Hscroll), e.GetAxisValue(Axis.Vscroll));
-                    var args = new RawMouseWheelEventArgs(device, eventTime, inputRoot, point.Position, delta, RawInputModifiers.None);
+                    var args = new RawMouseWheelEventArgs(device, eventTime, inputRoot, point.Position, delta, RawInputModifiers.None)
+                    {
+                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(delta, 0)
+                    };
                     _view.Input?.Invoke(args);
                 }
                 else

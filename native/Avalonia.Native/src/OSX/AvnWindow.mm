@@ -553,7 +553,9 @@
                         .0f,
                         .0f,
                         AvnGesturePhaseNone,
-                        AvnGesturePhaseNone);
+                        AvnGesturePhaseNone,
+                        delta,
+                        0);
                 }
                 
                 if(!_isTransitioningToFullScreen)

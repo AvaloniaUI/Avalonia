@@ -5,6 +5,11 @@ namespace Avalonia.Input
         public Vector Delta { get; }
 
         /// <summary>
+        /// Gets the raw delta, exactly as it was reported by the platform.
+        /// </summary>
+        public PointerWheelPlatformDeltaInfo PlatformDeltaInfo { get; init; }
+
+        /// <summary>
         /// Gets whether the event belongs to the inertial part of a scroll (after the user lifted their fingers).
         /// </summary>
         public bool IsInertial { get; init; }
