@@ -117,10 +117,9 @@ internal class EditContextTextInputMethod(
             : options.AutoCapitalization && !options.Lowercase ? "sentences"
             : "off";
 
+        // The input method manager sets the options before the client they belong to, which then syncs the text.
         InputHelper.SetInputOptions(inputElement, inputMode, enterKeyHint, autoCapitalize,
             !_isSensitive && options.ShowSuggestions != false);
-
-        SyncText();
     }
 
     public void Reset()
@@ -138,7 +137,7 @@ internal class EditContextTextInputMethod(
     internal void OnTextUpdate(int generation, int sequence, ulong timestamp, int rangeStart, int rangeEnd,
         string? text, int selectionStart, int selectionEnd)
     {
-        if (generation != _generation || _client == null || _isUpdating)
+        if (generation != _generation || _client is not { } client || _isUpdating)
             return;
 
         _appliedSequence = sequence;
@@ -149,19 +148,28 @@ internal class EditContextTextInputMethod(
         _editContextText = string.Concat(_editContextText.AsSpan(0, start), text, _editContextText.AsSpan(end));
         _editContextSelection = new TextSelection(selectionStart, selectionEnd);
 
+        var before = client.SurroundingText ?? "";
+        var applied = false;
+
+        // Selection and text input handlers can move focus, which replaces the client.
         _isUpdating = true;
         try
         {
-            _client.Selection = new TextSelection(rangeStart, rangeEnd);
+            client.Selection = new TextSelection(rangeStart, rangeEnd);
 
-            if (!string.IsNullOrEmpty(text))
+            if (_client == client)
             {
-                inputHandler.RawTextEvent(timestamp, text);
-            }
-            else if (rangeStart != rangeEnd)
-            {
-                inputHandler.RawKeyEvent(RawKeyEventType.KeyDown, timestamp, "Delete", "Delete");
-                inputHandler.RawKeyEvent(RawKeyEventType.KeyUp, timestamp, "Delete", "Delete");
+                if (!string.IsNullOrEmpty(text))
+                {
+                    inputHandler.RawTextEvent(timestamp, text);
+                }
+                else if (rangeStart != rangeEnd)
+                {
+                    inputHandler.RawKeyEvent(RawKeyEventType.KeyDown, timestamp, "Delete", "Delete");
+                    inputHandler.RawKeyEvent(RawKeyEventType.KeyUp, timestamp, "Delete", "Delete");
+                }
+
+                applied = _client == client;
             }
         }
         finally
@@ -169,9 +177,19 @@ internal class EditContextTextInputMethod(
             _isUpdating = false;
         }
 
-        // Places the caret where the browser expects it, and sends back whatever the client applied
-        // differently from the browser's own copy, a rejected character for example.
-        _client.Selection = new TextSelection(selectionStart, selectionEnd);
+        // The browser's caret is only right for the text the browser expects. A client that changes the edit,
+        // truncating it to a maximum length or applying a mask, keeps its own caret, and the sync below sends
+        // its text and caret back.
+        if (applied)
+        {
+            var clientStart = Math.Clamp(rangeStart, 0, before.Length);
+            var clientEnd = Math.Clamp(rangeEnd, clientStart, before.Length);
+            var expected = string.Concat(before.AsSpan(0, clientStart), text, before.AsSpan(clientEnd));
+
+            if (string.Equals(client.SurroundingText, expected, StringComparison.Ordinal))
+                client.Selection = new TextSelection(selectionStart, selectionEnd);
+        }
+
         SyncText();
     }
 
