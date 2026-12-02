@@ -88,6 +88,7 @@ internal class TopLevelImpl : ITopLevelImpl, IFramebufferPlatformSurface
 
         _keyboard = AvaloniaLocator.Current.GetService<IKeyboardDevice>();
         _mouse = Avalonia.Input.MouseDevice.Primary;
+        _mouse.ReportsRawPressure = true;
         _pen = new PenDevice();
         _cursorFactory = AvaloniaLocator.Current.GetService<ICursorFactory>();
     }
@@ -259,6 +260,7 @@ internal class TopLevelImpl : ITopLevelImpl, IFramebufferPlatformSurface
         AvnPoint point,
         AvnVector delta,
         float pressure,
+        int pressureStage,
         float xTilt,
         float yTilt,
         AvnGesturePhase phase,
@@ -315,6 +317,16 @@ internal class TopLevelImpl : ITopLevelImpl, IFramebufferPlatformSurface
                 });
                 break;
 
+            case AvnRawMouseEventType.SmartMagnify:
+                Input?.Invoke(new RawPointerEventArgs(_mouse, timeStamp, _inputRoot, RawPointerEventType.SmartMagnify,
+                    point.ToAvaloniaPoint(), (RawInputModifiers)modifiers));
+                break;
+
+            case AvnRawMouseEventType.QuickLook:
+                Input?.Invoke(new RawPointerEventArgs(_mouse, timeStamp, _inputRoot, RawPointerEventType.QuickLook,
+                    point.ToAvaloniaPoint(), (RawInputModifiers)modifiers));
+                break;
+
             default:
                 IInputDevice device = deviceType == AvnPointerDeviceType.Pen && _pen != null ? _pen : _mouse;
                 var e = new RawPointerEventArgs(device, timeStamp, _inputRoot, (RawPointerEventType)type,
@@ -322,6 +334,7 @@ internal class TopLevelImpl : ITopLevelImpl, IFramebufferPlatformSurface
                     {
                         Position = point.ToAvaloniaPoint(),
                         Pressure = pressure,
+                        PressureStage = pressureStage,
                         XTilt = xTilt,
                         YTilt = yTilt
                     }, (RawInputModifiers)modifiers);
@@ -514,12 +527,13 @@ internal class TopLevelImpl : ITopLevelImpl, IFramebufferPlatformSurface
             AvnPoint point,
             AvnVector delta,
             float pressure,
+            int pressureStage,
             float xTilt,
             float yTilt,
             AvnGesturePhase phase,
             AvnGesturePhase momentumPhase)
         {
-            _parent.RawMouseEvent(type, pointerDeviceType, timeStamp, modifiers, point, delta, pressure, xTilt, yTilt, phase, momentumPhase);
+            _parent.RawMouseEvent(type, pointerDeviceType, timeStamp, modifiers, point, delta, pressure, pressureStage, xTilt, yTilt, phase, momentumPhase);
         }
 
         int IAvnTopLevelEvents.RawKeyEvent(AvnRawKeyEventType type, ulong timeStamp, AvnInputModifiers modifiers, AvnKey key, AvnPhysicalKey physicalKey, string keySymbol,
