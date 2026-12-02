@@ -815,6 +815,72 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Fact]
+        public void PasswordChar_Should_Make_TextBox_Sensitive()
+        {
+            using (UnitTestApplication.Start(Services))
+            {
+                var target = new TextBox();
+
+                Assert.False(TextInputOptions.GetIsSensitive(target));
+
+                target.PasswordChar = '*';
+                Assert.True(TextInputOptions.GetIsSensitive(target));
+
+                target.RevealPassword = true;
+                Assert.True(TextInputOptions.GetIsSensitive(target));
+
+                target.PasswordChar = default;
+                Assert.False(TextInputOptions.GetIsSensitive(target));
+            }
+        }
+
+        [Fact]
+        public void Clearing_PasswordChar_Should_Keep_IsSensitive_Set_On_TextBox()
+        {
+            using (UnitTestApplication.Start(Services))
+            {
+                var target = new TextBox { PasswordChar = '*' };
+                TextInputOptions.SetIsSensitive(target, true);
+
+                target.PasswordChar = default;
+
+                Assert.True(TextInputOptions.GetIsSensitive(target));
+            }
+        }
+
+        [Fact]
+        public void Focusing_Password_TextBox_Should_Pass_Sensitive_Options_To_Input_Method()
+        {
+            using (UnitTestApplication.Start(FocusServices))
+            {
+                var target = new TextBox
+                {
+                    Template = CreateTemplate(),
+                    Text = "secret",
+                    PasswordChar = '*'
+                };
+                var inputMethod = new RecordingInputMethod();
+                var root = new TestRoot(target) { InputMethod = inputMethod };
+                target.ApplyTemplate();
+
+                target.Focus();
+
+                Assert.NotNull(inputMethod.Client);
+                Assert.True(inputMethod.Options?.IsSensitive);
+            }
+        }
+
+        private class RecordingInputMethod : ITextInputMethodImpl
+        {
+            public TextInputMethodClient? Client { get; private set; }
+            public TextInputOptions? Options { get; private set; }
+            public void SetClient(TextInputMethodClient? client) => Client = client;
+            public void SetCursorRect(Rect rect) { }
+            public void SetOptions(TextInputOptions options) => Options = options;
+            public void Reset() { }
+        }
+
+        [Fact]
         public void Setting_Bound_Text_To_Null_Works()
         {
             using (UnitTestApplication.Start(Services))
