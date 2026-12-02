@@ -27,6 +27,8 @@
     NSMutableArray* _accessibilityChildren;
     NSString* _keyboardInputSourceId;
     bool _keyboardInputSourceComposes;
+    float _pressure;
+    int _pressureStage;
 }
 
 - (void)onClosed
@@ -307,7 +309,8 @@ static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
         phase = ToAvnGesturePhase([event phase]);
     }
 
-    float pressure = 0.5f;
+    float pressure = 0.0f;
+    int pressureStage = 0;
     float xTilt = 0.0f;
     float yTilt = 0.0f;
     AvnPointerDeviceType pointerType = AvnPointerDeviceType::Mouse;
@@ -332,6 +335,7 @@ static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
                     pressure = 0.0f;
                     break;
                 default:
+                    pressure = event.pressure;
                     break;
             }
             break;
@@ -351,11 +355,21 @@ static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
                     pressure = 0.0f;
                     break;
                 default:
+                    pressure = event.pressure;
                     break;
             }
             break;
         default:
             break;
+    }
+
+    // Only the pressure events have a stage and an accurate pressure.
+    // During a pressure gesture, the other events report the last known values.
+    // Otherwise, the mouse events report their own pressure, and the events without any pressure report 0.
+    if (pointerType == AvnPointerDeviceType::Mouse && (event.type == NSEventTypePressure || _pressureStage > 0))
+    {
+        pressure = _pressure;
+        pressureStage = _pressureStage;
     }
 
     uint64_t timestamp = static_cast<uint64_t>([event timestamp] * 1000);
@@ -398,7 +412,7 @@ static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
     auto parent = _parent.tryGet();
     if(parent != nullptr)
     {
-        parent->TopLevelEvents->RawMouseEvent(type, pointerType, timestamp, modifiers, point, delta, pressure, xTilt, yTilt, phase, momentumPhase);
+        parent->TopLevelEvents->RawMouseEvent(type, pointerType, timestamp, modifiers, point, delta, pressure, pressureStage, xTilt, yTilt, phase, momentumPhase);
     }
 
     // This handler is shared by all mouse event types. Only real mouse-moved
@@ -568,6 +582,28 @@ static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
 {
     [self mouseEvent:event withType:Swipe];
     [super swipeWithEvent:event];
+}
+
+- (void)smartMagnifyWithEvent:(NSEvent *)event
+{
+    [self mouseEvent:event withType:SmartMagnify];
+    [super smartMagnifyWithEvent:event];
+}
+
+- (void)quickLookWithEvent:(NSEvent *)event
+{
+    [self mouseEvent:event withType:QuickLook];
+    [super quickLookWithEvent:event];
+}
+
+- (void)pressureChangeWithEvent:(NSEvent *)event
+{
+    _pressure = event.pressure;
+    _pressureStage = (int)event.stage;
+
+    // A change of pressure is reported as a move (this is also how the pressure of a pen is reported)
+    [self mouseEvent:event withType:Move];
+    [super pressureChangeWithEvent:event];
 }
 
 - (void)mouseEntered:(NSEvent *)event

@@ -341,6 +341,96 @@ public partial class MouseDeviceTests
             log);
     }
 
+    [Theory]
+    [InlineData(RawPointerEventType.SmartMagnify)]
+    [InlineData(RawPointerEventType.QuickLook)]
+    public void TouchPad_Discrete_Gesture_Is_Raised_On_The_Captured_Element_Or_The_Element_Under_The_Pointer(
+        RawPointerEventType type)
+    {
+        using var app = UnitTestApplication.Start(new TestServices(inputManager: new InputManager()));
+        var (impl, renderer, root, a, b, log) = CreateGestureTestRoot();
+        var device = new MouseDevice();
+        var name = type.ToString();
+
+        SetHit(renderer, a);
+        impl.Object.Input!(CreateRawPointerArgs(device, root, type));
+
+        // Pressing a button captures the pointer.
+        impl.Object.Input!(CreateRawPointerArgs(device, root, RawPointerEventType.LeftButtonDown));
+        SetHit(renderer, b);
+        impl.Object.Input!(CreateRawPointerArgs(device, root, type));
+
+        impl.Object.Input!(CreateRawPointerArgs(device, root, RawPointerEventType.LeftButtonUp));
+        impl.Object.Input!(CreateRawPointerArgs(device, root, type));
+
+        Assert.Equal([$"{name} a", $"{name} a", $"{name} b"], log);
+    }
+
+    [Theory]
+    [InlineData(RawPointerEventType.SmartMagnify)]
+    [InlineData(RawPointerEventType.QuickLook)]
+    public void TouchPad_Discrete_Gesture_Is_Not_Raised_Without_An_Element_Under_The_Pointer(RawPointerEventType type)
+    {
+        using var app = UnitTestApplication.Start(new TestServices(inputManager: new InputManager()));
+        var (impl, renderer, root, _, _, log) = CreateGestureTestRoot();
+        var device = new MouseDevice();
+
+        SetHit(renderer, null);
+        impl.Object.Input!(CreateRawPointerArgs(device, root, type));
+
+        Assert.Empty(log);
+    }
+
+    [Fact]
+    public void Raw_Pressure_And_Stage_Are_Reported_When_The_Platform_Asks_For_It()
+    {
+        using var app = UnitTestApplication.Start(new TestServices(inputManager: new InputManager()));
+        var (impl, renderer, root, a, _, _) = CreateGestureTestRoot();
+        var device = new MouseDevice { ReportsRawPressure = true };
+        var log = CreatePressureLog(root);
+
+        SetHit(renderer, a);
+        impl.Object.Input!(CreateRawPressureArgs(device, root, RawPointerEventType.Move, 0.0625f, 0));
+        impl.Object.Input!(CreateRawPressureArgs(device, root, RawPointerEventType.LeftButtonDown, 0.25f, 1));
+        impl.Object.Input!(CreateRawPressureArgs(device, root, RawPointerEventType.Move, 0.75f, 1));
+        impl.Object.Input!(CreateRawPressureArgs(device, root, RawPointerEventType.Move, 0.125f, 2));
+        impl.Object.Input!(CreateRawPressureArgs(device, root, RawPointerEventType.LeftButtonUp, 0.03125f, 0));
+        impl.Object.Input!(CreateRawPressureArgs(device, root, RawPointerEventType.Move, 0, 0));
+
+        Assert.Equal(
+            [
+                ("Moved", 0.0625f, 0),
+                ("Pressed", 0.25f, 1),
+                ("Moved", 0.75f, 1),
+                ("Moved", 0.125f, 2),
+                ("Released", 0.03125f, 0),
+                ("Moved", 0f, 0)
+            ],
+            log);
+    }
+
+    [Fact]
+    public void Raw_Pressure_And_Stage_Are_Ignored_By_Default()
+    {
+        using var app = UnitTestApplication.Start(new TestServices(inputManager: new InputManager()));
+        var (impl, renderer, root, a, _, _) = CreateGestureTestRoot();
+        var device = new MouseDevice();
+        var log = CreatePressureLog(root);
+
+        SetHit(renderer, a);
+        impl.Object.Input!(CreateRawPressureArgs(device, root, RawPointerEventType.LeftButtonDown, 1, 1));
+        impl.Object.Input!(CreateRawPressureArgs(device, root, RawPointerEventType.Move, 0.75f, 2));
+        impl.Object.Input!(CreateRawPressureArgs(device, root, RawPointerEventType.LeftButtonUp, 0, 0));
+
+        Assert.Equal(
+            [
+                ("Pressed", 0.5f, 0),
+                ("Moved", 0.5f, 0),
+                ("Released", 0.5f, 0)
+            ],
+            log);
+    }
+
     [Fact]
     public void Platform_Capture_Loss_Cancels_Active_Gestures()
     {
@@ -410,6 +500,13 @@ public partial class MouseDeviceTests
         }
 
         root.AddHandler(
+            InputElement.PointerTouchPadGestureSmartMagnifyEvent,
+            (_, e) => log.Add($"SmartMagnify {Name(e.Source)}"));
+        root.AddHandler(
+            InputElement.PointerTouchPadGestureQuickLookEvent,
+            (_, e) => log.Add($"QuickLook {Name(e.Source)}"));
+
+        root.AddHandler(
             InputElement.PointerWheelGestureStartedEvent,
             (_, e) => log.Add($"WheelStarted {Name(e.Source)} inertial={e.IsInertial}"));
         root.AddHandler(
@@ -421,6 +518,34 @@ public partial class MouseDeviceTests
 
         return (impl, renderer, root, a, b, log);
     }
+
+    private static List<(string name, float pressure, int stage)> CreatePressureLog(TopLevel root)
+    {
+        var log = new List<(string name, float pressure, int stage)>();
+
+        void Log(string name, PointerEventArgs e)
+            => log.Add((name, e.Properties.Pressure, e.Properties.PressureStage));
+
+        root.AddHandler(InputElement.PointerPressedEvent, (_, e) => Log("Pressed", e));
+        root.AddHandler(InputElement.PointerMovedEvent, (_, e) => Log("Moved", e));
+        root.AddHandler(InputElement.PointerReleasedEvent, (_, e) => Log("Released", e));
+
+        return log;
+    }
+
+    private static RawPointerEventArgs CreateRawPressureArgs(
+        MouseDevice device,
+        TopLevel root,
+        RawPointerEventType type,
+        float pressure,
+        int pressureStage)
+        => new(
+            device,
+            0,
+            root.PresentationSource,
+            type,
+            new RawPointerPoint { Pressure = pressure, PressureStage = pressureStage },
+            default);
 
     private static RawPointerGestureEventArgs CreateRawGestureArgs(
         MouseDevice device,

@@ -43,6 +43,21 @@ public partial class MouseDevice
             isInertial,
             e.InputHitTestResult.firstEnabledAncestor));
 
+    private bool RaiseDiscreteGesture(
+        RoutedEvent<PointerEventArgs> routedEvent,
+        RawPointerEventArgs e,
+        PointerPointProperties props,
+        KeyModifiers modifiers)
+    {
+        var source = _pointer.Captured ?? e.InputHitTestResult.firstEnabledAncestor;
+        if (source is null)
+            return false;
+
+        return Raise(
+            source,
+            new PointerEventArgs(routedEvent, source, _pointer, e.Root.RootElement, e.Position, e.Timestamp, props, modifiers));
+    }
+
     private void CancelGestures()
     {
         _magnifyTracker.Cancel();

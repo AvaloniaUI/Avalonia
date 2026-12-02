@@ -35,6 +35,12 @@ namespace Avalonia.Input
 
         internal Pointer Pointer => _pointer;
 
+        /// <summary>
+        /// Gets or sets whether the pressure and pressure stage of the raw events are reported.
+        /// When false (the default), the default pressure is reported.
+        /// </summary>
+        internal bool ReportsRawPressure { get; set; }
+
         internal static TMouseDevice GetOrCreatePrimary<TMouseDevice>() where TMouseDevice : MouseDevice, new()
         {
             if (_primary is TMouseDevice device)
@@ -134,6 +140,14 @@ namespace Avalonia.Input
                         false);
                     break;
                 }
+                case RawPointerEventType.SmartMagnify:
+                    e.Handled = RaiseDiscreteGesture(InputElement.PointerTouchPadGestureSmartMagnifyEvent, e, props,
+                        keyModifiers);
+                    break;
+                case RawPointerEventType.QuickLook:
+                    e.Handled = RaiseDiscreteGesture(InputElement.PointerTouchPadGestureQuickLookEvent, e, props,
+                        keyModifiers);
+                    break;
                 case RawPointerEventType.CancelCapture:
                     PlatformCaptureLost();
                     break;
@@ -145,9 +159,13 @@ namespace Avalonia.Input
 
         }
 
-        static PointerPointProperties CreateProperties(RawPointerEventArgs args)
+        private PointerPointProperties CreateProperties(RawPointerEventArgs args)
         {
-            return new PointerPointProperties(args.InputModifiers, args.Type.ToUpdateKind());
+            var kind = args.Type.ToUpdateKind();
+
+            return ReportsRawPressure ?
+                new PointerPointProperties(args.InputModifiers, kind, args.Point) :
+                new PointerPointProperties(args.InputModifiers, kind);
         }
 
         private bool MouseDown(IMouseDevice device, ulong timestamp, IInputRoot root, Point p,
