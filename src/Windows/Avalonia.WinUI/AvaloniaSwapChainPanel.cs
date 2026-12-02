@@ -420,7 +420,11 @@ public partial class AvaloniaSwapChainPanel : SwapChainPanel
         var pos = point.Position;
 
         input(new RawMouseWheelEventArgs(device as MouseDevice ?? _mouseDevice, timestamp, inputRoot,
-            new AvPoint(pos.X, pos.Y), new AvVector(0, delta), GetPointerModifiers(e)));
+            new AvPoint(pos.X, pos.Y), new AvVector(0, delta), GetPointerModifiers(e))
+        {
+            PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                point.Properties.IsHorizontalMouseWheel ? new AvVector(delta, 0) : new AvVector(0, delta), 0)
+        });
         e.Handled = true;
     }
 

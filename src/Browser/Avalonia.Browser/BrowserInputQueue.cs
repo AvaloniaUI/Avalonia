@@ -203,6 +203,7 @@ internal static unsafe class BrowserInputQueue
         return topLevel.InputHandler.OnQueuedWheelEvent((ulong)record->TimeStamp,
             new Point(record->OffsetX, record->OffsetY),
             new Vector(record->DeltaX * scaleX, record->DeltaY * scaleY),
+            new PointerWheelPlatformDeltaInfo(new Vector(record->DeltaX, record->DeltaY), record->DeltaMode),
             ToModifiers(record->KeyModifiers, record->Buttons, BrowserPointerType.Mouse));
     }
 
