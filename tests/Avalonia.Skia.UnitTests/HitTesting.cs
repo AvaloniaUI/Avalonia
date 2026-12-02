@@ -302,10 +302,14 @@ namespace Avalonia.Skia.UnitTests
 
             // Check SkiaSharp 4.x's pending builder before a read can flush it, so a
             // regression fails an assertion instead of crashing in native code.
-            var builderField = typeof(SKPath).GetField("_builder", BindingFlags.Instance | BindingFlags.NonPublic);
-            if (impl.StrokePath is { } stroke)
-                Assert.Null(builderField?.GetValue(stroke));
-            Assert.Null(builderField?.GetValue(fill));
+            if (typeof(SKPath).Assembly.GetName().Version?.Major >= 4)
+            {
+                var builderField = typeof(SKPath).GetField("_builder", BindingFlags.Instance | BindingFlags.NonPublic);
+                Assert.NotNull(builderField);
+                if (impl.StrokePath is { } stroke)
+                    Assert.Null(builderField.GetValue(stroke));
+                Assert.Null(builderField.GetValue(fill));
+            }
 
             using var bitmap = new SKBitmap(128, 128);
             using var canvas = new SKCanvas(bitmap);
