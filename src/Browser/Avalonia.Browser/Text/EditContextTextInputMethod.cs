@@ -29,6 +29,9 @@ internal class EditContextTextInputMethod(
     // it has queued; while some are still waiting, the client's text is older than the EditContext's.
     private int _appliedSequence;
 
+    // Text updates up to this one were made on top of text the client did not end up with, and are dropped.
+    private int _discardedSequence;
+
     // The caret in top-level coordinates, and where it was when the current composition started.
     private Rect _cursorRect;
     private Rect? _compositionStartRect;
@@ -68,6 +71,7 @@ internal class EditContextTextInputMethod(
             _editContextText = "";
             _editContextSelection = default;
             _appliedSequence = 0;
+            _discardedSequence = 0;
             _subscription = InputHelper.SubscribeEditContextEvents(_editContext, topLevelId, ++_generation);
 
             ShowIme();
@@ -137,7 +141,7 @@ internal class EditContextTextInputMethod(
     internal void OnTextUpdate(int generation, int sequence, ulong timestamp, int rangeStart, int rangeEnd,
         string? text, int selectionStart, int selectionEnd)
     {
-        if (generation != _generation || _client is not { } client || _isUpdating)
+        if (generation != _generation || sequence <= _discardedSequence || _client is not { } client || _isUpdating)
             return;
 
         _appliedSequence = sequence;
@@ -180,6 +184,7 @@ internal class EditContextTextInputMethod(
         // The browser's caret is only right for the text the browser expects. A client that changes the edit,
         // truncating it to a maximum length or applying a mask, keeps its own caret, and the sync below sends
         // its text and caret back.
+        var changed = false;
         if (applied)
         {
             var clientStart = Math.Clamp(rangeStart, 0, before.Length);
@@ -188,9 +193,13 @@ internal class EditContextTextInputMethod(
 
             if (string.Equals(client.SurroundingText, expected, StringComparison.Ordinal))
                 client.Selection = new TextSelection(selectionStart, selectionEnd);
+            else
+                changed = true;
         }
 
-        SyncText();
+        // Text updates queued behind a changed edit point into the browser's text, which the client does not have,
+        // so the EditContext takes the client's text now and those updates are dropped.
+        SyncText(force: changed);
     }
 
     internal void OnCharacterBoundsUpdate(int generation, int rangeStart, int rangeEnd)
@@ -242,7 +251,7 @@ internal class EditContextTextInputMethod(
 
     private void SurroundingTextChanged(object? sender, EventArgs e) => SyncText();
 
-    private void SyncText()
+    private void SyncText(bool force = false)
     {
         if (_client == null || _editContext == null || _isUpdating)
             return;
@@ -252,18 +261,20 @@ internal class EditContextTextInputMethod(
             text = new string('\u2022', text.Length);
 
         // With the managed dispatcher the browser keeps applying the user's edits while ours are on their way to it,
-        // so the copy tracked here can fall behind; the diff is taken against what the EditContext holds now.
+        // so the copy tracked here can fall behind. The diff is taken against what the EditContext holds, in one call
+        // so no edit lands between reading it and updating it. Text updates still queued were made on top of the
+        // EditContext's text; the client's older text would undo them, so the sync waits for the last of them
+        // unless it is forced, which drops them.
         if (BrowserWindowingPlatform.IsThreadingEnabled)
         {
-            // Text updates still queued were made on top of the EditContext's text. Sending the client's older
-            // text would undo them and leave their ranges pointing into text the client never had, so the sync
-            // waits for the last of them.
-            if (InputHelper.GetEditContextSequence(_editContext) != _appliedSequence)
-                return;
+            var clientSelection = _client.Selection;
+            var synced = InputHelper.SyncEditContext(_editContext, force ? -1 : _appliedSequence, text,
+                clientSelection.Start, clientSelection.End);
 
-            _editContextText = _editContext.GetPropertyAsString("text") ?? "";
-            _editContextSelection = new TextSelection(_editContext.GetPropertyAsInt32("selectionStart"),
-                _editContext.GetPropertyAsInt32("selectionEnd"));
+            if (force)
+                _appliedSequence = _discardedSequence = synced;
+
+            return;
         }
 
         var old = _editContextText;

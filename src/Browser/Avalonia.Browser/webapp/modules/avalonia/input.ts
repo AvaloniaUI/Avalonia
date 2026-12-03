@@ -396,8 +396,42 @@ export class InputHelper {
         };
     }
 
-    public static getEditContextSequence(editContext: EditContext): number {
-        return editContextSequences.get(editContext) ?? 0;
+    /**
+     * Brings the EditContext to the client's text and selection. The check and the update run in one task, so no
+     * text update can arrive in between. Returns the number of text updates the EditContext had queued when it
+     * was updated, or -1 without updating it when that number is not appliedSequence; an appliedSequence of -1
+     * updates it regardless.
+     */
+    public static syncEditContext(editContext: EditContext, appliedSequence: number, text: string,
+        selectionStart: number, selectionEnd: number): number {
+        const sequence = editContextSequences.get(editContext) ?? 0;
+        if (appliedSequence >= 0 && appliedSequence !== sequence) {
+            return -1;
+        }
+
+        const old = editContext.text;
+        if (old !== text) {
+            const maxPrefix = Math.min(old.length, text.length);
+            let prefix = 0;
+            while (prefix < maxPrefix && old.charCodeAt(prefix) === text.charCodeAt(prefix)) {
+                prefix++;
+            }
+
+            const maxSuffix = maxPrefix - prefix;
+            let suffix = 0;
+            while (suffix < maxSuffix &&
+                old.charCodeAt(old.length - 1 - suffix) === text.charCodeAt(text.length - 1 - suffix)) {
+                suffix++;
+            }
+
+            editContext.updateText(prefix, old.length - suffix, text.substring(prefix, text.length - suffix));
+        }
+
+        if (editContext.selectionStart !== selectionStart || editContext.selectionEnd !== selectionEnd) {
+            editContext.updateSelection(selectionStart, selectionEnd);
+        }
+
+        return sequence;
     }
 
     public static subscribeKeyEvents(element: HTMLInputElement, topLevelId: number) {
