@@ -141,11 +141,11 @@ namespace Avalonia.Input
                     break;
                 }
                 case RawPointerEventType.SmartMagnify:
-                    e.Handled = RaiseDiscreteGesture(InputElement.PointerTouchPadGestureSmartMagnifyEvent, e, props,
+                    e.Handled = RaiseDiscreteGesture(MacOSEvents.SmartMagnifyEvent, e, props,
                         keyModifiers);
                     break;
                 case RawPointerEventType.QuickLook:
-                    e.Handled = RaiseDiscreteGesture(InputElement.PointerTouchPadGestureQuickLookEvent, e, props,
+                    e.Handled = RaiseDiscreteGesture(MacOSEvents.QuickLookEvent, e, props,
                         keyModifiers);
                     break;
                 case RawPointerEventType.CancelCapture:

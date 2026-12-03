@@ -500,10 +500,10 @@ public partial class MouseDeviceTests
         }
 
         root.AddHandler(
-            InputElement.PointerTouchPadGestureSmartMagnifyEvent,
+            MacOSEvents.SmartMagnifyEvent,
             (_, e) => log.Add($"SmartMagnify {Name(e.Source)}"));
         root.AddHandler(
-            InputElement.PointerTouchPadGestureQuickLookEvent,
+            MacOSEvents.QuickLookEvent,
             (_, e) => log.Add($"QuickLook {Name(e.Source)}"));
 
         root.AddHandler(
