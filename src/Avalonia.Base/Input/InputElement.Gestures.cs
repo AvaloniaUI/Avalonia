@@ -125,18 +125,18 @@ namespace Avalonia.Input
                 nameof(PointerTouchPadGestureRotateEnded), RoutingStrategies.Bubble);
 
         /// <summary>
-        /// Defines the <see cref="PointerWheelGestureStarted"/> event.
+        /// Defines the <see cref="PointerTouchPadWheelGestureStarted"/> event.
         /// </summary>
-        public static readonly RoutedEvent<PointerWheelGestureStartedEventArgs> PointerWheelGestureStartedEvent =
-            RoutedEvent.Register<InputElement, PointerWheelGestureStartedEventArgs>(
-                nameof(PointerWheelGestureStarted), RoutingStrategies.Bubble);
+        public static readonly RoutedEvent<PointerTouchPadWheelGestureStartedEventArgs> PointerTouchPadWheelGestureStartedEvent =
+            RoutedEvent.Register<InputElement, PointerTouchPadWheelGestureStartedEventArgs>(
+                nameof(PointerTouchPadWheelGestureStarted), RoutingStrategies.Bubble);
 
         /// <summary>
-        /// Defines the <see cref="PointerWheelGestureEnded"/> event.
+        /// Defines the <see cref="PointerTouchPadWheelGestureEnded"/> event.
         /// </summary>
-        public static readonly RoutedEvent<PointerWheelGestureEndedEventArgs> PointerWheelGestureEndedEvent =
-            RoutedEvent.Register<InputElement, PointerWheelGestureEndedEventArgs>(
-                nameof(PointerWheelGestureEnded), RoutingStrategies.Bubble);
+        public static readonly RoutedEvent<PointerTouchPadWheelGestureEndedEventArgs> PointerTouchPadWheelGestureEndedEvent =
+            RoutedEvent.Register<InputElement, PointerTouchPadWheelGestureEndedEventArgs>(
+                nameof(PointerTouchPadWheelGestureEnded), RoutingStrategies.Bubble);
 
         /// <summary>
         /// Defines the <see cref="PointerTouchPadGestureSwipeStarted"/> event.
@@ -344,22 +344,22 @@ namespace Avalonia.Input
         /// </summary>
         /// <remarks>
         /// This event is only raised on platforms and devices reporting the start of a scroll gesture.
-        /// Until <see cref="PointerWheelGestureEnded"/>, all the <see cref="PointerWheelChanged"/> events
+        /// Until <see cref="PointerTouchPadWheelGestureEnded"/>, all the <see cref="PointerWheelChanged"/> events
         /// of the gesture are raised on the element that received this event.
         /// </remarks>
-        public event EventHandler<PointerWheelGestureStartedEventArgs>? PointerWheelGestureStarted
+        public event EventHandler<PointerTouchPadWheelGestureStartedEventArgs>? PointerTouchPadWheelGestureStarted
         {
-            add { AddHandler(PointerWheelGestureStartedEvent, value); }
-            remove { RemoveHandler(PointerWheelGestureStartedEvent, value); }
+            add { AddHandler(PointerTouchPadWheelGestureStartedEvent, value); }
+            remove { RemoveHandler(PointerTouchPadWheelGestureStartedEvent, value); }
         }
 
         /// <summary>
         /// Occurs when a continuous scroll gesture ends, or when the system cancels it.
         /// </summary>
-        public event EventHandler<PointerWheelGestureEndedEventArgs>? PointerWheelGestureEnded
+        public event EventHandler<PointerTouchPadWheelGestureEndedEventArgs>? PointerTouchPadWheelGestureEnded
         {
-            add { AddHandler(PointerWheelGestureEndedEvent, value); }
-            remove { RemoveHandler(PointerWheelGestureEndedEvent, value); }
+            add { AddHandler(PointerTouchPadWheelGestureEndedEvent, value); }
+            remove { RemoveHandler(PointerTouchPadWheelGestureEndedEvent, value); }
         }
 
         /// <summary>

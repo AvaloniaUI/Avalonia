@@ -1,9 +1,9 @@
 namespace Avalonia.Input
 {
     /// <summary>
-    /// Provides data for the <see cref="InputElement.PointerWheelGestureEndedEvent"/> event.
+    /// Provides data for the <see cref="InputElement.PointerTouchPadWheelGestureEndedEvent"/> event.
     /// </summary>
-    public class PointerWheelGestureEndedEventArgs(
+    public class PointerTouchPadWheelGestureEndedEventArgs(
         object? source,
         IPointer pointer,
         Visual? rootVisual,
@@ -12,7 +12,7 @@ namespace Avalonia.Input
         PointerPointProperties properties,
         KeyModifiers modifiers)
         : PointerEventArgs(
-            InputElement.PointerWheelGestureEndedEvent,
+            InputElement.PointerTouchPadWheelGestureEndedEvent,
             source,
             pointer,
             rootVisual,

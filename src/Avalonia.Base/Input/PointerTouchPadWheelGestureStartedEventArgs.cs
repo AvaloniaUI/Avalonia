@@ -1,14 +1,14 @@
 namespace Avalonia.Input
 {
     /// <summary>
-    /// Provides data for the <see cref="InputElement.PointerWheelGestureStartedEvent"/> event.
+    /// Provides data for the <see cref="InputElement.PointerTouchPadWheelGestureStartedEvent"/> event.
     /// </summary>
     /// <remarks>
-    /// Until the matching <see cref="InputElement.PointerWheelGestureEndedEvent"/>, all the
+    /// Until the matching <see cref="InputElement.PointerTouchPadWheelGestureEndedEvent"/>, all the
     /// <see cref="InputElement.PointerWheelChangedEvent"/> events of the gesture are raised on the element
     /// that received this event, even if the pointer is no longer over it.
     /// </remarks>
-    public class PointerWheelGestureStartedEventArgs(
+    public class PointerTouchPadWheelGestureStartedEventArgs(
         object? source,
         IPointer pointer,
         Visual? rootVisual,
@@ -17,7 +17,7 @@ namespace Avalonia.Input
         PointerPointProperties properties,
         KeyModifiers modifiers,
         bool isInertial)
-        : PointerEventArgs(InputElement.PointerWheelGestureStartedEvent, source, pointer, rootVisual,
+        : PointerEventArgs(InputElement.PointerTouchPadWheelGestureStartedEvent, source, pointer, rootVisual,
             rootVisualPosition,
             timestamp, properties, modifiers)
     {

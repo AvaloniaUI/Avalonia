@@ -273,7 +273,7 @@ public partial class MouseDevice
             => _lastNonInertialTarget = latch.IsInertial || isCanceled ? null : latch.Target;
 
         protected override RoutedEventArgs CreateStartedArgs(in GestureInput input, IInputElement source)
-            => new PointerWheelGestureStartedEventArgs(
+            => new PointerTouchPadWheelGestureStartedEventArgs(
                 source,
                 input.Pointer,
                 input.Root.RootElement,
@@ -298,7 +298,7 @@ public partial class MouseDevice
             };
 
         protected override RoutedEventArgs CreateEndedArgs(in GestureInput input, GestureLatch latch, bool isCanceled)
-            => new PointerWheelGestureEndedEventArgs(
+            => new PointerTouchPadWheelGestureEndedEventArgs(
                 latch.Target,
                 input.Pointer,
                 input.Root.RootElement,

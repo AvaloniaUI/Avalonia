@@ -410,13 +410,13 @@ public partial class MouseDeviceTests
         }
 
         root.AddHandler(
-            InputElement.PointerWheelGestureStartedEvent,
+            InputElement.PointerTouchPadWheelGestureStartedEvent,
             (_, e) => log.Add($"WheelStarted {Name(e.Source)} inertial={e.IsInertial}"));
         root.AddHandler(
             InputElement.PointerWheelChangedEvent,
             (_, e) => log.Add($"Wheel {Name(e.Source)} {e.Delta.Y} inertial={e.IsInertial}"));
         root.AddHandler(
-            InputElement.PointerWheelGestureEndedEvent,
+            InputElement.PointerTouchPadWheelGestureEndedEvent,
             (_, e) => log.Add($"WheelEnded {Name(e.Source)} inertial={e.IsInertial} canceled={e.IsCanceled}"));
 
         return (impl, renderer, root, a, b, log);
