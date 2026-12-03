@@ -9,9 +9,7 @@
     <Project Path="src/HarfBuzz/Avalonia.HarfBuzz/Avalonia.HarfBuzz.csproj" />
   </Folder>
   <Folder Name="/Headless/">
-    <Project Path="src/Headless/Avalonia.Headless.NUnit/Avalonia.Headless.NUnit.csproj" />
     <Project Path="src/Headless/Avalonia.Headless.Vnc/Avalonia.Headless.Vnc.csproj" />
-    <Project Path="src/Headless/Avalonia.Headless.XUnit/Avalonia.Headless.XUnit.csproj" />
     <Project Path="src/Headless/Avalonia.Headless/Avalonia.Headless.csproj" />
   </Folder>
   <Folder Name="/iOS/">
@@ -145,9 +143,7 @@
     <Project Path="tests/Avalonia.DesignerSupport.TestApp/Avalonia.DesignerSupport.TestApp.csproj" />
     <Project Path="tests/Avalonia.DesignerSupport.Tests/Avalonia.DesignerSupport.Tests.csproj" />
     <Project Path="tests/Avalonia.Generators.Tests/Avalonia.Generators.Tests.csproj" />
-    <Project Path="tests/Avalonia.Headless.NUnit.UnitTests/Avalonia.Headless.NUnit.UnitTests.csproj" />
     <Project Path="tests/Avalonia.Headless.UnitTests/Avalonia.Headless.UnitTests.csproj" />
-    <Project Path="tests/Avalonia.Headless.XUnit.UnitTests/Avalonia.Headless.XUnit.UnitTests.csproj" />
     <Project Path="tests/Avalonia.IntegrationTests.Win32/Avalonia.IntegrationTests.Win32.csproj" />
     <Project Path="tests/Avalonia.LeakTests/Avalonia.LeakTests.csproj" />
     <Project Path="tests/Avalonia.Markup.UnitTests/Avalonia.Markup.UnitTests.csproj" />

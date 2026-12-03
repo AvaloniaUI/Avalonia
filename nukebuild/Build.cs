@@ -255,9 +255,7 @@ partial class Build : NukeBuild
             RunCoreTest("Avalonia.Markup.Xaml.UnitTests");
             RunCoreTest("Avalonia.Skia.UnitTests");
             RunCoreTest("Avalonia.Themes.UnitTests");
-            RunCoreTest("Avalonia.Headless.NUnit.UnitTests");
             RunCoreTest("Avalonia.Headless.UnitTests");
-            RunCoreTest("Avalonia.Headless.XUnit.UnitTests");
 
             if (Parameters.IsRunningOnWindows)
                 RunCoreTest("Avalonia.UnitTests.WpfCompare");
