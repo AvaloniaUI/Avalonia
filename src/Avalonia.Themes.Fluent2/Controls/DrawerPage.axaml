@@ -30,15 +30,15 @@
 
   <ResourceDictionary.ThemeDictionaries>
     <ResourceDictionary x:Key="Default">
-      <StaticResource x:Key="DrawerPageContentBackground" ResourceKey="LayerFillColorDefault" />
-      <StaticResource x:Key="DrawerPageContentGridBorderBrush" ResourceKey="CardStrokeColorDefault" />
-      <StaticResource x:Key="DrawerPageExpandedPaneBackground" ResourceKey="SubtleFillColorTransparent" />
+      <StaticResource x:Key="DrawerPageContentBackground" ResourceKey="LayerFillColorDefaultBrush" />
+      <StaticResource x:Key="DrawerPageContentGridBorderBrush" ResourceKey="CardStrokeColorDefaultBrush" />
+      <StaticResource x:Key="DrawerPageExpandedPaneBackground" ResourceKey="SubtleFillColorTransparentBrush" />
       <StaticResource x:Key="DrawerPageDefaultPaneBackground" ResourceKey="AcrylicInAppFillColorDefaultBrush" />
     </ResourceDictionary>
     <ResourceDictionary x:Key="Dark">
-      <StaticResource x:Key="DrawerPageContentBackground" ResourceKey="LayerFillColorDefault" />
-      <StaticResource x:Key="DrawerPageContentGridBorderBrush" ResourceKey="CardStrokeColorDefault" />
-      <StaticResource x:Key="DrawerPageExpandedPaneBackground" ResourceKey="SubtleFillColorTransparent" />
+      <StaticResource x:Key="DrawerPageContentBackground" ResourceKey="LayerFillColorDefaultBrush" />
+      <StaticResource x:Key="DrawerPageContentGridBorderBrush" ResourceKey="CardStrokeColorDefaultBrush" />
+      <StaticResource x:Key="DrawerPageExpandedPaneBackground" ResourceKey="SubtleFillColorTransparentBrush" />
       <StaticResource x:Key="DrawerPageDefaultPaneBackground" ResourceKey="AcrylicInAppFillColorDefaultBrush" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>
@@ -259,7 +259,7 @@
       <Setter Property="PaneBackground" Value="{DynamicResource DrawerPageDefaultPaneBackground}" />
     </Style>
 
-    <Style Selector="^[DisplayMode=Inline] /template/ Border#PART_TopBar">
+    <Style Selector="^[DisplayMode=Inline][IsOpen=True] /template/ Border#PART_TopBar">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="^[DisplayMode=CompactInline] /template/ Border#PART_TopBar">
@@ -298,7 +298,7 @@
       <Setter Property="IsVisible" Value="True" />
     </Style>
 
-    <Style Selector="^:placement-bottom[DisplayMode=Inline] /template/ Border#PART_BottomBar">
+    <Style Selector="^:placement-bottom[DisplayMode=Inline][IsOpen=True] /template/ Border#PART_BottomBar">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="^:placement-bottom[DisplayMode=CompactOverlay] /template/ Border#PART_BottomBar">
