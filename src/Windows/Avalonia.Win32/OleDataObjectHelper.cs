@@ -632,7 +632,7 @@ internal static class OleDataObjectHelper
         return DV_E_FORMATETC;
     }
 
-    private static unsafe uint WriteStringToHGlobal(ref IntPtr hGlobal, string data)
+    internal static unsafe uint WriteStringToHGlobal(ref IntPtr hGlobal, string data)
     {
         var requiredSize = (data.Length + 1) * sizeof(char);
 
@@ -659,7 +659,7 @@ internal static class OleDataObjectHelper
         }
     }
 
-    private static unsafe uint WriteFileNamesToHGlobal(ref IntPtr hGlobal, IEnumerable<string> fileNames)
+    internal static unsafe uint WriteFileNamesToHGlobal(ref IntPtr hGlobal, IEnumerable<string> fileNames)
     {
         var buffer = StringBuilderCache.Acquire();
 
