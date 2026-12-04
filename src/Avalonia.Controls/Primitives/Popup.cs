@@ -435,6 +435,9 @@ namespace Avalonia.Controls.Primitives
                 return;
             }
 
+            if (((ILogical)this).IsAttachedToLogicalTree)
+                ApplyStyling();
+
             var placementTarget = PlacementTarget ?? this.FindLogicalAncestorOfType<Control>();
 
             if (placementTarget == null)
@@ -634,6 +637,7 @@ namespace Avalonia.Controls.Primitives
         /// <returns>A size of 0,0 as Popup itself takes up no space.</returns>
         protected override Size MeasureCore(Size availableSize)
         {
+            ApplyStyling();
             return new Size();
         }
 
