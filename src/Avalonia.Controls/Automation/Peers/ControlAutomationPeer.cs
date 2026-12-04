@@ -185,6 +185,9 @@ namespace Avalonia.Automation.Peers
             _parentValid = false;
         }
 
+        internal bool HasContextMenu
+            => Owner.ContextMenu is not null || Owner.ContextFlyout is not null;
+
         protected override bool ShowContextMenuCore()
         {
             var args = new ContextRequestedEventArgs();
