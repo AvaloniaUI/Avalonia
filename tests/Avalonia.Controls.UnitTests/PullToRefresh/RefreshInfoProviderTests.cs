@@ -28,7 +28,7 @@ namespace Avalonia.Controls.UnitTests.PullToRefresh
             var provider = new RefreshInfoProvider(
                 PullDirection.TopToBottom,
                 new Size(100, 100),
-                visual: null);
+                scrollViewer: null);
 
             var pullArgs = new PullGestureEventArgs(0, new Vector(0, 50), PullDirection.TopToBottom);
 
@@ -60,7 +60,7 @@ namespace Avalonia.Controls.UnitTests.PullToRefresh
             var provider = new RefreshInfoProvider(
                 PullDirection.LeftToRight,
                 new Size(0, 100),
-                visual: null);
+                scrollViewer: null);
 
             provider.ValuesChanged(new Vector(50, 0));
 
@@ -76,7 +76,7 @@ namespace Avalonia.Controls.UnitTests.PullToRefresh
             var provider = new RefreshInfoProvider(
                 PullDirection.TopToBottom,
                 new Size(100, 100),
-                visual: null);
+                scrollViewer: null);
 
             var pullArgs = new PullGestureEventArgs(0, new Vector(0, 50), PullDirection.TopToBottom);
             var endArgs = new PullGestureEndedEventArgs(0, PullDirection.TopToBottom);
