@@ -23,7 +23,8 @@ namespace Avalonia.Win32.DirectX
         private readonly uint _flagsUsed;
 
         private IUnknown? _renderTexture;
-        private RECT _clientRect;
+        private PixelSize _bufferSize;
+        private Avalonia.Media.Color? _backgroundApplied;
         private EglSurface? _surface;
 
         public DxgiRenderTarget(EglGlPlatformSurface.IEglWindowGlPlatformSurfaceInfo window, EglContext context, DxgiConnection connection) : base(context)
@@ -57,6 +58,10 @@ namespace Avalonia.Win32.DirectX
             dxgiSwapChainDesc.BufferCount = 2U;
             dxgiSwapChainDesc.SwapEffect = DXGI_SWAP_EFFECT.DXGI_SWAP_EFFECT_FLIP_DISCARD;
 
+            // While the window is resized, the last buffer stays at the top left in its own size;
+            // the swap chain's background color fills the rest of the window.
+            dxgiSwapChainDesc.Scaling = DXGI_SCALING.DXGI_SCALING_NONE;
+
             // okay I know this looks bad, but we're hitting our render-calls by awaiting via dxgi 
             // this is done in the DxgiConnection itself 
             _flagsUsed = dxgiSwapChainDesc.Flags = (uint)(DXGI_SWAP_CHAIN_FLAG.DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING);
@@ -72,14 +77,12 @@ namespace Avalonia.Win32.DirectX
 
             _dxgiFactory.MakeWindowAssociation(window.Handle, (uint)(DXGI_MWA.DXGI_MWA_NO_ALT_ENTER | DXGI_MWA.DXGI_MWA_NO_PRINT_SCREEN));
 
-            GetClientRect(_window.Handle, out var pClientRect);
-            _clientRect = pClientRect;
+            _bufferSize = new PixelSize((int)dxgiSwapChainDesc.Width, (int)dxgiSwapChainDesc.Height);
         }
 
         /// <inheritdoc />
         public override IGlPlatformSurfaceRenderingSession BeginDrawCore(IRenderTarget.RenderTargetSceneInfo sceneInfo)
         {
-            // TODO: use expectedPixelSize
             if (_swapChain is null)
             {
                 throw new InvalidOperationException("No chain to draw on");
@@ -90,12 +93,13 @@ namespace Avalonia.Win32.DirectX
             var success = false;
             try
             {
-                GetClientRect(_window.Handle, out var pClientRect);
-                if (!RectsEqual(pClientRect, _clientRect))
-                {
-                    // we gotta resize 
-                    _clientRect = pClientRect;
+                _connection.SetTargetMonitor(this, MonitorFromWindow(_window.Handle, MONITOR.MONITOR_DEFAULTTONEAREST));
 
+                ApplyBackground(sceneInfo.BackgroundColor);
+
+                var size = new PixelSize(Math.Max(1, sceneInfo.Size.Width), Math.Max(1, sceneInfo.Size.Height));
+                if (size != _bufferSize)
+                {
                     if (_renderTexture is not null)
                     {
                         _surface?.Dispose();
@@ -106,14 +110,13 @@ namespace Avalonia.Win32.DirectX
                     }
 
                     _swapChain.ResizeBuffers(2,
-                        (ushort)(pClientRect.right - pClientRect.left),
-                        (ushort)(pClientRect.bottom - pClientRect.top),
+                        (uint)size.Width,
+                        (uint)size.Height,
                         DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,
-                        (ushort)_flagsUsed
+                        _flagsUsed
                         );
+                    _bufferSize = size;
                 }
-
-                var size = _window.Size;
 
                 // Get swapchain texture here 
                 var texture = _renderTexture;
@@ -134,9 +137,9 @@ namespace Avalonia.Win32.DirectX
                         0, 0, size.Width, size.Height);
                 }
 
-                var res = base.BeginDraw(_surface, _window.Size, _window.Scaling, () =>
+                var res = base.BeginDraw(_surface, size, sceneInfo.Scaling, () =>
                 {
-                    _swapChain.Present((ushort)0U, (ushort)0U);
+                    _swapChain.Present(0U, 0U);
                     transaction?.Dispose();
                     contextLock?.Dispose();
                 }, true);
@@ -160,8 +163,27 @@ namespace Avalonia.Win32.DirectX
             }
         }
 
+        private void ApplyBackground(Avalonia.Media.Color background)
+        {
+            if (background == _backgroundApplied)
+                return;
+
+            // The swap chain is opaque, so a translucent color is blended onto black.
+            var alpha = background.A / 255f;
+            var color = new DXGI_RGBA
+            {
+                r = background.R / 255f * alpha,
+                g = background.G / 255f * alpha,
+                b = background.B / 255f * alpha,
+                a = 1f,
+            };
+            _swapChain!.SetBackgroundColor(&color);
+            _backgroundApplied = background;
+        }
+
         public override void Dispose()
         {
+            _connection.RemoveTarget(this);
             base.Dispose();
             _dxgiDevice?.Dispose();
             _dxgiFactory?.Dispose();
@@ -169,14 +191,5 @@ namespace Avalonia.Win32.DirectX
             _surface?.Dispose();
             _renderTexture?.Dispose();
         }
-
-        internal static bool RectsEqual(in RECT l, in RECT r)
-        {
-            return (l.left == r.left)
-                && (l.top == r.top)
-                && (l.right == r.right)
-                && (l.bottom == r.bottom);
-        }
-
     }
 }
