@@ -104,13 +104,12 @@ internal static class WinUiCompositionUtils
         return compositionEffectBrush.QueryInterface<ICompositionBrush>();
     }
 
-    public static ICompositionRoundedRectangleGeometry? ClipVisual(ICompositor compositor, float? _backdropCornerRadius,  params IVisual?[] containerVisuals)
+    public static bool IsBackdropClipSupported => Win32Platform.WindowsVersion.Build >= 17763;
+
+    public static ICompositionRoundedRectangleGeometry ClipBackdrop(ICompositor compositor, params IVisual?[] visuals)
     {
-        if (!_backdropCornerRadius.HasValue)
-            return null;
         using var compositor5 = compositor.QueryInterface<ICompositor5>();
         using var roundedRectangleGeometry = compositor5.CreateRoundedRectangleGeometry();
-        roundedRectangleGeometry.SetCornerRadius(new Vector2(_backdropCornerRadius.Value, _backdropCornerRadius.Value));
 
         using var compositor6 = compositor.QueryInterface<ICompositor6>();
         using var compositionGeometry = roundedRectangleGeometry
@@ -118,10 +117,9 @@ internal static class WinUiCompositionUtils
 
         using var geometricClipWithGeometry =
             compositor6.CreateGeometricClipWithGeometry(compositionGeometry);
-        foreach (var visual in containerVisuals)
-        {
-            visual?.SetClip(geometricClipWithGeometry.QueryInterface<ICompositionClip>());
-        }
+        using var clip = geometricClipWithGeometry.QueryInterface<ICompositionClip>();
+        foreach (var visual in visuals)
+            visual?.SetClip(clip);
 
         return roundedRectangleGeometry.CloneReference();
     }

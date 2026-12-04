@@ -1,0 +1,46 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ControlCatalog.BackdropGeometryWindow"
+        Title="WinUI Backdrop Geometry"
+        Width="320" Height="180" WindowStartupLocation="CenterOwner"
+        WindowDecorations="None" Background="Transparent" UseLayoutRounding="False"
+        TransparencyLevelHint="AcrylicBlur,Transparent"
+        Win32Properties.WindowCornerPreference="DoNotRound"
+        Win32Properties.BackdropInset="13,17,21,25"
+        Win32Properties.BackdropCornerRadius="14">
+  <Panel>
+    <Border Name="WindowBorder" Margin="13,17,21,25" CornerRadius="14"
+            BorderThickness="1" BorderBrush="Gray" BoxShadow="0 2 5 #88000000">
+      <StackPanel Margin="10" Spacing="6">
+        <TextBlock Text="WinUI backdrop geometry" />
+        <Button Content="Change window radius" Click="ChangeWindowRadius" />
+        <Button Name="PopupAnchor" Content="Toggle native popup" Click="TogglePopup" />
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Button Content="Toggle Acrylic / Mica" Click="ToggleMaterial" />
+          <Button Content="Close" Click="CloseSample" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <Popup Name="SamplePopup" Placement="Right" PlacementTarget="{Binding #PopupAnchor}"
+           WindowManagerAddShadowHint="False">
+      <Popup.Styles>
+        <Style Selector="PopupRoot">
+          <Setter Property="Background" Value="Transparent" />
+          <Setter Property="UseLayoutRounding" Value="False" />
+          <Setter Property="TransparencyLevelHint" Value="AcrylicBlur,Transparent" />
+          <Setter Property="Win32Properties.BackdropInset" Value="5,7,9,11" />
+          <Setter Property="Win32Properties.BackdropCornerRadius" Value="6" />
+        </Style>
+      </Popup.Styles>
+      <Border Width="240" Height="140" Padding="5,7,9,11">
+        <Border Name="PopupBorder" CornerRadius="6" BorderThickness="1"
+                BorderBrush="Gray" BoxShadow="0 1 4 #88000000">
+          <StackPanel Margin="10" Spacing="6">
+            <Button Content="Change popup radius" Click="ChangePopupRadius" />
+            <Button Content="Toggle backdrop inset" Click="TogglePopupBackdropInset" />
+          </StackPanel>
+        </Border>
+      </Border>
+    </Popup>
+  </Panel>
+</Window>

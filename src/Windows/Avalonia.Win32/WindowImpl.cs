@@ -34,7 +34,8 @@ namespace Avalonia.Win32
     /// <summary>
     /// Window implementation for Win32 platform.
     /// </summary>
-    internal partial class WindowImpl : IWindowImpl, EglGlPlatformSurface.IEglWindowGlPlatformSurfaceInfo, IWin32OptionsTopLevelImpl
+    internal partial class WindowImpl : IWindowImpl, EglGlPlatformSurface.IEglWindowGlPlatformSurfaceInfo,
+        IWin32OptionsTopLevelImpl, IWin32BackdropImpl
     {
         private static readonly List<WindowImpl> s_instances = new();
 
@@ -996,8 +997,7 @@ namespace Avalonia.Win32
             _currentThemeVariant = themeVariant ?? Win32Platform.Instance.PlatformSettings.GetColorValues().ThemeVariant;
             if (_sceneInfo.ThemeVariant != _currentThemeVariant)
             {
-                _sceneInfo = new Win32TopLevelSceneInfo(_currentThemeVariant);
-                PlatformSpecificSceneInfoChanged?.Invoke(_sceneInfo);
+                UpdateSceneInfo(_sceneInfo with { ThemeVariant = _currentThemeVariant });
             }
             if (Win32Platform.WindowsVersion.Build >= 22000)
             {
@@ -1648,6 +1648,22 @@ namespace Avalonia.Win32
         {
             _cornerPreference = preference;
             UpdateWindowCornerPreference();
+        }
+
+        void IWin32BackdropImpl.SetBackdropGeometry(Thickness inset, double? cornerRadius)
+        {
+            if (CompositionEffectsSurface is not WinUiCompositedWindowSurface ||
+                !WinUiCompositionUtils.IsBackdropClipSupported ||
+                (_sceneInfo.BackdropGeometry.Inset == inset && _sceneInfo.BackdropGeometry.CornerRadius == cornerRadius))
+                return;
+
+            UpdateSceneInfo(_sceneInfo with { BackdropGeometry = new Win32BackdropGeometry(inset, cornerRadius) });
+        }
+
+        private void UpdateSceneInfo(Win32TopLevelSceneInfo sceneInfo)
+        {
+            _sceneInfo = sceneInfo;
+            PlatformSpecificSceneInfoChanged?.Invoke(sceneInfo);
         }
 
         /// <inheritdoc/>

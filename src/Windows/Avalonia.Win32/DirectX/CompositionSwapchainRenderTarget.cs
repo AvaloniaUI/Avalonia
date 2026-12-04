@@ -21,7 +21,7 @@ internal interface ISwapchainVisualHost
     void SetSwapchainContent(IUnknown swapchain);
 
     void ResizeIfNeeded(PixelSize size);
-    void ApplyEffects(CompositionTransparencyLevel transparencyLevel, PlatformThemeVariant themeVariant);
+    void ApplyEffects(in IRenderTarget.RenderTargetSceneInfo sceneInfo);
 }
 
 /// <summary>
@@ -173,9 +173,7 @@ internal unsafe class CompositionSwapchainRenderTarget : IDirect3D11TextureRende
                 }
 
                 _host.ResizeIfNeeded(size);
-                _host.ApplyEffects(sceneInfo.TransparencyLevel,
-                    (sceneInfo.PlatformSpecificSceneInfo as Win32TopLevelSceneInfo)?.ThemeVariant ??
-                    PlatformThemeVariant.Light);
+                _host.ApplyEffects(sceneInfo);
 
                 var iid = IID_ID3D11Texture2D;
                 texture = MicroComRuntime.CreateProxyFor<IUnknown>(_swapChain!.GetBuffer(0, &iid), true);
