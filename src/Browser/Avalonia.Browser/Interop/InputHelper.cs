@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
+using Avalonia.Browser.Text;
 
 namespace Avalonia.Browser.Interop;
 
@@ -16,6 +17,12 @@ internal static partial class InputHelper
 
     [JSImport("InputHelper.subscribeInputEvents", AvaloniaModule.MainModuleName)]
     public static partial void SubscribeInputEvents(JSObject htmlElement, int topLevelId);
+
+    [JSImport("InputHelper.subscribeEditContextEvents", AvaloniaModule.MainModuleName)]
+    public static partial JSObject SubscribeEditContextEvents(JSObject editContext, int topLevelId, int generation);
+
+    [JSImport("InputHelper.getEditContextSequence", AvaloniaModule.MainModuleName)]
+    public static partial int GetEditContextSequence(JSObject editContext);
 
     /// <summary>
     /// Hands the input queue control block to JS. <paramref name="threadingEnabled"/> tells JS that
@@ -37,19 +44,19 @@ internal static partial class InputHelper
 
     [JSExport]
     public static Task OnBeforeInput(int topLevelId, string inputType, int start, int end) =>
-        RedirectInputAsync(topLevelId, t => t.InputHandler.TextInputMethod.OnBeforeInput(inputType, start, end));
+        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as BrowserTextInputMethod)?.OnBeforeInput(inputType, start, end));
 
     [JSExport]
     public static Task OnCompositionStart(int topLevelId) =>
-        RedirectInputAsync(topLevelId, t => t.InputHandler.TextInputMethod.OnCompositionStart());
+        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as BrowserTextInputMethod)?.OnCompositionStart());
 
     [JSExport]
     public static Task OnCompositionUpdate(int topLevelId, string? data) =>
-        RedirectInputAsync(topLevelId, t => t.InputHandler.TextInputMethod.OnCompositionUpdate(data));
+        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as BrowserTextInputMethod)?.OnCompositionUpdate(data));
 
     [JSExport]
     public static Task OnCompositionEnd(int topLevelId, double timeStamp, string? data) =>
-        RedirectInputAsync(topLevelId, t => t.InputHandler.TextInputMethod.OnCompositionEnd((ulong)timeStamp, data));
+        RedirectInputAsync(topLevelId, t => (t.InputHandler.TextInputMethod as BrowserTextInputMethod)?.OnCompositionEnd((ulong)timeStamp, data));
 
     [JSExport]
     public static Task OnDragDrop(int topLevelId, string type, double offsetX, double offsetY, int keyModifiers, int buttons, JSObject dataTransfer, JSObject items) =>
@@ -60,8 +67,17 @@ internal static partial class InputHelper
         RedirectInputAsync(topLevelId, t => t.InputHandler.InputPane
             .OnGeometryChange(x, y, width, height));
 
+    [JSImport("Caniuse.supportsEditContext", AvaloniaModule.MainModuleName)]
+    public static partial bool SupportsEditContext();
+
     [JSImport("InputHelper.clearInput", AvaloniaModule.MainModuleName)]
     public static partial void ClearInputElement(JSObject htmlElement);
+
+    [JSImport("InputHelper.attachEditContext", AvaloniaModule.MainModuleName)]
+    public static partial JSObject AttachEditContext(JSObject htmlElement);
+
+    [JSImport("InputHelper.detachEditContext", AvaloniaModule.MainModuleName)]
+    public static partial void DetachEditContext(JSObject htmlElement);
 
     [JSImport("InputHelper.focusElement", AvaloniaModule.MainModuleName)]
     public static partial void FocusElement(JSObject htmlElement);
@@ -124,4 +140,25 @@ internal static partial class InputHelper
     [JSImport("InputHelper.releasePointerCapture", AvaloniaModule.MainModuleName)]
     public static partial void ReleasePointerCapture(JSObject containerElement,
         [JSMarshalAs<JSType.Number>] long pointerId);
+
+    [JSImport("InputHelper.updateText", AvaloniaModule.MainModuleName)]
+    public static partial void UpdateText(JSObject item, int rangeStart, int rangeEnd, string? text);
+
+    [JSImport("InputHelper.clearText", AvaloniaModule.MainModuleName)]
+    public static partial void ClearText(JSObject item);
+
+    [JSImport("InputHelper.updateSelection", AvaloniaModule.MainModuleName)]
+    public static partial void UpdateSelection(JSObject item, int start, int end);
+
+    [JSImport("InputHelper.setInputOptions", AvaloniaModule.MainModuleName)]
+    public static partial void SetInputOptions(JSObject element, string inputMode, string enterKeyHint,
+        string autoCapitalize, bool suggestions);
+
+    [JSImport("InputHelper.updateEditContextBounds", AvaloniaModule.MainModuleName)]
+    public static partial void UpdateEditContextBounds(JSObject editContext, JSObject host,
+        double x, double y, double width, double height);
+
+    [JSImport("InputHelper.updateEditContextCharacterBounds", AvaloniaModule.MainModuleName)]
+    public static partial void UpdateEditContextCharacterBounds(JSObject editContext, JSObject host, int rangeStart,
+        [JSMarshalAs<JSType.Array<JSType.Number>>] double[] rects);
 }

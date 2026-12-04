@@ -2,8 +2,12 @@ import { CaretHelper } from "./caretHelper";
 import { JsExports } from "./jsExports";
 import { IMemoryView } from "../../types/dotnet";
 import { StorageItem } from "../storage/storageItem";
-import { InputQueue } from "./inputQueue";
+import { EditContextRecordType, InputQueue } from "./inputQueue";
 import { RecordType } from "./inputLayout.g";
+declare var EditContext: any;
+
+// The number of text updates each EditContext has queued.
+const editContextSequences = new WeakMap<EditContext, number>();
 
 /*
 * This is a hack to handle older Firefox (before v127 from June 2024) clipboard events in a more convenient way for framework users.
@@ -338,7 +342,8 @@ export class InputHelper {
     public static subscribeInputEvents(element: HTMLInputElement, topLevelId: number) {
         const keySub = this.subscribeKeyEvents(element, topLevelId);
         const pointerSub = this.subscribePointerEvents(element, topLevelId);
-        const textSub = this.subscribeTextEvents(element, topLevelId);
+        // EditContext delivers text through its own events, subscribed per text input client.
+        const textSub = "EditContext" in globalThis ? () => {} : this.subscribeTextEvents(element, topLevelId);
         const dndSub = this.subscribeDropEvents(element, topLevelId);
         const paneSub = this.subscribeKeyboardGeometryChange(element, topLevelId);
 
@@ -349,6 +354,50 @@ export class InputHelper {
             dndSub();
             paneSub();
         };
+    }
+
+    public static subscribeEditContextEvents(editContext: EditContext, topLevelId: number, generation: number) {
+        // EditContext events go through the input queue, so they reach Avalonia in order with key and pointer input.
+        // The generation tells Avalonia which EditContext an event came from when it is dispatched, and the sequence
+        // whether text updates of that EditContext are still queued behind it.
+        const post = (type: EditContextRecordType, timeStamp: number, rangeStart = 0, rangeEnd = 0,
+            selectionStart = 0, selectionEnd = 0, text = "") => {
+            InputQueue.postEditContext(type, topLevelId, generation, editContextSequences.get(editContext) ?? 0, timeStamp,
+                rangeStart, rangeEnd, selectionStart, selectionEnd, text);
+        };
+
+        const textUpdateHandler = (args: TextUpdateEvent) => {
+            editContextSequences.set(editContext, (editContextSequences.get(editContext) ?? 0) + 1);
+            post(RecordType.EditContextTextUpdate, args.timeStamp, args.updateRangeStart, args.updateRangeEnd,
+                args.selectionStart, args.selectionEnd, args.text ?? "");
+        };
+        editContext.addEventListener("textupdate", textUpdateHandler);
+
+        const compositionStartHandler = (args: Event) => {
+            post(RecordType.EditContextCompositionStart, args.timeStamp);
+        };
+        editContext.addEventListener("compositionstart", compositionStartHandler);
+
+        const characterBoundsUpdateHandler = (args: CharacterBoundsUpdateEvent) => {
+            post(RecordType.EditContextCharacterBoundsUpdate, args.timeStamp, args.rangeStart, args.rangeEnd);
+        };
+        editContext.addEventListener("characterboundsupdate", characterBoundsUpdateHandler);
+
+        const compositionEndHandler = (args: Event) => {
+            post(RecordType.EditContextCompositionEnd, args.timeStamp);
+        };
+        editContext.addEventListener("compositionend", compositionEndHandler);
+
+        return () => {
+            editContext.removeEventListener("textupdate", textUpdateHandler);
+            editContext.removeEventListener("compositionstart", compositionStartHandler);
+            editContext.removeEventListener("characterboundsupdate", characterBoundsUpdateHandler);
+            editContext.removeEventListener("compositionend", compositionEndHandler);
+        };
+    }
+
+    public static getEditContextSequence(editContext: EditContext): number {
+        return editContextSequences.get(editContext) ?? 0;
     }
 
     public static subscribeKeyEvents(element: HTMLInputElement, topLevelId: number) {
@@ -548,6 +597,68 @@ export class InputHelper {
 
     public static focusElement(inputElement: HTMLElement) {
         inputElement.focus();
+    }
+
+    public static attachEditContext(inputElement: HTMLElement): EditContext {
+        if (inputElement.editContext != undefined)
+            inputElement.editContext = undefined;
+
+        const editContext = new EditContext();
+
+        inputElement.editContext = editContext;
+        return editContext;
+    }
+
+    public static detachEditContext(inputElement: HTMLElement) {
+        inputElement.editContext = undefined;
+    }
+
+    public static updateText(editContext: EditContext, rangeStart: number, rangeEnd: number, text: string) {
+        editContext.updateText(rangeStart, rangeEnd, text);
+    }
+
+    public static clearText(editContext: EditContext) {
+        editContext.updateText(0, editContext.text.length, "");
+    }
+
+    public static updateSelection(editContext: EditContext, start: number, end: number) {
+        editContext.updateSelection(start, end);
+    }
+
+    // Hints for the software keyboard. An empty value removes the attribute.
+    public static setInputOptions(element: HTMLElement, inputMode: string, enterKeyHint: string,
+        autoCapitalize: string, suggestions: boolean) {
+        const set = (name: string, value: string) => {
+            if (value) {
+                element.setAttribute(name, value);
+            } else {
+                element.removeAttribute(name);
+            }
+        };
+        set("inputmode", inputMode);
+        set("enterkeyhint", enterKeyHint);
+        set("autocapitalize", autoCapitalize);
+        set("autocorrect", suggestions ? "on" : "off");
+        element.spellcheck = suggestions;
+    }
+
+    // Avalonia reports geometry relative to the host, EditContext expects viewport coordinates.
+    public static updateEditContextBounds(editContext: EditContext, host: HTMLElement,
+        x: number, y: number, width: number, height: number) {
+        const hostRect = host.getBoundingClientRect();
+        editContext.updateControlBounds(hostRect);
+        editContext.updateSelectionBounds(new DOMRect(hostRect.x + x, hostRect.y + y, width, height));
+    }
+
+    // rects holds x, y, width and height of each character from rangeStart on.
+    public static updateEditContextCharacterBounds(editContext: EditContext, host: HTMLElement,
+        rangeStart: number, rects: number[]) {
+        const hostRect = host.getBoundingClientRect();
+        const bounds: DOMRect[] = [];
+        for (let i = 0; i + 3 < rects.length; i += 4) {
+            bounds.push(new DOMRect(hostRect.x + rects[i], hostRect.y + rects[i + 1], rects[i + 2], rects[i + 3]));
+        }
+        editContext.updateCharacterBounds(rangeStart, bounds);
     }
 
     // The text input element holds DOM focus while an IME client is active, and pulling focus back to the

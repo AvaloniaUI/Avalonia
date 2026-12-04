@@ -70,10 +70,26 @@ export class AvaloniaDOM {
         nativeHost.style.height = "100%";
         nativeHost.style.position = "absolute";
 
-        // IME
-        const inputElement = document.createElement("input");
+        // IME. With EditContext the element only has to take focus to receive text and show the software
+        // keyboard; without it, a hidden text input receives the composition.
+        const inputElement = "EditContext" in globalThis
+            ? document.createElement("canvas")
+            : AvaloniaDOM.createInputElement();
         inputElement.id = `inputElement${containerId}`;
         inputElement.classList.add("avalonia-input-element");
+        inputElement.style.display = "none";
+        host.prepend(inputElement);
+        host.prepend(nativeHost);
+
+        return {
+            host,
+            nativeHost,
+            inputElement
+        };
+    }
+
+    private static createInputElement(): HTMLInputElement {
+        const inputElement = document.createElement("input");
         inputElement.autocapitalize = "none";
         inputElement.type = "text";
         inputElement.spellcheck = false;
@@ -86,21 +102,12 @@ export class AvaloniaDOM {
         inputElement.style.outline = "none";
         inputElement.style.background = "transparent";
         inputElement.style.color = "transparent";
-        inputElement.style.display = "none";
         inputElement.style.height = "20px";
         inputElement.style.zIndex = "-1";
         inputElement.onpaste = function () { return false; };
         inputElement.oncopy = function () { return false; };
         inputElement.oncut = function () { return false; };
-
-        host.prepend(inputElement);
-        host.prepend(nativeHost);
-
-        return {
-            host,
-            nativeHost,
-            inputElement
-        };
+        return inputElement;
     }
 
     public static isFullscreen(globalThis: Window): boolean {
