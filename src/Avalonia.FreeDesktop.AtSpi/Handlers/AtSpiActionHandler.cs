@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.FreeDesktop.AtSpi.DBusXml;
 using static Avalonia.FreeDesktop.AtSpi.AtSpiConstants;
@@ -9,10 +10,12 @@ using static Avalonia.FreeDesktop.AtSpi.AtSpiConstants;
 namespace Avalonia.FreeDesktop.AtSpi.Handlers
 {
     /// <summary>
-    /// Implements the AT-SPI Action interface (invoke, toggle, expand/collapse, scroll).
+    /// Implements the AT-SPI Action interface (invoke, toggle, expand/collapse, scroll, select, show menu).
     /// </summary>
     internal sealed class AtSpiActionHandler : IOrgA11yAtspiAction
     {
+        private const string ShowMenuActionName = "show menu";
+
         private readonly AtSpiNode _node;
         private readonly List<ActionEntry> _actions;
 
@@ -111,6 +114,9 @@ namespace Avalonia.FreeDesktop.AtSpi.Handlers
                 case "select":
                     _node.Peer.GetProvider<ISelectionItemProvider>()?.Select();
                     break;
+                case ShowMenuActionName:
+                    _node.Peer.ShowContextMenu();
+                    break;
             }
         }
         // TODO: Proper mapping of ActionList keybindings to AutomationPeers. 
@@ -150,6 +156,9 @@ namespace Avalonia.FreeDesktop.AtSpi.Handlers
             {
                 actions.Add(new ActionEntry("select", "Select", "Selects this item", string.Empty));
             }
+
+            if (_node.Peer is ControlAutomationPeer { HasContextMenu: true })
+                actions.Add(new ActionEntry(ShowMenuActionName, "Show Menu", "Shows the menu", string.Empty));
 
             return actions;
         }
