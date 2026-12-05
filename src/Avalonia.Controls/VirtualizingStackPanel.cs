@@ -756,14 +756,24 @@ namespace Avalonia.Controls
                     out anchorU);
             }
 
-            // Check if the anchor element is not within the currently realized elements.
-            var disjunct = anchorIndex < _realizedElements.FirstIndex ||
-                anchorIndex > _realizedElements.LastIndex;
+            // The last item is anchored at the end of the viewport and realization moves backwards from it.
+            var horizontal = orientation == Orientation.Horizontal;
+            var anchorAtEnd = !_hasReachedEnd && anchorIndex == items.Count - 1 &&
+                !MathUtilities.IsZero(viewportStart) &&
+                MathUtilities.GreaterThanOrClose(
+                    horizontal ? _viewport.Right : _viewport.Bottom,
+                    horizontal ? Bounds.Width : Bounds.Height);
+
+            // Check if the anchor element is not within the currently realized elements. An anchor at the end
+            // is after them, but RealizeElements recycles only the ones that are not in the viewport.
+            var disjunct = !anchorAtEnd &&
+                (anchorIndex < _realizedElements.FirstIndex || anchorIndex > _realizedElements.LastIndex);
 
             return new MeasureViewport
             {
                 anchorIndex = anchorIndex,
                 anchorU = anchorU,
+                anchorAtEnd = anchorAtEnd,
                 viewportUStart = viewportStart,
                 viewportUEnd = viewportEnd,
                 viewportIsDisjunct = disjunct,
@@ -953,10 +963,6 @@ namespace Avalonia.Controls
             var u = viewport.anchorU;
             var viewportEnd = horizontal ? _viewport.Right : _viewport.Bottom;
 
-            var anchorAtEnd = !_hasReachedEnd && index == items.Count - 1 &&
-                !MathUtilities.IsZero(viewport.viewportUStart) &&
-                MathUtilities.GreaterThanOrClose(viewportEnd, horizontal ? Bounds.Width : Bounds.Height);
-
             // Reset boundary flags
             _hasReachedStart = false;
             _hasReachedEnd = false;
@@ -965,6 +971,24 @@ namespace Avalonia.Controls
             // then we can recycle all elements before it.
             if (u <= viewport.viewportUStart)
                 _realizedElements.RecycleElementsBefore(viewport.anchorIndex, _recycleElement);
+
+            // Realizing backwards from an anchor at the end reuses the realized elements in the viewport, so
+            // recycle the ones that end before it. If their position is unknown (NaN), all are recycled.
+            if (viewport.anchorAtEnd)
+            {
+                var firstInViewport = _realizedElements.FirstIndex;
+                var endU = _realizedElements.StartU;
+
+                foreach (var sizeU in _realizedElements.SizeU)
+                {
+                    endU += sizeU;
+                    if (endU > viewport.viewportUStart)
+                        break;
+                    ++firstInViewport;
+                }
+
+                _realizedElements.RecycleElementsBefore(firstInViewport, _recycleElement);
+            }
 
             // Start at the anchor element and move forwards, realizing elements.
             do
@@ -978,7 +1002,7 @@ namespace Avalonia.Controls
                 var sizeU = horizontal ? e.DesiredSize.Width : e.DesiredSize.Height;
                 var sizeV = horizontal ? e.DesiredSize.Height : e.DesiredSize.Width;
 
-                if (anchorAtEnd && index == viewport.anchorIndex)
+                if (viewport.anchorAtEnd && index == viewport.anchorIndex)
                 {
                     u = viewportEnd - sizeU;
                     viewport.anchorU = u;
@@ -1481,6 +1505,7 @@ namespace Avalonia.Controls
         {
             public int anchorIndex;
             public double anchorU;
+            public bool anchorAtEnd;
             public double viewportUStart;
             public double viewportUEnd;
             public double measuredV;
