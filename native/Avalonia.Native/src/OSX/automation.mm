@@ -16,17 +16,26 @@
 
 + (NSAccessibilityElement *)acquire:(const ComPtr<IAvnAutomationPeer>&)peer
 {
+    return [self acquire:peer attach:YES];
+}
+
++ (NSAccessibilityElement *)acquireChild:(const ComPtr<IAvnAutomationPeer>&)peer
+{
+    return [self acquire:peer attach:NO];
+}
+
++ (NSAccessibilityElement *)acquire:(const ComPtr<IAvnAutomationPeer>&)peer attach:(BOOL)attach
+{
     if (peer == nullptr)
         return nil;
     
-    auto instance = peer->GetNode().dynamicCast<AvnAutomationNode>();
+    auto node = peer->GetNode().dynamicCast<AvnAutomationNode>();
     
-    if (instance != nullptr)
+    if (node != nullptr)
     {
-        auto owner = instance->GetOwner();
+        auto owner = node->GetOwner();
         if (owner != nil)
             return owner;
-        return [[AvnAccessibilityElement alloc] initWithPeer:peer node:instance];
     }
     
     if (peer->IsInteropPeer())
@@ -49,10 +58,16 @@
             return nil;
         return (NSAccessibilityElement*)[topLevel->GetNSView() window];
     }
-    else
-    {
-        return [[AvnAccessibilityElement alloc] initWithPeer:peer];
-    }
+
+    auto element = node != nullptr
+        ? [[AvnAccessibilityElement alloc] initWithPeer:peer node:node]
+        : [[AvnAccessibilityElement alloc] initWithPeer:peer];
+
+    // The node holds its element weakly, so only the parent's children keep it alive.
+    if (attach)
+        [element attachToParent];
+
+    return element;
 }
 
 - (AvnAccessibilityElement *)initWithPeer:(const ComPtr<IAvnAutomationPeer>&)peer
@@ -71,6 +86,11 @@
     _node = node;
     _node->SetOwner(self);
     return self;
+}
+
+- (void)attachToParent
+{
+    [[self accessibilityParent] accessibilityChildren];
 }
 
 - (NSString *)description
@@ -714,7 +734,7 @@
             
             if (childPeers->Get(i, child) == S_OK)
             {
-                id element = [AvnAccessibilityElement acquire:child];
+                id element = [AvnAccessibilityElement acquireChild:child];
                 [_children addObject:element];
             }
         }
