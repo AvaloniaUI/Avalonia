@@ -164,6 +164,11 @@ namespace Avalonia.Android.Platform.Specific.Helpers
                 && e.Device?.KeyboardType == InputKeyboardType.NonAlphabetic)
                 return KeyDeviceType.Remote;
 
+            // Most gamepad and joystick devices also set the Keyboard flag in their input source flags
+            // so we check if the device is a full alphabetic keyboard
+            if (source.HasFlag(InputSourceType.Keyboard) && e.Device?.KeyboardType == InputKeyboardType.Alphabetic)
+                return KeyDeviceType.Keyboard;
+
             // ReSharper disable BitwiseOperatorOnEnumWithoutFlags - it IS flags enum under the hood.
             if (source.HasAnyFlag(InputSourceType.Joystick | InputSourceType.Gamepad))
                 return KeyDeviceType.Gamepad;
