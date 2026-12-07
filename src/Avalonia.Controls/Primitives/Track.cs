@@ -487,7 +487,7 @@ namespace Avalonia.Controls.Primitives
             // Until arrange moves the thumb, its drag vector still includes movement already applied.
             var drag = e.Vector - _appliedDragSinceArrange;
             var delta = ValueFromDistance(drag.X, drag.Y);
-            if (delta == 0)
+            if (MathUtilities.IsZero(delta))
                 return;
 
             var factor = drag / delta;
