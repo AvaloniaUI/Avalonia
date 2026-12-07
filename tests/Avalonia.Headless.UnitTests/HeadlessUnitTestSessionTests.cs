@@ -1,4 +1,3 @@
-#if NUNIT
 using System;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +9,7 @@ namespace Avalonia.Headless.UnitTests;
 
 public class HeadlessUnitTestSessionTests
 {
+#if NUNIT
     [TestCase(false)]
     [TestCase(true)]
     public async Task Session_Should_Support_Immediate_Disposal(bool asynchronously)
@@ -44,21 +44,34 @@ public class HeadlessUnitTestSessionTests
 
         Assert.That(result, Is.EqualTo(42));
     }
+#endif
 
+#if PERTEST
+    // A PerAssembly session keeps its application in the root locator for the whole run:
+    // a PerTest session started next to it would reset the dispatcher that application runs on.
+#if NUNIT
+    [Test]
+#elif XUNIT
     [Fact]
+#endif
     public async Task Sessions_On_Different_Threads_Should_Render_Predefined_TextDecorations()
     {
-        await using var first = TestSession.Start();
-        await using var second = TestSession.Start();
+        await using var first = HeadlessUnitTestSession.StartNew(typeof(TestApplication));
+        await using var second = HeadlessUnitTestSession.StartNew(typeof(TestApplication));
+
+#if NUNIT
+        var cancellationToken = CancellationToken.None;
+#elif XUNIT
+        var cancellationToken = TestContext.Current.CancellationToken;
+#endif
 
         // Both sessions are alive at the same time, so their dispatch loops run on different threads.
-        var cancellationToken = TestContext.Current.CancellationToken;
         var firstThreadId = await first.Dispatch(RenderUnderlinedText, cancellationToken)
             .WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
         var secondThreadId = await second.Dispatch(RenderUnderlinedText, cancellationToken)
             .WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
 
-        Assert.NotEqual(firstThreadId, secondThreadId);
+        AssertHelper.True(firstThreadId != secondThreadId);
 
         static int RenderUnderlinedText()
         {
@@ -73,10 +86,10 @@ public class HeadlessUnitTestSessionTests
 
             using var frame = window.CaptureRenderedFrame();
 
-            Assert.NotNull(frame);
+            AssertHelper.NotNull(frame);
 
             return Environment.CurrentManagedThreadId;
         }
     }
-}
 #endif
+}

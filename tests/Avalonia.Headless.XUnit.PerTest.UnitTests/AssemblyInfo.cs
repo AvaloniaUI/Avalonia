@@ -5,3 +5,4 @@ using Avalonia.Headless.UnitTests;
 
 [assembly: AvaloniaTestApplication(typeof(TestApplication))]
 [assembly: AvaloniaTestIsolation(AvaloniaTestIsolationLevel.PerTest)]
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
