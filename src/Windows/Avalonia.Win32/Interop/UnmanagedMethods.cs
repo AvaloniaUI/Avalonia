@@ -2413,7 +2413,7 @@ namespace Avalonia.Win32.Interop
         {
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)]
             public RECT[] rgrc;
-            public WINDOWPOS lppos;
+            public IntPtr lppos;
         }
 
         public struct TRACKMOUSEEVENT
