@@ -41,8 +41,6 @@ namespace Avalonia.Native
                 root.FocusChanged += (_, _) => Node?.FocusChanged(); 
         }
 
-        ~AvnAutomationPeer() => Node?.Dispose();
-        
         public IAvnAutomationNode? Node { get; private set; }
         public IAvnString? AcceleratorKey => _inner.GetAcceleratorKey().ToAvnString();
         public IAvnString? AccessKey => _inner.GetAccessKey().ToAvnString();
