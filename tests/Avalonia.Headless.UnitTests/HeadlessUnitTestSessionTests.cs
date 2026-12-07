@@ -68,21 +68,20 @@ public class HeadlessUnitTestSessionTests
         }
     }
 
-#if PERTEST
-    // PerTest only: a shared PerAssembly session keeps its services in the root locator, which other sessions inherit.
-    [Test]
+    [Fact]
     public async Task Sessions_On_Different_Threads_Should_Render_Predefined_TextDecorations()
     {
-        await using var first = HeadlessUnitTestSession.StartNew(typeof(TestApplication));
-        await using var second = HeadlessUnitTestSession.StartNew(typeof(TestApplication));
+        await using var first = TestSession.Start();
+        await using var second = TestSession.Start();
 
         // Both sessions are alive at the same time, so their dispatch loops run on different threads.
-        var firstThreadId = await first.Dispatch(RenderUnderlinedText, CancellationToken.None)
-            .WaitAsync(TimeSpan.FromSeconds(10));
-        var secondThreadId = await second.Dispatch(RenderUnderlinedText, CancellationToken.None)
-            .WaitAsync(TimeSpan.FromSeconds(10));
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var firstThreadId = await first.Dispatch(RenderUnderlinedText, cancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        var secondThreadId = await second.Dispatch(RenderUnderlinedText, cancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
 
-        Assert.That(secondThreadId, Is.Not.EqualTo(firstThreadId));
+        Assert.NotEqual(firstThreadId, secondThreadId);
 
         static int RenderUnderlinedText()
         {
@@ -95,10 +94,11 @@ public class HeadlessUnitTestSessionTests
 
             window.Show();
 
-            AssertHelper.NotNull(window.CaptureRenderedFrame());
+            using var frame = window.CaptureRenderedFrame();
+
+            Assert.NotNull(frame);
 
             return Environment.CurrentManagedThreadId;
         }
     }
-#endif
 }
