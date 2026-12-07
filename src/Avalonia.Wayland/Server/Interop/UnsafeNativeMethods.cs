@@ -63,15 +63,8 @@ unsafe class UnsafeNativeMethods
     [DllImport("libc")]
     public static extern int memfd_create(string name, uint flags);
     
-    [DllImport("libc", SetLastError = true)]
-    public static extern int ftruncate(int fd, IntPtr length);
-
     [DllImport("libc")]
     public static extern void close(int fd);
-    
-    [DllImport("libc", EntryPoint = "mmap", SetLastError = true)]
-    public static extern IntPtr mmap(IntPtr addr, IntPtr length, int prot, int flags,
-        int fd, IntPtr offset);
     
     [DllImport("libc", EntryPoint = "munmap", SetLastError = true)]
     public static extern int munmap(IntPtr addr, IntPtr length);

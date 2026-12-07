@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using Avalonia.Platform.Internal;
 using Avalonia.SourceGenerator;
 using NWayland;
 using NWayland.Protocols.LinuxDmabufV1;
@@ -53,7 +54,7 @@ class WaylandDmabufFeedback
         {
             var rawFd = fd.Consume();
             var length = (IntPtr)size;
-            var map = mmap(IntPtr.Zero, length, PROT_READ, MAP_PRIVATE, rawFd, IntPtr.Zero);
+            var map = UnixLargeFileMethods.mmap(IntPtr.Zero, length, PROT_READ, MAP_PRIVATE, rawFd, 0);
             if (map == (IntPtr)(-1))
             {
                 close(rawFd);

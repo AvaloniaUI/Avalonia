@@ -5,6 +5,7 @@ using System.Text;
 using Avalonia.Platform.Surfaces;
 using Avalonia.LinuxFramebuffer.Output;
 using Avalonia.Platform;
+using Avalonia.Platform.Internal;
 
 namespace Avalonia.LinuxFramebuffer
 {
@@ -98,9 +99,9 @@ namespace Avalonia.LinuxFramebuffer
                     throw new Exception("FBIOGET_FSCREENINFO error: " + Marshal.GetLastWin32Error());
 
             _mappedLength = new IntPtr(_fixedInfo.line_length * _varInfo.yres);
-            _mappedAddress = NativeUnsafeMethods.mmap(IntPtr.Zero, _mappedLength, 3, 1, _fd, IntPtr.Zero);
+            _mappedAddress = UnixLargeFileMethods.mmap(IntPtr.Zero, _mappedLength, 3, 1, _fd, 0);
             if (_mappedAddress == new IntPtr(-1))
-                throw new Exception($"Unable to mmap {_mappedLength} bytes, error {Marshal.GetLastWin32Error()}");
+                throw new Exception($"Unable to mmap {_mappedLength} bytes, error {Marshal.GetLastSystemError()}");
             fixed (fb_fix_screeninfo* pnfo = &_fixedInfo)
             {
                 int idlen;
