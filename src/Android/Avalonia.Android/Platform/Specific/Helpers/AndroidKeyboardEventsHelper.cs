@@ -115,6 +115,8 @@ namespace Avalonia.Android.Platform.Specific.Helpers
 
             if (e.IsCtrlPressed) rv |= RawInputModifiers.Control;
             if (e.IsShiftPressed) rv |= RawInputModifiers.Shift;
+            if (e.IsAltPressed) rv |= RawInputModifiers.Alt;
+            if (e.IsMetaPressed) rv |= RawInputModifiers.Meta;
 
             return rv;
         }
