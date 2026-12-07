@@ -403,4 +403,55 @@ public abstract partial class BindingExpressionTests
             return value?.ToString()?.ToLower();
         }
     }
+
+    [Fact]
+    public void Target_Is_Updated_Each_Time_Source_Replaces_Written_Value()
+    {
+        // Issue #18897
+        var data = new ClampingViewModel();
+        var target = CreateTargetWithSource(
+            data,
+            o => o.Value,
+            targetProperty: TargetClass.IntProperty,
+            mode: BindingMode.TwoWay);
+
+        target.Int = 150;
+        Assert.Equal(100, target.Int);
+
+        target.Int = 200;
+        Assert.Equal(100, data.Value);
+        Assert.Equal(100, target.Int);
+    }
+
+    [Fact]
+    public void Target_Is_Not_Overwritten_When_Source_Keeps_Written_Value()
+    {
+        var data = new ClampingViewModel();
+        var target = CreateTargetWithSource(
+            data,
+            o => o.Value,
+            targetProperty: TargetClass.StringProperty,
+            mode: BindingMode.TwoWay);
+
+        target.String = "1";
+        target.String = "01";
+
+        Assert.Equal(1, data.Value);
+        Assert.Equal("01", target.String);
+    }
+
+    private class ClampingViewModel : NotifyingBase
+    {
+        private int _value;
+
+        public int Value
+        {
+            get => _value;
+            set
+            {
+                _value = Math.Min(value, 100);
+                RaisePropertyChanged();
+            }
+        }
+    }
 }
