@@ -29,7 +29,7 @@ public:
 
     virtual ~WindowBaseImpl();
 
-    WindowBaseImpl(const ComPtr<IAvnWindowBaseEvents>& events, bool usePanel = false);
+    WindowBaseImpl(const ComPtr<IAvnWindowBaseEvents>& events, bool usePanel = false, NSWindowStyleMask initialStyleMask = NSWindowStyleMaskBorderless);
 
     virtual HRESULT ObtainNSWindowHandle(void **ret) override;
 
@@ -91,7 +91,7 @@ protected:
     virtual void SetClientSize(NSSize size) override;
 
 private:
-    void CreateNSWindow (bool isDialog);
+    void CreateNSWindow (bool usePanel, NSWindowStyleMask styleMask);
     void CleanNSWindow ();
 
     bool hasPosition;

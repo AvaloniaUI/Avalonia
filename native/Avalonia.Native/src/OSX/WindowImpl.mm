@@ -10,7 +10,10 @@
 #include "WindowProtocol.h"
 #include "WindowImpl.h"
 
-WindowImpl::WindowImpl(const ComPtr<IAvnWindowEvents>& events) : TopLevelImpl(events), WindowBaseImpl(events, false) {
+static const NSWindowStyleMask DefaultWindowStyleMask =
+    NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable;
+
+WindowImpl::WindowImpl(const ComPtr<IAvnWindowEvents>& events) : TopLevelImpl(events), WindowBaseImpl(events, false, DefaultWindowStyleMask) {
     _isEnabled = true;
     _isClientAreaExtended = false;
     _fullScreenActive = false;

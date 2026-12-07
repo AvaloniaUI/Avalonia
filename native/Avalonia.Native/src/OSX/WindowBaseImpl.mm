@@ -45,7 +45,7 @@ WindowBaseImpl::~WindowBaseImpl() {
     Window = nullptr;
 }
 
-WindowBaseImpl::WindowBaseImpl(const ComPtr<IAvnWindowBaseEvents>& events, bool usePanel) : TopLevelImpl(events) {
+WindowBaseImpl::WindowBaseImpl(const ComPtr<IAvnWindowBaseEvents>& events, bool usePanel, NSWindowStyleMask initialStyleMask) : TopLevelImpl(events) {
     _children = std::list<ComObjectWeakPtr<WindowBaseImpl>>();
     _shown = false;
     _inResize = false;
@@ -58,7 +58,7 @@ WindowBaseImpl::WindowBaseImpl(const ComPtr<IAvnWindowBaseEvents>& events, bool 
     lastMinSize = NSSize { 0, 0 };
     lastMenu = nullptr;
 
-    CreateNSWindow(usePanel);
+    CreateNSWindow(usePanel, initialStyleMask);
 
     StandardContainer = [[AutoFitContentView new] initWithContent:View];
 
@@ -461,7 +461,7 @@ void WindowBaseImpl::CleanNSWindow() {
     }
 }
 
-void WindowBaseImpl::CreateNSWindow(bool usePanel) {
+void WindowBaseImpl::CreateNSWindow(bool usePanel, NSWindowStyleMask styleMask) {
     // Anchor the content rect to the primary screen's origin. It's usually at (0,0), but can be offset while the
     // display server is mid-reconfiguration. This ensures the window is always on a proper screen.
     // See https://github.com/AvaloniaUI/Avalonia/issues/18895
@@ -473,10 +473,10 @@ void WindowBaseImpl::CreateNSWindow(bool usePanel) {
     NSRect contentRect = NSRect { origin.x, origin.y, lastSize };
 
     if (usePanel) {
-        Window = [[AvnPanel alloc] initWithParent:comself(this) contentRect:contentRect styleMask:NSWindowStyleMaskBorderless];
+        Window = [[AvnPanel alloc] initWithParent:comself(this) contentRect:contentRect styleMask:styleMask];
         [Window setHidesOnDeactivate:false];
     } else {
-        Window = [[AvnWindow alloc] initWithParent:comself(this) contentRect:contentRect styleMask:NSWindowStyleMaskBorderless];
+        Window = [[AvnWindow alloc] initWithParent:comself(this) contentRect:contentRect styleMask:styleMask];
     }
 }
 
