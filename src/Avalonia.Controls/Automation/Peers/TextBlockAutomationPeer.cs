@@ -26,7 +26,8 @@ namespace Avalonia.Automation.Peers
             return AutomationControlType.Text;
         }
 
-        protected override string? GetNameCore() => Owner.Inlines?.Text ?? Owner.Text;
+        // Inlines.Text holds U+FFFC for each embedded control, to match the text layout offsets.
+        protected override string? GetNameCore() => (Owner.Inlines?.Text ?? Owner.Text)?.Replace("\uFFFC", null);
 
         protected override bool IsControlElementCore()
         {
