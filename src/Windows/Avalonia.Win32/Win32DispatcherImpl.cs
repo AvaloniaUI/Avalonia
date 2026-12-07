@@ -106,7 +106,7 @@ internal class Win32DispatcherImpl : IControlledDispatcherImpl
         // The token is only checked between messages, so wake GetMessage when it's
         // cancelled from another thread. Otherwise an idle loop keeps waiting until
         // the next message arrives, which may never happen.
-        using var registration = cancellationToken.Register(WakeUp);
+        using var registration = cancellationToken.Register(WakeUpWhenCancelled);
 
         var result = 0;
         while (!cancellationToken.IsCancellationRequested 
@@ -122,9 +122,14 @@ internal class Win32DispatcherImpl : IControlledDispatcherImpl
         }
     }
 
-    // WM_NULL only makes GetMessage return; unlike Signal it doesn't dispatch work items
-    private void WakeUp() =>
-        PostMessage(_messageWindow, (uint)WindowsMessage.WM_NULL, IntPtr.Zero, IntPtr.Zero);
+    private void WakeUpWhenCancelled()
+    {
+        if (!CurrentThreadIsLoopThread)
+        {
+            // WM_NULL only makes GetMessage return; unlike Signal it doesn't dispatch work items
+            PostMessage(_messageWindow, (uint)WindowsMessage.WM_NULL, IntPtr.Zero, IntPtr.Zero);
+        }
+    }
 
     public long Now => _clock.ElapsedMilliseconds;
 }
