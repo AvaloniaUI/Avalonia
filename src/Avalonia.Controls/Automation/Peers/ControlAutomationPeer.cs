@@ -218,6 +218,8 @@ namespace Avalonia.Automation.Peers
         protected override string GetClassNameCore() => Owner.GetType().Name;
         protected override string? GetItemStatusCore() => AutomationProperties.GetItemStatus(Owner);
         protected override string? GetItemTypeCore() => AutomationProperties.GetItemType(Owner);
+        protected override int GetPositionInSetCore() => AutomationProperties.GetPositionInSet(Owner);
+        protected override int GetSizeOfSetCore() => AutomationProperties.GetSizeOfSet(Owner);
         protected override bool HasKeyboardFocusCore() => Owner.IsFocused;
         protected override bool IsContentElementCore() => true;
         protected override bool IsControlElementCore() => true;
@@ -322,6 +324,20 @@ namespace Avalonia.Automation.Peers
                     AutomationElementIdentifiers.AutomationIdProperty,
                     null,
                     GetAutomationId());
+            }
+            else if (e.Property == AutomationProperties.PositionInSetProperty)
+            {
+                RaisePropertyChangedEvent(
+                    AutomationElementIdentifiers.PositionInSetProperty,
+                    e.OldValue,
+                    e.NewValue);
+            }
+            else if (e.Property == AutomationProperties.SizeOfSetProperty)
+            {
+                RaisePropertyChangedEvent(
+                    AutomationElementIdentifiers.SizeOfSetProperty,
+                    e.OldValue,
+                    e.NewValue);
             }
         }
 
