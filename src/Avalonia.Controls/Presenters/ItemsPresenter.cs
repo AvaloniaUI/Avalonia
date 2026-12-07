@@ -140,8 +140,10 @@ namespace Avalonia.Controls.Presenters
                 return;
             }
 
-            // Try to execute synchronously when no layout pass is running.
-            if (!layoutManager.IsInLayoutPass && TryScrollIntoViewNow(index))
+            // Try to execute synchronously when no layout pass is running and the collection isn't being changed.
+            if (!layoutManager.IsInLayoutPass &&
+                ItemsControl?.ItemsView.IsCollectionChanging != true &&
+                TryScrollIntoViewNow(index))
             {
                 _pendingScrollIntoViewIndex = -1;
                 return;
