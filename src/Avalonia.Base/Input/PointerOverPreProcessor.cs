@@ -121,7 +121,7 @@ namespace Avalonia.Input
 
         private static IInputElement? GetEffectivePointerOverElement(IInputElement? hitTestElement, IInputElement? captured)
         {
-            if (captured is null)
+            if (captured is null || hitTestElement == captured)
             {
                 return hitTestElement;
             }
