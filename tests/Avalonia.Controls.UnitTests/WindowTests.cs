@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reactive.Linq;
 using System.Threading.Tasks;
+using Avalonia.Automation;
 using Avalonia.Controls.Chrome;
 using Avalonia.Controls.Platform;
 using Avalonia.Controls.Primitives;
@@ -1931,6 +1933,114 @@ namespace Avalonia.Controls.UnitTests
                 AssertClassDecorations(
                     decorations,
                     TitleBarDecorations.Title | TitleBarDecorations.MinimizeButton | TitleBarDecorations.CloseButton);
+            }
+        }
+
+        public class FullscreenPopoverTests : ScopedTestBase
+        {
+            private static Window CreateWindowWithDrawnDecorations(WindowDecorations windowDecorations)
+            {
+                var windowImpl = MockWindowingPlatform.CreateWindowMock();
+                windowImpl.Setup(x => x.NeedsManagedDecorations).Returns(true);
+                windowImpl.Setup(x => x.RequestedDrawnDecorations).Returns(
+                    PlatformRequestedDrawnDecoration.TitleBar | PlatformRequestedDrawnDecoration.Border |
+                    PlatformRequestedDrawnDecoration.ResizeGrips | PlatformRequestedDrawnDecoration.Shadow);
+
+                var platformState = WindowState.Normal;
+                windowImpl.Setup(x => x.WindowStateGetterIsUsable).Returns(true);
+                windowImpl.Setup(x => x.WindowState).Returns(() => platformState);
+                windowImpl.SetupSet(x => x.WindowState = It.IsAny<WindowState>())
+                    .Callback<WindowState>(v =>
+                    {
+                        platformState = v;
+                        windowImpl.Object.WindowStateChanged?.Invoke(v);
+                    });
+
+                return new Window(windowImpl.Object) { WindowDecorations = windowDecorations };
+            }
+
+            private static Control GetFullscreenPopover(Window window)
+                => window.TopLevelHost.GetVisualChildren()
+                    .OfType<Control>()
+                    .Single(c => AutomationProperties.GetAutomationId(c) == "PopoverWindowChrome");
+
+            private static void MovePointerToTopEdge(Window window)
+                => new MouseTestHelper().Move(window.TopLevelHost, new Point(10, 0));
+
+            [Theory]
+            [InlineData(WindowDecorations.Full, false, true)]
+            [InlineData(WindowDecorations.Full, true, true)]
+            [InlineData(WindowDecorations.BorderOnly, false, false)]
+            [InlineData(WindowDecorations.BorderOnly, true, false)]
+            [InlineData(WindowDecorations.None, false, false)]
+            [InlineData(WindowDecorations.None, true, false)]
+            public void Popover_Should_Only_Show_In_Fullscreen_For_Windows_With_A_TitleBar(
+                WindowDecorations windowDecorations,
+                bool fullscreenBeforeShow,
+                bool expectedVisible)
+            {
+                using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+                var window = CreateWindowWithDrawnDecorations(windowDecorations);
+
+                if (fullscreenBeforeShow)
+                    window.WindowState = WindowState.FullScreen;
+
+                window.Show();
+
+                if (!fullscreenBeforeShow)
+                    window.WindowState = WindowState.FullScreen;
+
+                // The titlebar itself is never displayed in fullscreen.
+                var decorations = window.TopLevelHost.Decorations;
+                Assert.NotNull(decorations);
+                Assert.False(decorations.HasTitleBar);
+                Assert.Equal(0, decorations.TitleBarHeight);
+                Assert.Equal(default, window.TopLevelHost.DecorationInset);
+
+                var popover = GetFullscreenPopover(window);
+                Assert.False(popover.IsVisible);
+
+                MovePointerToTopEdge(window);
+
+                Assert.Equal(expectedVisible, popover.IsVisible);
+            }
+
+            [Fact]
+            public void Popover_Should_Not_Show_Outside_Of_Fullscreen()
+            {
+                using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+                var window = CreateWindowWithDrawnDecorations(WindowDecorations.Full);
+                window.Show();
+
+                MovePointerToTopEdge(window);
+
+                Assert.False(GetFullscreenPopover(window).IsVisible);
+            }
+
+            [Fact]
+            public void Popover_Should_Follow_WindowDecorations_Changes_While_Fullscreen()
+            {
+                using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+                var window = CreateWindowWithDrawnDecorations(WindowDecorations.Full);
+                window.WindowState = WindowState.FullScreen;
+                window.Show();
+
+                var popover = GetFullscreenPopover(window);
+                MovePointerToTopEdge(window);
+                Assert.True(popover.IsVisible);
+
+                window.WindowDecorations = WindowDecorations.None;
+                Assert.False(popover.IsVisible);
+
+                MovePointerToTopEdge(window);
+                Assert.False(popover.IsVisible);
+
+                window.WindowDecorations = WindowDecorations.Full;
+                MovePointerToTopEdge(window);
+                Assert.True(popover.IsVisible);
             }
         }
 

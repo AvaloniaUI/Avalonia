@@ -715,12 +715,12 @@ namespace Avalonia.Controls
         
         private void UpdateDrawnDecorations()
         {
-            var parts = ComputeDecorationParts();
+            var (parts, hasFullscreenPopover) = ComputeDecorationParts();
             
             // Detect forced mode: platform needs managed decorations but app hasn't opted in
             _isForcedDecorationMode = parts != null && !IsExtendedIntoWindowDecorations;
 
-            TopLevelHost.UpdateDrawnDecorations(parts, WindowState, WindowDecorationsTheme);
+            TopLevelHost.UpdateDrawnDecorations(parts, WindowState, hasFullscreenPopover, WindowDecorationsTheme);
 
             if (parts != null)
             {
@@ -755,16 +755,21 @@ namespace Avalonia.Controls
             if (TopLevelHost.Decorations == null)
                 return;
 
-            TopLevelHost.UpdateDrawnDecorations(ComputeDecorationParts(), WindowState, WindowDecorationsTheme);
+            var (parts, hasFullscreenPopover) = ComputeDecorationParts();
+            TopLevelHost.UpdateDrawnDecorations(parts, WindowState, hasFullscreenPopover, WindowDecorationsTheme);
         }
 
-        private Chrome.DrawnWindowDecorationParts? ComputeDecorationParts()
+        private (DrawnWindowDecorationParts? Parts, bool HasFullscreenPopover) ComputeDecorationParts()
         {
             if (!(PlatformImpl?.NeedsManagedDecorations ?? false))
-                return null;
+            {
+                return (null, false);
+            }
 
             var platformNeeds = PlatformImpl?.RequestedDrawnDecorations ?? PlatformRequestedDrawnDecoration.None;
             var parts = Chrome.DrawnWindowDecorationParts.None;
+            var hasFullscreenPopover = false;
+
             if (WindowDecorations != WindowDecorations.None)
             {
                 if (platformNeeds.HasFlag(PlatformRequestedDrawnDecoration.TitleBar) &&
@@ -778,9 +783,12 @@ namespace Avalonia.Controls
                     parts |= Chrome.DrawnWindowDecorationParts.ResizeGrips;
 
 
-                // In fullscreen: no shadow, border, resize grips, or titlebar (popover takes over)
+                // In fullscreen: no shadow, border, resize grips, or titlebar.
+                // The popover takes over from the titlebar: a window without a titlebar doesn't get one.
                 if (WindowState == WindowState.FullScreen)
                 {
+                    hasFullscreenPopover = (parts & Chrome.DrawnWindowDecorationParts.TitleBar) != 0;
+
                     parts &= ~(Chrome.DrawnWindowDecorationParts.Shadow
                                | Chrome.DrawnWindowDecorationParts.Border
                                | Chrome.DrawnWindowDecorationParts.ResizeGrips
@@ -795,7 +803,7 @@ namespace Avalonia.Controls
                 }
             }
 
-            return parts;
+            return (parts, hasFullscreenPopover);
         }
 
         private void UpdateDrawnDecorationMargins()
