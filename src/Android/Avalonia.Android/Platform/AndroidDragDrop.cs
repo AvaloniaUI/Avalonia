@@ -88,7 +88,7 @@ namespace Avalonia.Android.Platform
                                 _topLevel.InputRoot is null)
                                 return true;
 
-                            _lastposition = new Point(ev.GetX(), ev.GetY());
+                            _lastposition = new PixelPoint((int)ev.GetX(), (int)ev.GetY()).ToPoint(_topLevel.RenderScaling);
 
                             dragEvent = new RawDragEvent(
                                 _dragDropDevice,
