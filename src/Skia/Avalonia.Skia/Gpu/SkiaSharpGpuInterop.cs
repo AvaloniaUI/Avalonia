@@ -115,6 +115,19 @@ namespace Avalonia.Skia
             _textureOwner = null;
         }
 
+        /// <summary>
+        /// Releases the SkiaSharp context without touching the device, after the device was lost.
+        /// </summary>
+        public void Abandon()
+        {
+            _texture?.Dispose();
+            _texture = null;
+            _textureOwner = null;
+            _context?.AbandonContext();
+            _context?.Dispose();
+            _context = null;
+        }
+
         public virtual void Dispose()
         {
             DeleteTexture();
