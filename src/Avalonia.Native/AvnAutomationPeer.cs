@@ -9,6 +9,7 @@ using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Automation.Peers;
 using Avalonia.Native.Interop;
+using MicroCom.Runtime;
 
 namespace Avalonia.Native
 {
@@ -40,8 +41,6 @@ namespace Avalonia.Native
                 root.FocusChanged += (_, _) => Node?.FocusChanged(); 
         }
 
-        ~AvnAutomationPeer() => Node?.Dispose();
-        
         public IAvnAutomationNode? Node { get; private set; }
         public IAvnString? AcceleratorKey => _inner.GetAcceleratorKey().ToAvnString();
         public IAvnString? AccessKey => _inner.GetAccessKey().ToAvnString();
@@ -77,7 +76,7 @@ namespace Avalonia.Native
         {
             if (Node is not null)
                 throw new InvalidOperationException("The AvnAutomationPeer already has a node.");
-            Node = node;
+            Node = node.CloneReference();
         }
 
         public int IsInteropPeer() => (_inner is InteropAutomationPeer).AsComBool();
@@ -161,7 +160,8 @@ namespace Avalonia.Native
             return Wrap(result);
         }
 
-        public int IsExpandCollapseProvider() => IsProvider<IExpandCollapseProvider>();
+        public int IsExpandCollapseProvider() =>
+            (_inner.GetProvider<IExpandCollapseProvider>() is { ExpandCollapseState: not ExpandCollapseState.LeafNode }).AsComBool();
 
         public int ExpandCollapseProvider_GetIsExpanded() => ExpandCollapseProvider.ExpandCollapseState switch
         {
@@ -191,6 +191,8 @@ namespace Avalonia.Native
         public void SelectionItemProvider_Select() => SelectionItemProvider.Select();
         public void SelectionItemProvider_AddToSelection() => SelectionItemProvider.AddToSelection();
         public void SelectionItemProvider_RemoveFromSelection() => SelectionItemProvider.RemoveFromSelection();
+        public IAvnAutomationPeer? SelectionItemProvider_GetSelectionContainer()
+            => Wrap(SelectionItemProvider.SelectionContainer as AutomationPeer);
 
         public IAvnAutomationPeer? ScrollProvider_GetHorizontalScrollBar()
             => _inner is ScrollViewerAutomationPeer scrollViewer ? Wrap(scrollViewer.GetHorizontalScrollBarPeer()) : null;
