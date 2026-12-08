@@ -44,6 +44,7 @@ namespace Avalonia.Skia
         IScopedResource<GrDirectContext>? TryGetGrContext();
     }
     
+    [Obsolete("Avalonia no longer uses this interface.")]
     public interface ISkiaSurface : IDisposable
     {
         SKSurface Surface { get; }
