@@ -186,7 +186,13 @@ namespace Avalonia.Automation.Peers
         }
 
         internal bool HasContextMenu
-            => Owner.ContextMenu is not null || Owner.ContextFlyout is not null;
+        {
+            get
+            {
+                using var route = Owner.BuildEventRoute(InputElement.ContextRequestedEvent);
+                return route.HasHandlers;
+            }
+        }
 
         protected override bool ShowContextMenuCore()
         {

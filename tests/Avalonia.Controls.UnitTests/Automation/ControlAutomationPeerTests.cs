@@ -352,6 +352,57 @@ namespace Avalonia.Controls.UnitTests.Automation
                     windowingPlatform: new MockWindowingPlatform(null, x => MockWindowingPlatform.CreatePopupMock(x).Object)));
         }
 
+        public class HasContextMenu : ScopedTestBase
+        {
+            [Fact]
+            public void False_Without_ContextRequested_Handler()
+            {
+                var target = new Border();
+                var parent = new Panel { Children = { target } };
+
+                Assert.False(GetHasContextMenu(target));
+                Assert.False(GetHasContextMenu(parent));
+            }
+
+            [Fact]
+            public void True_With_ContextMenu()
+            {
+                var target = new Border { ContextMenu = new ContextMenu() };
+
+                Assert.True(GetHasContextMenu(target));
+            }
+
+            [Fact]
+            public void True_With_ContextFlyout()
+            {
+                var target = new Border { ContextFlyout = new MenuFlyout() };
+
+                Assert.True(GetHasContextMenu(target));
+            }
+
+            [Fact]
+            public void True_With_ContextRequested_Handler()
+            {
+                var target = new Border();
+                target.ContextRequested += (_, _) => { };
+
+                Assert.True(GetHasContextMenu(target));
+            }
+
+            [Fact]
+            public void True_With_ContextRequested_Handler_On_Ancestor()
+            {
+                var target = new Border();
+                var parent = new Panel { Children = { target } };
+                parent.ContextRequested += (_, _) => { };
+
+                Assert.True(GetHasContextMenu(target));
+            }
+
+            private static bool GetHasContextMenu(Control control)
+                => ((ControlAutomationPeer)CreatePeer(control)).HasContextMenu;
+        }
+
         private static AutomationPeer CreatePeer(Control control)
         {
             return ControlAutomationPeer.CreatePeerForElement(control);
