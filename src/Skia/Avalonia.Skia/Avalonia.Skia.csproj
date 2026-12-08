@@ -13,7 +13,7 @@
 
   <ItemGroup>
     <PackageReference Include="NSkia" />
-    <PackageReference Include="SkiaSharp" PrivateAssets="native;contentfiles;analyzers;build" />
+    <PackageReference Include="SkiaSharp" ExcludeAssets="native" />
   </ItemGroup>
 
   <Import Project="..\..\..\build\DevAnalyzers.props" />
