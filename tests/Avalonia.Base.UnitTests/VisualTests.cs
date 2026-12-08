@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Data;
 using Avalonia.Media;
 using Avalonia.Rendering;
+using Avalonia.Rendering.Composition;
 using Avalonia.UnitTests;
 using Avalonia.VisualTree;
 using Moq;
@@ -12,8 +13,16 @@ using Xunit;
 
 namespace Avalonia.Base.UnitTests
 {
-    public class VisualTests
+    public class VisualTests : ScopedTestBase
     {
+        [Fact]
+        public void BackdropEffectBoundsSource_Defaults_To_Layout()
+        {
+            var target = new Visual();
+
+            Assert.Equal(BackdropEffectBoundsSource.Layout, target.BackdropEffectBoundsSource);
+        }
+
         [Fact]
         public void Added_Child_Should_Have_VisualParent_Set()
         {
@@ -242,7 +251,7 @@ namespace Avalonia.Base.UnitTests
 
             root.Child = child;
 
-            renderer.Verify(x => x.AddDirty(child));
+            renderer.Verify(x => x.AddDirty(child, It.IsAny<VisualDirtyFlags>()));
         }
 
         [Fact]
@@ -259,7 +268,7 @@ namespace Avalonia.Base.UnitTests
             renderer.Invocations.Clear();
             root.Child = null;
 
-            renderer.Verify(x => x.AddDirty(child));
+            renderer.Verify(x => x.AddDirty(child, It.IsAny<VisualDirtyFlags>()));
         }
 
         [Fact]
@@ -357,7 +366,7 @@ namespace Avalonia.Base.UnitTests
             root.Renderer = renderer.Object;
             canvas1.ZIndex = 10;
 
-            renderer.Verify(x => x.AddDirty(canvas1));
+            renderer.Verify(x => x.AddDirty(canvas1, It.IsAny<VisualDirtyFlags>()));
         }
 
         [Fact]

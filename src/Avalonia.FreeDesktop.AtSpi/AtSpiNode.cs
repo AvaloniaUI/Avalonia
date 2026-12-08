@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
+using Avalonia.Controls.Automation.Peers;
 using Avalonia.DBus;
 using Avalonia.FreeDesktop.AtSpi.DBusXml;
 using Avalonia.FreeDesktop.AtSpi.Handlers;
@@ -142,12 +143,12 @@ namespace Avalonia.FreeDesktop.AtSpi
         }
 
         /// <summary>
-        /// Builds the AT-SPI object attributes reported for a peer.
+        /// Builds the AT-SPI object attributes reported for this node.
         /// </summary>
-        /// <param name="peer">The peer to read attributes from.</param>
         /// <returns>The attributes shared by Accessible.GetAttributes and Collection matching.</returns>
-        internal static AtSpiAttributeSet GetAttributes(AutomationPeer peer)
+        internal AtSpiAttributeSet GetAttributes()
         {
+            var peer = Peer;
             var attrs = new AtSpiAttributeSet { ["toolkit"] = "Avalonia" };
 
             var name = peer.GetName();
@@ -170,16 +171,16 @@ namespace Avalonia.FreeDesktop.AtSpi
             if (headingLevel > 0)
                 attrs["level"] = headingLevel.ToString(CultureInfo.InvariantCulture);
 
-            if (peer is ControlAutomationPeer controlPeer)
-            {
-                var position = AutomationProperties.GetPositionInSet(controlPeer.Owner);
-                if (position > 0)
-                    attrs["posinset"] = position.ToString(CultureInfo.InvariantCulture);
+            var position = peer.GetPositionInSet();
+            if (position > 0)
+                attrs["posinset"] = position.ToString(CultureInfo.InvariantCulture);
 
-                var size = AutomationProperties.GetSizeOfSet(controlPeer.Owner);
-                if (size > 0)
-                    attrs["setsize"] = size.ToString(CultureInfo.InvariantCulture);
-            }
+            var size = peer.GetSizeOfSet();
+            if (size > 0)
+                attrs["setsize"] = size.ToString(CultureInfo.InvariantCulture);
+
+            if (this is RootAtSpiNode { WindowImpl.Handle: { HandleDescriptor: "XID" } handle })
+                attrs["avalonia-window-handle"] = handle.Handle.ToInt64().ToString(CultureInfo.InvariantCulture);
 
             return attrs;
         }
@@ -226,6 +227,9 @@ namespace Avalonia.FreeDesktop.AtSpi
         {
             foreach (var peer in peers)
             {
+                if (peer is InteropAutomationPeer)
+                    continue;
+
                 if (peer.GetProvider<ISelectionItemProvider>() is not null)
                     result.Add(peer);
                 else
@@ -335,6 +339,9 @@ namespace Avalonia.FreeDesktop.AtSpi
             var newChildren = new List<AtSpiNode>(childPeers.Count);
             foreach (var childPeer in childPeers)
             {
+                if (childPeer is InteropAutomationPeer)
+                    continue;
+
                 var childNode = Server.GetOrCreateNode(childPeer);
                 if (Server.AttachNode(childNode, this))
                     newChildren.Add(childNode);

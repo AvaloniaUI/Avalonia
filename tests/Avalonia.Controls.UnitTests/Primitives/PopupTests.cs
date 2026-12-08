@@ -1493,6 +1493,58 @@ namespace Avalonia.Controls.UnitTests.Primitives
         }
 
         [Fact]
+        public void Popup_Opens_With_Style_Added_To_Ancestor_After_Attachment()
+        {
+            using var app = CreateServices();
+
+            var target = new Popup();
+            var window = PreparedWindow(target);
+
+            window.Styles.Add(CreateHorizontalOffsetStyle(10));
+
+            target.Open();
+
+            Assert.Equal(10, target.HorizontalOffset);
+        }
+
+        [Fact]
+        public void Popup_Opens_With_Existing_Style_After_Unrelated_Style_Is_Added_To_Ancestor()
+        {
+            using var app = CreateServices();
+
+            var target = new Popup();
+            var panel = new Panel();
+            panel.Styles.Add(CreateHorizontalOffsetStyle(10));
+            panel.Children.Add(target);
+            var window = PreparedWindow(panel);
+
+            Assert.Equal(10, target.HorizontalOffset);
+
+            window.Styles.Add(new Style(x => x.OfType<Button>())
+            {
+                Setters = { new Setter(Layoutable.WidthProperty, 100.0) }
+            });
+
+            target.Open();
+
+            Assert.Equal(10, target.HorizontalOffset);
+        }
+
+        [Fact]
+        public void Popup_Applies_Style_Added_To_Ancestor_During_Layout()
+        {
+            using var app = CreateServices();
+
+            var target = new Popup();
+            var window = PreparedWindow(target);
+
+            window.Styles.Add(CreateHorizontalOffsetStyle(10));
+            window.UpdateLayout();
+
+            Assert.Equal(10, target.HorizontalOffset);
+        }
+
+        [Fact]
         public void Closing_Previous_Light_Dismiss_Popup_Should_Not_Affect_Overlay_For_Next_Popup()
         {
             using (CreateServices())
@@ -1630,6 +1682,35 @@ namespace Avalonia.Controls.UnitTests.Primitives
             }
         }
 
+        [Fact]
+        public void InheritsTransform_Should_Apply_Placement_Target_Scale_To_Each_Axis_Separately()
+        {
+            using (CreateServices())
+            {
+                var placementTarget = new Border
+                {
+                    Width = 100,
+                    Height = 20,
+                    RenderTransform = new ScaleTransform(1, 2),
+                };
+                var target = new Popup
+                {
+                    PlacementTarget = placementTarget,
+                    InheritsTransform = true,
+                    Height = 50,
+                };
+                var window = PreparedWindow(new Panel { Children = { placementTarget, target } });
+
+                window.LayoutManager.ExecuteInitialLayoutPass();
+                target.Open();
+
+                var transform = Assert.IsType<ScaleTransform>(target.Host!.Transform);
+                Assert.Equal(1, transform.ScaleX);
+                Assert.Equal(2, transform.ScaleY);
+                Assert.Equal(100, target.Host.Height);
+            }
+        }
+
         private IDisposable CreateServices()
         {
             return UnitTestApplication.Start(TestServices.StyledWindow.With(
@@ -1691,6 +1772,14 @@ namespace Avalonia.Controls.UnitTests.Primitives
             w.ApplyStyling();
             w.ApplyTemplate();
             return w;
+        }
+
+        private static Style CreateHorizontalOffsetStyle(double horizontalOffset)
+        {
+            return new Style(x => x.OfType<Popup>())
+            {
+                Setters = { new Setter(Popup.HorizontalOffsetProperty, horizontalOffset) }
+            };
         }
 
         private static Control PopupContentControlTemplate(PopupContentControl control, INameScope scope)

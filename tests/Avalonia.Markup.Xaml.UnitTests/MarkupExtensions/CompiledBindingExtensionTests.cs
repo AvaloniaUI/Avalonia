@@ -450,6 +450,59 @@ namespace Avalonia.Markup.Xaml.UnitTests.MarkupExtensions
         }
 
         [Fact]
+        public void ResolvesAvaloniaDictionaryIndexerBindingCorrectly()
+        {
+            using (UnitTestApplication.Start(TestServices.StyledWindow))
+            {
+                var xaml = @"
+<Window xmlns='https://github.com/avaloniaui'
+        xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+        xmlns:local='clr-namespace:Avalonia.Markup.Xaml.UnitTests.MarkupExtensions;assembly=Avalonia.Markup.Xaml.UnitTests'
+        x:DataType='local:TestDataContext'>
+    <TextBlock Text='{CompiledBinding AvaloniaDictionaryProperty[Test]}' Name='textBlock' />
+</Window>";
+                var window = (Window)AvaloniaRuntimeXamlLoader.Load(xaml);
+                var textBlock = window.GetControl<TextBlock>("textBlock");
+
+                var dataContext = new TestDataContext();
+
+                dataContext.AvaloniaDictionaryProperty["Test"] = "Initial Value";
+
+                window.DataContext = dataContext;
+
+                Assert.Equal("Initial Value", textBlock.Text);
+
+                dataContext.AvaloniaDictionaryProperty["Test"] = "New Value";
+
+                Assert.Equal("New Value", textBlock.Text);
+            }
+        }
+
+        [Fact]
+        public void IndexerAccessorPublishesOnceWhenObservableCollectionItemMoves()
+        {
+            var data = new ObservableCollection<string> { "foo", "bar" };
+            var property = new ClrPropertyInfo(
+                CommonPropertyNames.IndexerName,
+                o => ((ObservableCollection<string>)o)[1],
+                null,
+                typeof(string));
+            var accessor = PropertyInfoAccessorFactory.CreateIndexerPropertyAccessor(
+                new WeakReference<object?>(data),
+                property,
+                1);
+            var result = new List<object?>();
+
+            accessor.Subscribe(x => result.Add(x));
+            data.Move(0, 1);
+
+            Assert.Equal(new[] { "bar", "foo" }, result);
+
+            accessor.Unsubscribe();
+            GC.KeepAlive(data);
+        }
+
+        [Fact]
         public void ResolvesNonIntegerIndexerBindingFromParentInterfaceCorrectly()
         {
             using (UnitTestApplication.Start(TestServices.StyledWindow))
@@ -985,6 +1038,57 @@ namespace Avalonia.Markup.Xaml.UnitTests.MarkupExtensions
                 target.ApplyTemplate();
 
                 //Assert.Equal("test", target.Text);
+            }
+        }
+
+        [Theory]
+        [InlineData(1, "border2")]
+        [InlineData(2, "border1")]
+        public void ResolvesRelativeSourceBindingWithAncestorLevel(int ancestorLevel, string expected)
+        {
+            using (UnitTestApplication.Start(TestServices.StyledWindow))
+            {
+                var xaml = $@"
+<Window xmlns='https://github.com/avaloniaui'
+        xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+        xmlns:local='clr-namespace:Avalonia.Markup.Xaml.UnitTests.MarkupExtensions;assembly=Avalonia.Markup.Xaml.UnitTests'
+        x:DataType='local:TestDataContext'>
+    <Border Name='border1'>
+        <Border Name='border2'>
+            <TextBlock Text='{{CompiledBinding Name, RelativeSource={{RelativeSource AncestorType=Border, AncestorLevel={ancestorLevel}}}}}' x:Name='text'/>
+        </Border>
+    </Border>
+</Window>";
+                var window = (Window)AvaloniaRuntimeXamlLoader.Load(xaml);
+                var target = window.GetControl<TextBlock>("text");
+
+                window.ApplyTemplate();
+                window.Presenter!.ApplyTemplate();
+
+                Assert.Equal(expected, target.Text);
+            }
+        }
+
+        [Theory]
+        [InlineData("0")]
+        [InlineData("x")]
+        [InlineData("{x:Static sys:Int32.MaxValue}")]
+        public void ThrowsOnInvalidRelativeSourceAncestorLevel(string ancestorLevel)
+        {
+            using (UnitTestApplication.Start(TestServices.StyledWindow))
+            {
+                var xaml = $@"
+<Window xmlns='https://github.com/avaloniaui'
+        xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+        xmlns:sys='clr-namespace:System;assembly=netstandard'
+        xmlns:local='clr-namespace:Avalonia.Markup.Xaml.UnitTests.MarkupExtensions;assembly=Avalonia.Markup.Xaml.UnitTests'
+        x:DataType='local:TestDataContext'>
+    <TextBlock Text='{{CompiledBinding Title, RelativeSource={{RelativeSource AncestorType=Window, AncestorLevel={ancestorLevel}}}}}'/>
+</Window>";
+
+                var exception = Assert.ThrowsAny<XmlException>(() => AvaloniaRuntimeXamlLoader.Load(xaml));
+
+                Assert.Contains("AncestorLevel", exception.Message);
             }
         }
 
@@ -2878,6 +2982,8 @@ namespace Avalonia.Markup.Xaml.UnitTests.MarkupExtensions
         public List<string> ListProperty { get; set; } = new List<string>();
 
         public NonIntegerIndexer NonIntegerIndexerProperty { get; set; } = new NonIntegerIndexer();
+
+        public AvaloniaDictionary<string, string> AvaloniaDictionaryProperty { get; } = new();
 
         public INonIntegerIndexerDerived NonIntegerIndexerInterfaceProperty => NonIntegerIndexerProperty;
 

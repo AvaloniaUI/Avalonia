@@ -137,29 +137,18 @@ partial class Build : NukeBuild
         }
     });
 
-    // Ensure that Bun.Official.Tool is downloaded at least once on CI to work around https://github.com/dotnet/sdk/issues/51831
-    Target InitDnx => _ => _
-        .Executes(() =>
-        {
-            var process = ProcessTasks.StartProcess(
-                "dnx",
-                "Bun.Unofficial.Tool --yes -- install",
-                $"{RootDirectory}/src/Browser/Avalonia.Browser/webapp");
-            process.AssertZeroExitCode();
-        });
-
     Target CompileNative => _ => _
         .DependsOn(Clean)
         .OnlyWhenStatic(() => EnvironmentInfo.IsOsx)
         .Executes(() =>
         {
             DotNetBuild(c => ApplySetting(c)
-                .SetProjectFile(RootDirectory / "native" / "Avalonia.Native" / "Avalonia.Native.macOS.csproj")
+                .SetProjectFile(RootDirectory / "native" / "Avalonia.Native" / "Avalonia.Native.macOS.proj")
                 .AddProperty("BuildAvaloniaNativeXcodeProject", "True"));
         });
 
     Target Compile => _ => _
-        .DependsOn(Clean, InitDnx)
+        .DependsOn(Clean)
         .Executes(() =>
         {
             DotNetBuild(c => ApplySetting(c)
@@ -266,10 +255,7 @@ partial class Build : NukeBuild
             RunCoreTest("Avalonia.Markup.Xaml.UnitTests");
             RunCoreTest("Avalonia.Skia.UnitTests");
             RunCoreTest("Avalonia.Themes.UnitTests");
-            RunCoreTest("Avalonia.Headless.NUnit.PerAssembly.UnitTests");
-            RunCoreTest("Avalonia.Headless.NUnit.PerTest.UnitTests");
-            RunCoreTest("Avalonia.Headless.XUnit.PerAssembly.UnitTests");
-            RunCoreTest("Avalonia.Headless.XUnit.PerTest.UnitTests");
+            RunCoreTest("Avalonia.Headless.UnitTests");
 
             if (Parameters.IsRunningOnWindows)
                 RunCoreTest("Avalonia.UnitTests.WpfCompare");
@@ -299,6 +285,14 @@ partial class Build : NukeBuild
         .Executes(() =>
         {
             RunCoreTest("Avalonia.LeakTests");
+        });
+
+    Target RunWin32IntegrationTests => _ => _
+        .OnlyWhenStatic(() => !Parameters.SkipTests && Parameters.IsRunningOnWindows)
+        .DependsOn(Compile)
+        .Executes(() =>
+        {
+            RunCoreTest("Avalonia.IntegrationTests.Win32");
         });
 
 
@@ -395,6 +389,7 @@ partial class Build : NukeBuild
 
     Target RunTests => _ => _
         .DependsOn(RunCoreLibsTests)
+        .DependsOn(RunWin32IntegrationTests)
         .DependsOn(RunRenderTests)
         .DependsOn(RunToolsTests)
         .DependsOn(RunHtmlPreviewerTests)
