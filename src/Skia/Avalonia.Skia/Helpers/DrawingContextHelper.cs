@@ -24,8 +24,8 @@ namespace Avalonia.Skia.Helpers
         /// like: SKCanvas canvas = SKDocument.BeginPage(...);
         /// </summary>
         /// <remarks>
-        /// The visual is rasterized at the scale of the canvas and <paramref name="dpi"/>, then drawn into the canvas
-        /// as an image.
+        /// The visual is rasterized at <paramref name="dpi"/> and drawn into the canvas as an image, in device space
+        /// at one unit per device-independent pixel.
         /// </remarks>
         /// <param name="canvas">Skia canvas to render into.</param>
         /// <param name="visual">Avalonia visual.</param>
@@ -36,13 +36,8 @@ namespace Avalonia.Skia.Helpers
             ArgumentNullException.ThrowIfNull(canvas);
             ArgumentNullException.ThrowIfNull(visual);
 
-            var matrix = canvas.TotalMatrix;
-            var scaleX = dpi.X / SkiaPlatform.DefaultDpi.X * Math.Max(1, Math.Sqrt(
-                matrix.ScaleX * matrix.ScaleX + matrix.SkewY * matrix.SkewY));
-            var scaleY = dpi.Y / SkiaPlatform.DefaultDpi.Y * Math.Max(1, Math.Sqrt(
-                matrix.SkewX * matrix.SkewX + matrix.ScaleY * matrix.ScaleY));
-            var width = (int)Math.Ceiling(clipRect.Width * scaleX);
-            var height = (int)Math.Ceiling(clipRect.Height * scaleY);
+            var width = (int)Math.Ceiling(clipRect.Width * dpi.X / SkiaPlatform.DefaultDpi.X);
+            var height = (int)Math.Ceiling(clipRect.Height * dpi.Y / SkiaPlatform.DefaultDpi.Y);
 
             if (width <= 0 || height <= 0)
                 return Task.CompletedTask;
@@ -51,11 +46,17 @@ namespace Avalonia.Skia.Helpers
             using var surface = SkSurfaces.Raster(info)
                 ?? throw new InvalidOperationException("Unable to create a raster surface");
 
-            var skCanvas = surface.Canvas!;
-            skCanvas.Scale((float)scaleX, (float)scaleY);
-            skCanvas.Translate((float)-clipRect.X, (float)-clipRect.Y);
-
-            RenderAsync(skCanvas, visual, clipRect, dpi);
+            using (var drawingContextImpl = new DrawingContextImpl(new DrawingContextImpl.CreateInfo
+                   {
+                       Canvas = surface.Canvas,
+                       Dpi = dpi,
+                       ScaleDrawingToDpi = true,
+                       DisableSubpixelTextRendering = true,
+                   }))
+            using (var drawingContext = new PlatformDrawingContext(drawingContextImpl, false))
+            {
+                ImmediateRenderer.Render(drawingContext, visual, clipRect);
+            }
 
             if (!surface.PeekPixels(out var pixmap))
                 throw new InvalidOperationException("Unable to read the rendered pixels");
@@ -64,7 +65,11 @@ namespace Avalonia.Skia.Helpers
             using var image = SKImage.FromPixels(skiaSharpInfo, pixmap.Address, (int)pixmap.RowBytes)
                 ?? throw new InvalidOperationException("Unable to wrap the rendered pixels");
 
-            canvas.DrawImage(image, clipRect.ToSKRect(), new SKSamplingOptions(SKFilterMode.Linear));
+            canvas.Save();
+            canvas.ResetMatrix();
+            canvas.DrawImage(image, SKRect.Create((float)clipRect.Width, (float)clipRect.Height),
+                new SKSamplingOptions(SKFilterMode.Linear));
+            canvas.Restore();
 
             return Task.CompletedTask;
         }
