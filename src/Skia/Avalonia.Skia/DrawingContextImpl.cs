@@ -906,6 +906,8 @@ namespace Avalonia.Skia
                 return (_session as INSkiaGpuRenderSessionWithPartialPresentation)?.PartialPresentation;
             if (t == typeof(INSkiaApiLeaseFeature))
                 return new SkiaLeaseFeature(this);
+            if (t == typeof(ISkiaSharpApiLeaseFeature))
+                return new SkiaSharpLeaseFeature(this);
             return null;
         }
 

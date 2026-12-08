@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Avalonia.Platform;
 using Avalonia.Platform.Surfaces;
@@ -42,6 +42,11 @@ namespace Avalonia.Skia
         /// </summary>
         /// <returns>A <see cref="GrDirectContext"/>.</returns>
         IScopedResource<GrDirectContext>? TryGetGrContext();
+
+        /// <summary>
+        /// Gets the SkiaSharp interop for the GPU context, or null when the backend has none.
+        /// </summary>
+        SkiaSharpGpuInterop? SkiaSharpInterop => null;
     }
     
     [Obsolete("Avalonia no longer uses this interface.")]
