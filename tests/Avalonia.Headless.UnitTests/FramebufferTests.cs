@@ -172,7 +172,8 @@ public class FramebufferTests
         window.CaptureRenderedFrame()!.Dispose();
 
         var impl = (HeadlessWindowImpl)window.PlatformImpl!;
-        Assert.NotNull(impl.GetLastRenderedFrame());
+        using var captured = impl.GetLastRenderedFrame();
+        Assert.NotNull(captured);
 
         // A frame can still be in progress when the window closes.
         var inProgress = impl.Lock();
