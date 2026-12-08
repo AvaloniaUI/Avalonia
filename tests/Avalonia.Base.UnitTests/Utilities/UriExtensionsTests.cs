@@ -63,7 +63,10 @@ public class UriExtensionsTests
     [Theory]
     [InlineData(@"C:\Work\Projects\", "file:///C:/Work/Projects/")]
     [InlineData(@"\\server\share\folder\", "file://server/share/folder/")]
+    [InlineData(@"\\?\C:\Work\Projects\", "file:///C:/Work/Projects/")]
+    [InlineData(@"\\?\UNC\server\share\folder\", "file://server/share/folder/")]
     [InlineData("/home/Projects/", "file:///home/Projects/")]
+    [InlineData(@"/home/Projects\", "file:///home/Projects/")]
     public void Should_Not_Double_Trailing_Separator_Of_Directory_Path(string path, string expected)
     {
         var uri = StorageProviderHelpers.UriFromFilePath(path, true);

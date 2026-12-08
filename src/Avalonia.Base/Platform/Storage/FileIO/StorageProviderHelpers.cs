@@ -53,7 +53,9 @@ internal static class StorageProviderHelpers
         uriPath = uriPath.Replace("%", $"%{(int)'%':X2}")
                                     .Replace("[", $"%{(int)'[':X2}")
                                     .Replace("]", $"%{(int)']':X2}");
-        if (!path.EndsWith('/') && !path.EndsWith('\\') && isDirectory)
+
+        // Note: Uri.Path used below converts '\' to '/' even on unix
+        if (isDirectory && !path.EndsWith('/') && !path.EndsWith('\\'))
         {
             uriPath.Append('/');
         }
