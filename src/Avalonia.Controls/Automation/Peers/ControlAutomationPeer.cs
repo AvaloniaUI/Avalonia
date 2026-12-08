@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Utilities;
 using Avalonia.VisualTree;
 
@@ -186,20 +187,9 @@ namespace Avalonia.Automation.Peers
 
         protected override bool ShowContextMenuCore()
         {
-            var c = Owner;
-
-            while (c is object)
-            {
-                if (c.ContextMenu is object)
-                {
-                    c.ContextMenu.Open(c);
-                    return true;
-                }
-
-                c = c.Parent as Control;
-            }
-
-            return false;
+            var args = new ContextRequestedEventArgs();
+            Owner.RaiseEvent(args);
+            return args.Handled;
         }
 
         protected override AutomationLiveSetting GetLiveSettingCore() => AutomationProperties.GetLiveSetting(Owner);
