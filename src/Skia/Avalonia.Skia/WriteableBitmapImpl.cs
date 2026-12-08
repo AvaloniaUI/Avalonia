@@ -5,7 +5,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Internal;
 using Avalonia.Skia.Helpers;
-using SkiaSharp;
+using NSkia;
 
 namespace Avalonia.Skia
 {
@@ -14,9 +14,9 @@ namespace Avalonia.Skia
     /// </summary>
     internal class WriteableBitmapImpl : IWriteableBitmapImpl, IDrawableBitmapImpl
     {
-        private static readonly SKBitmapReleaseDelegate s_releaseDelegate = ReleaseProc;
-        private SKBitmap _bitmap;
-        private SKImage? _image;
+        private static readonly Action<object, IntPtr> s_releaseDelegate = ReleaseProc;
+        private SkBitmap _bitmap;
+        private SkImage? _image;
         private bool _imageValid;
         private readonly object _lock = new();
         
@@ -26,15 +26,10 @@ namespace Avalonia.Skia
         /// <param name="stream">Stream containing encoded data.</param>
         public WriteableBitmapImpl(Stream stream)
         {
-            using (var skiaStream = new SKManagedStream(stream))
-            using (var skData = SKData.Create(skiaStream))
+            using (var skData = SkDataHelper.FromStream(stream))
             {
-                _bitmap = SKBitmap.Decode(skData);
-
-                if (_bitmap == null)
-                {
-                    throw new ArgumentException("Unable to load bitmap from provided data");
-                }
+                _bitmap = NSkiaExtensions.DecodeBitmap(skData)
+                    ?? throw new ArgumentException("Unable to load bitmap from provided data");
 
                 PixelSize = new PixelSize(_bitmap.Width, _bitmap.Height);
                 Dpi = SkiaPlatform.DefaultDpi;
@@ -43,40 +38,43 @@ namespace Avalonia.Skia
 
         public WriteableBitmapImpl(Stream stream, int decodeSize, bool horizontal, BitmapInterpolationMode interpolationMode)
         {
-            using (var skStream = new SKManagedStream(stream))
-            using (var skData = SKData.Create(skStream))
-            using (var codec = SKCodec.Create(skData))
+            using (var skData = SkDataHelper.FromStream(stream))
+            using (var codec = SkCodec.MakeFromData(skData))
             {
+                if (codec == null)
+                    throw new ArgumentException("Unable to load bitmap from provided data");
+
                 var info = codec.Info;
 
                 // get the scale that is nearest to what we want (eg: jpg returned 512)
                 var supportedScale = codec.GetScaledDimensions(horizontal ? ((float)decodeSize / info.Width) : ((float)decodeSize / info.Height));
 
                 // decode the bitmap at the nearest size
-                var nearest = new SKImageInfo(supportedScale.Width, supportedScale.Height);
-                var bmp = SKBitmap.Decode(codec, nearest);
+                var nearest = new SkImageInfo(supportedScale.Width, supportedScale.Height, SkImageInfo.N32ColorType, SkAlphaType.Premul);
+                var bmp = NSkiaExtensions.DecodeBitmap(codec, nearest)
+                    ?? throw new ArgumentException("Unable to load bitmap from provided data");
 
                 // now scale that to the size that we want
                 var realScale = horizontal ? ((double)info.Height / info.Width) : ((double)info.Width / info.Height);
 
-                SKImageInfo desired;
+                SkImageInfo desired;
 
 
                 if (horizontal)
                 {
-                    desired = new SKImageInfo(decodeSize, (int)(realScale * decodeSize));
+                    desired = new SkImageInfo(decodeSize, (int)(realScale * decodeSize), SkImageInfo.N32ColorType, SkAlphaType.Premul);
                 }
                 else
                 {
-                    desired = new SKImageInfo((int)(realScale * decodeSize), decodeSize);
+                    desired = new SkImageInfo((int)(realScale * decodeSize), decodeSize, SkImageInfo.N32ColorType, SkAlphaType.Premul);
                 }
 
                 if (bmp.Width != desired.Width || bmp.Height != desired.Height)
                 {
                     var isUpscaling = desired.Width > bmp.Width || desired.Height > bmp.Height;
-                    var scaledBmp = bmp.Resize(desired, interpolationMode.ToSKSamplingOptions(isUpscaling));
+                    var scaledBmp = NSkiaExtensions.ScaleBitmap(bmp, desired, interpolationMode.ToSkSamplingOptions(isUpscaling));
                     bmp.Dispose();
-                    bmp = scaledBmp;
+                    bmp = scaledBmp ?? throw new ArgumentException("Unable to load bitmap from provided data");
                 }
 
                 _bitmap = bmp;
@@ -98,17 +96,17 @@ namespace Avalonia.Skia
             PixelSize = size;
             Dpi = dpi;
 
-            SKColorType colorType = format.ToSkColorType();
-            SKAlphaType alphaType = alphaFormat.ToSkAlphaType();
+            SkColorType colorType = format.ToNSkiaColorType();
+            SkAlphaType alphaType = alphaFormat.ToNSkiaAlphaType();
 
-            _bitmap = new SKBitmap();
+            _bitmap = new SkBitmap();
 
-            var nfo = new SKImageInfo(size.Width, size.Height, colorType, alphaType);
-            var blob = new UnmanagedBlob(nfo.BytesSize);
+            var nfo = new SkImageInfo(size.Width, size.Height, colorType, alphaType);
+            var blob = new UnmanagedBlob((int)nfo.MinRowBytes * nfo.Height);
 
-            _bitmap.InstallPixels(nfo, blob.Address, nfo.RowBytes, s_releaseDelegate, blob);
+            _bitmap.InstallPixels(nfo, blob.Address, nfo.MinRowBytes, (object)blob, s_releaseDelegate);
 
-            _bitmap.Erase(SKColor.Empty);
+            _bitmap.EraseColor(default(SkColor));
         }
 
         public Vector Dpi { get; }
@@ -119,7 +117,7 @@ namespace Avalonia.Skia
         public int Version { get; private set; } = 1;
 
         /// <inheritdoc />
-        public void Draw(DrawingContextImpl context, SKRect sourceRect, SKRect destRect, SKSamplingOptions samplingOptions, SKPaint paint)
+        public void Draw(DrawingContextImpl context, SkRect sourceRect, SkRect destRect, SkSamplingOptions samplingOptions, SkPaint paint)
         {
             lock (_lock)
             {
@@ -127,13 +125,13 @@ namespace Avalonia.Skia
                 {
                     _image?.Dispose();
                     _image = null;
-                    // NOTE: this does a snapshot of the bitmap. If SKCanvas is not GPU-backed we might want to avoid
-                    // that by force-sharing the pixel data with SKBitmap, but that would require manual pixel
+                    // NOTE: this does a snapshot of the bitmap. If SkCanvas is not GPU-backed we might want to avoid
+                    // that by force-sharing the pixel data with SkBitmap, but that would require manual pixel
                     // buffer management
                     _image = GetSnapshot();
                     _imageValid = true;
                 }
-                context.Canvas.DrawImage(_image, sourceRect, destRect, samplingOptions, paint);
+                context.Canvas.DrawImageRect(_image, sourceRect, destRect, samplingOptions, paint, SkCanvas.SrcRectConstraint.Fast);
             }
         }
 
@@ -167,18 +165,19 @@ namespace Avalonia.Skia
         /// Get snapshot as image.
         /// </summary>
         /// <returns>Image snapshot.</returns>
-        public SKImage GetSnapshot()
+        public unsafe SkImage GetSnapshot()
         {
             lock (_lock)
-                return SKImage.FromPixels(_bitmap.Info, _bitmap.GetPixels(), _bitmap.RowBytes);
+                return SkImages.RasterFromPixmap(new SkPixmap(_bitmap.Info, _bitmap.Pixels, _bitmap.RowBytes), null, 0)
+                    ?? throw new InvalidOperationException("Unable to create an image from the bitmap pixels");
         }
 
         /// <summary>
         /// Release given unmanaged blob.
         /// </summary>
-        /// <param name="address">Blob address.</param>
         /// <param name="ctx">Blob.</param>
-        private static void ReleaseProc(IntPtr address, object ctx)
+        /// <param name="address">Blob address.</param>
+        private static void ReleaseProc(object ctx, IntPtr address)
         {
             ((UnmanagedBlob)ctx).Dispose();
         }
@@ -189,14 +188,14 @@ namespace Avalonia.Skia
         private class BitmapFramebuffer : ILockedFramebuffer
         {
             private WriteableBitmapImpl _parent;
-            private SKBitmap _bitmap;
+            private SkBitmap _bitmap;
 
             /// <summary>
             /// Create framebuffer from given bitmap.
             /// </summary>
             /// <param name="parent">Parent bitmap impl.</param>
             /// <param name="bitmap">Bitmap.</param>
-            public BitmapFramebuffer(WriteableBitmapImpl parent, SKBitmap bitmap)
+            public BitmapFramebuffer(WriteableBitmapImpl parent, SkBitmap bitmap)
             {
                 _parent = parent;
                 _bitmap = bitmap;
@@ -215,13 +214,13 @@ namespace Avalonia.Skia
             }
             
             /// <inheritdoc />
-            public IntPtr Address => _bitmap.GetPixels();
+            public IntPtr Address => _bitmap.Pixels;
 
             /// <inheritdoc />
             public PixelSize Size => new PixelSize(_bitmap.Width, _bitmap.Height);
 
             /// <inheritdoc />
-            public int RowBytes => _bitmap.RowBytes;
+            public int RowBytes => (int)_bitmap.RowBytes;
 
             /// <inheritdoc />
             public Vector Dpi => _parent.Dpi;

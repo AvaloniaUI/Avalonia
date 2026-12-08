@@ -12,7 +12,7 @@ using Avalonia.Rendering;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.UnitTests;
-using SkiaSharp;
+using NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.RenderTests;
@@ -119,7 +119,7 @@ static class TestRenderHelper
         return Task.CompletedTask;
     }
 
-    // Compositors are created per render, so their backend contexts (GRContext etc.) have to be
+    // Compositors are created per render, so their backend contexts (GrDirectContext etc.) have to be
     // disposed deterministically instead of piling up until finalization
     private static void DisposeGpuBackendContext(Compositor compositor, IPlatformGraphics gpu)
     {
@@ -199,23 +199,31 @@ static class TestRenderHelper
     /// <summary>
     /// Loads an image as non-premultiplied RGBA, so that <see cref="CompareImages"/> can read raw channels.
     /// </summary>
-    public static SKBitmap LoadImage(string path)
+    public static SkBitmap LoadImage(string path)
     {
-        using var codec = SKCodec.Create(path) ?? throw new InvalidOperationException($"Couldn't decode {path}");
-        var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
-        return SKBitmap.Decode(codec, info) ?? throw new InvalidOperationException($"Couldn't decode {path}");
+        using var data = SkData.MakeFromFileName(path);
+        using var codec = SkCodec.MakeFromData(data) ?? throw new InvalidOperationException($"Couldn't decode {path}");
+        var info = new SkImageInfo(codec.Info.Width, codec.Info.Height, SkColorType.RGBA_8888, SkAlphaType.Unpremul);
+        var bitmap = new SkBitmap();
+        if (!bitmap.TryAllocPixels(info)
+            || codec.GetPixels(info, bitmap.Pixels, bitmap.RowBytes) is not (SkCodec.Result.Success or SkCodec.Result.IncompleteInput))
+        {
+            bitmap.Dispose();
+            throw new InvalidOperationException($"Couldn't decode {path}");
+        }
+        return bitmap;
     }
 
     /// <summary>
     /// Calculates root mean square error for given two images.
     /// Based roughly on ImageMagick implementation to ensure consistency.
     /// </summary>
-    public static double CompareImages(SKBitmap actual, SKBitmap expected)
+    public static double CompareImages(SkBitmap actual, SkBitmap expected)
     {
-        if (actual.ColorType != SKColorType.Rgba8888 ||
-            actual.AlphaType != SKAlphaType.Unpremul ||
-            expected.ColorType != SKColorType.Rgba8888 ||
-            expected.AlphaType != SKAlphaType.Unpremul)
+        if (actual.ColorType != SkColorType.RGBA_8888 ||
+            actual.AlphaType != SkAlphaType.Unpremul ||
+            expected.ColorType != SkColorType.RGBA_8888 ||
+            expected.AlphaType != SkAlphaType.Unpremul)
         {
             throw new ArgumentException("Images must be in non-premultiplied RGBA format");
         }
@@ -230,10 +238,12 @@ static class TestRenderHelper
 
         const double scale = 1 / 255d;
 
-        var actualPixels = actual.GetPixelSpan();
-        var expectedPixels = expected.GetPixelSpan();
-        var actualRowBytes = actual.RowBytes;
-        var expectedRowBytes = expected.RowBytes;
+        actual.PeekPixels(out var actualPixmap);
+        expected.PeekPixels(out var expectedPixmap);
+        var actualPixels = actualPixmap.GetPixelBytes();
+        var expectedPixels = expectedPixmap.GetPixelBytes();
+        var actualRowBytes = (int)actual.RowBytes;
+        var expectedRowBytes = (int)expected.RowBytes;
 
         for (var x = 0; x < actual.Width; x++)
         {

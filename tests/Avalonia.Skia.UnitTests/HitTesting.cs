@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Reflection;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
@@ -7,7 +6,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.UnitTests;
-using SkiaSharp;
+using NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests
@@ -298,29 +297,21 @@ namespace Avalonia.Skia.UnitTests
         internal static void AssertGeometryCanBeShared(IGeometryImpl? geometry, Point inside)
         {
             var impl = Assert.IsAssignableFrom<GeometryImpl>(geometry);
-            var fill = Assert.IsType<SKPath>(impl.FillPath);
+            var fill = Assert.IsType<SkPath>(impl.FillPath);
 
-            // Check SkiaSharp 4.x's pending builder before a read can flush it, so a
-            // regression fails an assertion instead of crashing in native code.
-            if (typeof(SKPath).Assembly.GetName().Version?.Major >= 4)
-            {
-                var builderField = typeof(SKPath).GetField("_builder", BindingFlags.Instance | BindingFlags.NonPublic);
-                Assert.NotNull(builderField);
-                if (impl.StrokePath is { } stroke)
-                    Assert.Null(builderField.GetValue(stroke));
-                Assert.Null(builderField.GetValue(fill));
-            }
-
-            using var bitmap = new SKBitmap(128, 128);
-            using var canvas = new SKCanvas(bitmap);
-            using var paint = new SKPaint { Color = SKColors.Black };
-            canvas.Clear();
+            using var surface = SkSurfaces.Raster(new SkImageInfo(128, 128, SkColorType.RGBA_8888, SkAlphaType.Premul))!;
+            var canvas = surface.Canvas!;
+            using var paint = new SkPaint { Color = SkColors.Black };
+            canvas.Clear(SkColors.Transparent);
 
             Parallel.Invoke(
                 () => Assert.True(impl.FillContains(inside)),
                 () => canvas.DrawPath(fill, paint));
 
-            Assert.Equal(SKColors.Black, bitmap.GetPixel((int)inside.X, (int)inside.Y));
+            using var bitmap = new SkBitmap();
+            Assert.True(bitmap.TryAllocPixels(surface.ImageInfo));
+            Assert.True(surface.ReadPixels(bitmap, 0, 0));
+            Assert.Equal(SkColors.Black, bitmap.GetColor((int)inside.X, (int)inside.Y));
         }
     }
 }

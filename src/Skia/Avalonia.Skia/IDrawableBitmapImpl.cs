@@ -1,5 +1,5 @@
 using Avalonia.Platform;
-using SkiaSharp;
+using NSkia;
 
 namespace Avalonia.Skia
 {
@@ -16,6 +16,6 @@ namespace Avalonia.Skia
         /// <param name="destRect">Destination rect.</param>
         /// <param name="samplingOptions">Interpolation sampling options.</param>
         /// <param name="paint">Paint to use.</param>
-        void Draw(DrawingContextImpl context, SKRect sourceRect, SKRect destRect, SKSamplingOptions samplingOptions, SKPaint paint);
+        void Draw(DrawingContextImpl context, SkRect sourceRect, SkRect destRect, SkSamplingOptions samplingOptions, SkPaint paint);
     }
 }

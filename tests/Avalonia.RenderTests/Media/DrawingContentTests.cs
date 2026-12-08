@@ -10,7 +10,7 @@ using Avalonia.Rendering;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.UnitTests;
-using SkiaSharp;
+using NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.RenderTests;
@@ -81,12 +81,14 @@ public class DrawingContentTests()
             new DispatcherCompositorScheduler(), true, Dispatcher.UIThread);
 
         var root = new TestRenderRoot(1, null!);
-        using var frameBuffer = new SKBitmap(100, 100, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var frameBuffer = new SkBitmap();
+        if (!frameBuffer.TryAllocPixels(new SkImageInfo(100, 100, SkColorType.RGBA_8888, SkAlphaType.Premul)))
+            throw new InvalidOperationException("Unable to allocate the framebuffer.");
 
         var renderTarget = new FuncFramebufferRenderTarget(() => new LockedFramebuffer(
-            frameBuffer.GetAddress(0, 0),
+            frameBuffer.Pixels,
             new PixelSize(frameBuffer.Width, frameBuffer.Height),
-            frameBuffer.RowBytes,
+            (int)frameBuffer.RowBytes,
             new Vector(96, 96),
             PixelFormat.Rgba8888,
             AlphaFormat.Premul,
@@ -106,9 +108,11 @@ public class DrawingContentTests()
 
         Directory.CreateDirectory(OutputPath);
         var path = Path.Combine(OutputPath, testName + ".composited.out.png");
-        using var data = frameBuffer.Encode(SKEncodedImageFormat.Png, 100);
+        frameBuffer.PeekPixels(out var pixmap);
+        using var options = new SkPngEncoder.Options();
+        using var data = SkPngEncoder.Encode(in pixmap, options)!;
         using var file = File.Create(path);
-        data.SaveTo(file);
+        file.Write(data.AsReadOnlySpan());
     }
 }
 #endif

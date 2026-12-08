@@ -13,9 +13,7 @@
 
   <ItemGroup>
     <PackageReference Include="NSkia" />
-    <PackageReference Include="SkiaSharp" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
-    <PackageReference Include="SkiaSharp.NativeAssets.WebAssembly" />
+    <PackageReference Include="SkiaSharp" PrivateAssets="native;contentfiles;analyzers;build" />
   </ItemGroup>
 
   <Import Project="..\..\..\build\DevAnalyzers.props" />

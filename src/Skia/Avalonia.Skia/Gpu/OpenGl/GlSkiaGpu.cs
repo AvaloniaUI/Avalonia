@@ -6,16 +6,17 @@ using Avalonia.OpenGL;
 using Avalonia.OpenGL.Surfaces;
 using Avalonia.Platform;
 using Avalonia.Platform.Surfaces;
-using SkiaSharp;
+using NSkia;
+using NSkia.Gpu.Ganesh;
 using static Avalonia.OpenGL.GlConsts;
 
 namespace Avalonia.Skia
 {
     internal class GlSkiaGpu : ISkiaGpu, IOpenGlTextureSharingRenderInterfaceContextFeature
     {
-        private readonly GRContext _grContext;
+        private readonly GrDirectContext _grContext;
         private readonly IGlContext _glContext;
-        public GRContext GrContext => _grContext;
+        public GrDirectContext GrContext => _grContext;
         public IGlContext GlContext => _glContext;
         private readonly List<Action> _postDisposeCallbacks = new();
         private bool? _canCreateSurfaces;
@@ -26,27 +27,21 @@ namespace Avalonia.Skia
             _glContext = context;
             using (_glContext.EnsureCurrent())
             {
-                GRGlInterface iface;
-
-                if (context.TryGetFeature<IGlSkiaSpecificOptionsFeature>() is { } skiaOptions &&
-                    skiaOptions.UseNativeSkiaGrGlInterface)
+                // Only WebGL has a native interface.
+                var native = context.TryGetFeature<IGlSkiaSpecificOptionsFeature>() is
+                    { UseNativeSkiaGrGlInterface: true } && OperatingSystem.IsBrowser();
+                using var iface = (native
+                                      ? GrGLInterfaces.MakeWebGL()
+                                      : GrGLInterface.Create(proc => context.GlInterface.GetProcAddress(proc)))
+                                  ?? throw new InvalidOperationException("Unable to create a Skia GL interface");
+                using var options = new GrContextOptions
                 {
-                    iface = GRGlInterface.Create();
-                }
-                else
-                    iface = context.Version.Type == GlProfileType.OpenGL
-                        ? GRGlInterface.CreateOpenGl(proc => context.GlInterface.GetProcAddress(proc))
-                        : GRGlInterface.CreateGles(proc => context.GlInterface.GetProcAddress(proc));
-                
-                using(iface)
-                {
-                    var avoidStencilBuffers = SkiaOptions.ShouldAvoidStencilBuffers(useStencilBuffers);
-                    _grContext = GRContext.CreateGl(iface, new GRContextOptions { AvoidStencilBuffers = avoidStencilBuffers });
-                    if (maxResourceBytes.HasValue)
-                    {
-                        _grContext.SetResourceCacheLimit(maxResourceBytes.Value);
-                    }
-                }
+                    AvoidStencilBuffers = SkiaOptions.ShouldAvoidStencilBuffers(useStencilBuffers)
+                };
+                _grContext = GrDirectContexts.MakeGL(iface, options)
+                             ?? throw new InvalidOperationException("Unable to create a Skia GL context");
+                if (maxResourceBytes.HasValue)
+                    _grContext.ResourceCacheLimit = (nuint)maxResourceBytes.Value;
 
                 context.TryGetFeature<IGlContextExternalObjectsFeature>(out var externalObjects);
                 _externalObjectsFeature = new GlSkiaExternalObjectsFeature(this, externalObjects);
@@ -71,7 +66,7 @@ namespace Avalonia.Skia
             }
         }
 
-        public ISkiaGpuRenderTarget? TryCreateRenderTarget(IEnumerable<IPlatformRenderSurface> surfaces)
+        public INSkiaGpuRenderTarget? TryCreateRenderTarget(IEnumerable<IPlatformRenderSurface> surfaces)
         {
             var customRenderTargetFactory = _glContext.TryGetFeature<IGlPlatformSurfaceRenderTargetFactory>();
             foreach (var surface in surfaces)
@@ -104,7 +99,7 @@ namespace Avalonia.Skia
             return false;
         }
 
-        public ISkiaSurface? TryCreateSurface(PixelSize size, ISkiaGpuRenderSession? session)
+        public INSkiaSurface? TryCreateSurface(PixelSize size, INSkiaGpuRenderSession? session)
         {
             // Only windows platform needs our FBO trickery
             if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -120,7 +115,7 @@ namespace Avalonia.Skia
             try
             {
                 var surface = new FboSkiaSurface(this, _grContext, _glContext, size, 
-                    session?.SurfaceOrigin ?? GRSurfaceOrigin.TopLeft);
+                    session?.SurfaceOrigin ?? GrSurfaceOrigin.TopLeft);
                 _canCreateSurfaces = true;
                 return surface;
             }
@@ -171,7 +166,7 @@ namespace Avalonia.Skia
             if (_glContext.IsLost)
                 _grContext.AbandonContext();
             else
-                _grContext.AbandonContext(true);
+                _grContext.ReleaseResourcesAndAbandonContext();
             _grContext.Dispose();
             
             lock(_postDisposeCallbacks)
@@ -182,8 +177,8 @@ namespace Avalonia.Skia
         public bool IsLost => _glContext.IsLost;
         public IDisposable EnsureCurrent() => _glContext.EnsureCurrent();
         public IPlatformGraphicsContext? PlatformGraphicsContext => _glContext;
-        public IScopedResource<GRContext> TryGetGrContext() =>
-            ScopedResource<GRContext>.Create(GrContext, EnsureCurrent().Dispose);
+        public IScopedResource<GrDirectContext> TryGetGrContext() =>
+            ScopedResource<GrDirectContext>.Create(GrContext, EnsureCurrent().Dispose);
 
         public object? TryGetFeature(Type featureType)
         {

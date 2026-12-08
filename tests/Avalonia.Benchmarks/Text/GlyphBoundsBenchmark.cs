@@ -5,17 +5,17 @@ using Avalonia.Media;
 using Avalonia.Skia;
 using Avalonia.UnitTests;
 using BenchmarkDotNet.Attributes;
-using SkiaSharp;
+using NSkia;
 
 namespace Avalonia.Benchmarks.Text;
 
 /// <summary>
 /// Compares obtaining glyph ink bounds via the table-based
 /// <c>GlyphTypeface.TryGetGlyphBounds</c> against Skia's
-/// <c>SKFont.GetGlyphWidths(..., bounds)</c> — the path <c>GlyphRunImpl</c> uses today.
-/// Both sides compute bounds only (Skia is passed a null widths array), so the
+/// <c>SkFont.GetBounds(..., bounds)</c> — the path <c>GlyphRunImpl</c> uses today.
+/// Both sides compute bounds only (Skia computes no widths), so the
 /// comparison is like-for-like. Two scenario pairs isolate the pure bounds-read cost
-/// (font pre-created) from the realistic per-run cost (Skia pays SKFont creation, which
+/// (font pre-created) from the realistic per-run cost (Skia pays SkFont creation, which
 /// the table path avoids entirely).
 /// </summary>
 [MemoryDiagnoser]
@@ -26,11 +26,11 @@ public class GlyphBoundsBenchmark : IDisposable
     private readonly IDisposable _app;
     private readonly GlyphTypeface _glyphTypeface;
     private readonly SkiaTypeface _skiaTypeface;
-    private readonly SKFont _font;
+    private readonly SkFont _font;
     private readonly ushort[] _glyphPool;
 
     private ushort[] _glyphIndices = Array.Empty<ushort>();
-    private SKRect[] _skBounds = Array.Empty<SKRect>();
+    private SkRect[] _skBounds = Array.Empty<SkRect>();
     private GlyphBounds[] _bounds = Array.Empty<GlyphBounds>();
 
     [Params(1, 16, 256)]
@@ -69,16 +69,16 @@ public class GlyphBoundsBenchmark : IDisposable
             _glyphIndices[i] = _glyphPool[i % _glyphPool.Length];
         }
 
-        _skBounds = new SKRect[GlyphCount];
+        _skBounds = new SkRect[GlyphCount];
         _bounds = new GlyphBounds[GlyphCount];
     }
 
-    // ---- Kernel: SKFont already created; measure only the bounds query. ----
+    // ---- Kernel: SkFont already created; measure only the bounds query. ----
 
     [Benchmark(Baseline = true)]
     public void Skia_BoundsOnly()
     {
-        _font.GetGlyphWidths(_glyphIndices, null, _skBounds.AsSpan(0, GlyphCount));
+        _font.GetBounds(_glyphIndices, _skBounds.AsSpan(0, GlyphCount), null);
     }
 
     [Benchmark]
@@ -87,16 +87,16 @@ public class GlyphBoundsBenchmark : IDisposable
         _glyphTypeface.TryGetGlyphBounds(_glyphIndices, _bounds.AsSpan(0, GlyphCount));
     }
 
-    // ---- Realistic per-run: Skia pays SKFont creation; the table path doesn't. ----
+    // ---- Realistic per-run: Skia pays SkFont creation; the table path doesn't. ----
 
     [Benchmark]
     public void Skia_PerRun()
     {
         using var font = _skiaTypeface.CreateSKFont(Size);
 
-        var bounds = ArrayPool<SKRect>.Shared.Rent(GlyphCount);
-        font.GetGlyphWidths(_glyphIndices, null, bounds.AsSpan(0, GlyphCount));
-        ArrayPool<SKRect>.Shared.Return(bounds);
+        var bounds = ArrayPool<SkRect>.Shared.Rent(GlyphCount);
+        font.GetBounds(_glyphIndices, bounds.AsSpan(0, GlyphCount), null);
+        ArrayPool<SkRect>.Shared.Return(bounds);
     }
 
     [Benchmark]

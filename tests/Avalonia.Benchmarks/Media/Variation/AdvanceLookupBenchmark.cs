@@ -3,7 +3,7 @@ using Avalonia.Media;
 using Avalonia.Skia;
 using Avalonia.UnitTests;
 using BenchmarkDotNet.Attributes;
-using SkiaSharp;
+using NSkia;
 
 namespace Avalonia.Benchmarks.Media.Variation
 {
@@ -29,7 +29,7 @@ namespace Avalonia.Benchmarks.Media.Variation
     /// <item><b>H2</b> Variable-varied within 50% of static per glyph — HVAR
     /// delta + region scaler + clamp is the only added work.</item>
     /// <item><b>H3</b> Batch path is linear in glyph count for all modes.</item>
-    /// <item><b>H4</b> Within 2× of Skia's native <c>GetGlyphWidths</c>.</item>
+    /// <item><b>H4</b> Within 2× of Skia's native <c>GetWidths</c>.</item>
     /// </list>
     /// </remarks>
     [MemoryDiagnoser]
@@ -64,13 +64,13 @@ namespace Avalonia.Benchmarks.Media.Variation
         // a benchmark iteration.
         private ushort[] _advances2000 = null!;
 
-        // Skia baseline: an SKFont over the same Inter Variable typeface. Used by the
+        // Skia baseline: an SkFont over the same Inter Variable typeface. Used by the
         // Skia_Batch200 baseline benchmark for the "are we close to native Skia perf"
         // question.
-        private SKFont _skFont = null!;
-        private SKRect[] _skBounds2000 = null!;
+        private SkFont _skFont = null!;
+        private SkRect[] _skBounds2000 = null!;
 
-        // Float output buffer for Skia's GetGlyphWidths, sized one-per-glyph to the largest
+        // Float output buffer for Skia's glyph widths, sized one-per-glyph to the largest
         // batch. Skia writes one width per glyph, so the buffer must match the glyph count —
         // not be a halved ushort-to-float reinterpretation of the advance buffer.
         private float[] _skWidths2000 = null!;
@@ -99,11 +99,11 @@ namespace Avalonia.Benchmarks.Media.Variation
 
             _advances2000 = new ushort[2000];
 
-            // Skia baseline: pull the SKTypeface back out of the variable Inter
-            // typeface's platform impl and create an SKFont over it.
+            // Skia baseline: pull the SkTypeface back out of the variable Inter
+            // typeface's platform impl and create an SkFont over it.
             var skTypeface = ((SkiaTypeface)_variableDefault.PlatformTypeface).SKTypeface;
-            _skFont = new SKFont(skTypeface, size: 16);
-            _skBounds2000 = new SKRect[2000];
+            _skFont = new SkFont(skTypeface, size: 16);
+            _skBounds2000 = new SkRect[2000];
             _skWidths2000 = new float[2000];
         }
 
@@ -168,21 +168,21 @@ namespace Avalonia.Benchmarks.Media.Variation
         /// <summary>
         /// Skia's native batch read at 200 glyphs, asking for both widths and bounds.
         /// This matches what GlyphRunImpl actually calls during rendering — Avalonia's
-        /// hot text path uses GetGlyphWidths for the per-glyph bounding boxes that
+        /// hot text path reads the per-glyph bounding boxes from SkFont that
         /// feed run-bounds computation. Per glyph this is meaningfully more work than
         /// our hmtx-only TryGetHorizontalGlyphAdvances.
         /// </summary>
         [Benchmark]
         public void Skia_Batch200_WidthsAndBounds()
         {
-            _skFont.GetGlyphWidths(_glyphs200.AsSpan(), _skWidths2000.AsSpan(0, 200),
-                _skBounds2000.AsSpan(0, 200));
+            _skFont.GetWidthsBounds(_glyphs200.AsSpan(), _skWidths2000.AsSpan(0, 200),
+                _skBounds2000.AsSpan(0, 200), null);
         }
 
         /// <summary>
         /// Skia's native batch read at 200 glyphs, asking for widths only — the
         /// like-for-like comparison against our TryGetHorizontalGlyphAdvances. Skia's
-        /// GetGlyphWidths still goes through SKFont (which respects edging / hinting
+        /// GetWidths still goes through SkFont (which respects edging / hinting
         /// / subpixel settings), so this isn't a pure hmtx read on its side either —
         /// but it's the closest apples-to-apples comparison the public API offers.
         /// </summary>
@@ -192,7 +192,7 @@ namespace Avalonia.Benchmarks.Media.Variation
             // One float per glyph: a 200-glyph call needs a 200-element width buffer, so the
             // "within 2× of Skia" comparison measures a well-formed call rather than one whose
             // output span was silently halved.
-            _skFont.GetGlyphWidths(_glyphs200.AsSpan(), _skWidths2000.AsSpan(0, 200), bounds: default);
+            _skFont.GetWidths(_glyphs200.AsSpan(), _skWidths2000.AsSpan(0, 200));
         }
 
         public void Dispose()

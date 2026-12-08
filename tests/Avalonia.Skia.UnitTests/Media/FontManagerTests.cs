@@ -10,7 +10,7 @@ using Avalonia.Media.Fonts;
 using Avalonia.Media.TextFormatting.Unicode;
 using Avalonia.Platform;
 using Avalonia.UnitTests;
-using SkiaSharp;
+using NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests.Media
@@ -28,7 +28,7 @@ namespace Avalonia.Skia.UnitTests.Media
 
                 var glyphTypeface = new Typeface(new FontFamily("A, B, " + FontFamily.DefaultFontFamilyName)).GlyphTypeface;
 
-                Assert.Equal(SKTypeface.Default.FamilyName, glyphTypeface.FamilyName);
+                Assert.Equal(SkiaTypeface.GetFamilyName(SkTypeface.Default), glyphTypeface.FamilyName);
             }
         }
 
@@ -571,7 +571,7 @@ namespace Avalonia.Skia.UnitTests.Media
                         new Typeface("Bahnschrift", FontStyle.Normal, weight), out var glyphTypeface));
 
                     Assert.Equal("Bahnschrift", glyphTypeface.FamilyName);
-                    Assert.Equal((int)weight, ((SkiaTypeface)glyphTypeface.PlatformTypeface).SKTypeface.FontWeight);
+                    Assert.Equal((int)weight, ((SkiaTypeface)glyphTypeface.PlatformTypeface).SKTypeface.FontStyle.GetWeight());
 
                     Assert.Equal(FontSimulations.None, glyphTypeface.PlatformTypeface.FontSimulations);
                     Assert.Equal(FontSimulations.None, glyphTypeface.FontSimulations);
@@ -595,8 +595,8 @@ namespace Avalonia.Skia.UnitTests.Media
                     Assert.True(FontManager.Current.TryGetGlyphTypeface(
                         new Typeface("Bahnschrift", FontStyle.Normal, FontWeight.Bold), out var bold));
 
-                    Assert.Equal((int)FontWeight.SemiBold, ((SkiaTypeface)semiBold.PlatformTypeface).SKTypeface.FontWeight);
-                    Assert.Equal((int)FontWeight.Bold, ((SkiaTypeface)bold.PlatformTypeface).SKTypeface.FontWeight);
+                    Assert.Equal((int)FontWeight.SemiBold, ((SkiaTypeface)semiBold.PlatformTypeface).SKTypeface.FontStyle.GetWeight());
+                    Assert.Equal((int)FontWeight.Bold, ((SkiaTypeface)bold.PlatformTypeface).SKTypeface.FontStyle.GetWeight());
                     Assert.NotSame(semiBold, bold);
                 }
             }
@@ -614,8 +614,8 @@ namespace Avalonia.Skia.UnitTests.Media
                     Assert.True(FontManager.Current.TryGetGlyphTypeface(
                         new Typeface("Bahnschrift", FontStyle.Italic, FontWeight.Normal), out var italic));
 
-                    Assert.Equal(SKFontStyleSlant.Oblique,
-                        ((SkiaTypeface)italic.PlatformTypeface).SKTypeface.FontStyle.Slant);
+                    Assert.Equal(SkFontStyle.Slant.Oblique,
+                        ((SkiaTypeface)italic.PlatformTypeface).SKTypeface.FontStyle.GetSlant());
                     Assert.Equal(FontSimulations.Oblique, italic.PlatformTypeface.FontSimulations);
                     Assert.Equal(FontSimulations.Oblique, italic.FontSimulations);
                 }
@@ -635,12 +635,12 @@ namespace Avalonia.Skia.UnitTests.Media
                     var skTypeface = ((SkiaTypeface)italic.PlatformTypeface).SKTypeface;
 
                     // An installed DejaVu Sans Oblique face is slanted by design.
-                    Assert.SkipWhen(skTypeface.PostScriptName != "DejaVuSans",
+                    Assert.SkipWhen(GetPostScriptName(skTypeface) != "DejaVuSans",
                         "DejaVu Sans has an installed oblique face");
 
                     // fontconfig answers an italic request on an upright-only family with the
                     // upright face slanted inside the typeface.
-                    Assert.Equal(SKFontStyleSlant.Oblique, skTypeface.FontStyle.Slant);
+                    Assert.Equal(SkFontStyle.Slant.Oblique, skTypeface.FontStyle.GetSlant());
                     Assert.Equal(FontSimulations.Oblique, italic.PlatformTypeface.FontSimulations);
                     Assert.Equal(FontSimulations.Oblique, italic.FontSimulations);
                 }
@@ -661,8 +661,8 @@ namespace Avalonia.Skia.UnitTests.Media
                         new Typeface("Apple Chancery", FontStyle.Italic, FontWeight.Normal), out var italic));
 
                     Assert.Equal("Apple Chancery", italic.FamilyName);
-                    Assert.Equal(SKFontStyleSlant.Italic,
-                        ((SkiaTypeface)italic.PlatformTypeface).SKTypeface.FontStyle.Slant);
+                    Assert.Equal(SkFontStyle.Slant.Italic,
+                        ((SkiaTypeface)italic.PlatformTypeface).SKTypeface.FontStyle.GetSlant());
                     Assert.Equal(FontSimulations.None, italic.PlatformTypeface.FontSimulations);
                     Assert.Equal(FontSimulations.None, italic.FontSimulations);
                 }
@@ -689,8 +689,8 @@ namespace Avalonia.Skia.UnitTests.Media
                     Assert.Equal("Tahoma", semiBold.FamilyName);
                     Assert.Equal(FontStyle.Normal, semiBold.Style);
                     Assert.Equal(FontSimulations.None, semiBold.FontSimulations & FontSimulations.Oblique);
-                    Assert.Equal(SKFontStyleSlant.Upright,
-                        ((SkiaTypeface)semiBold.PlatformTypeface).SKTypeface.FontStyle.Slant);
+                    Assert.Equal(SkFontStyle.Slant.Upright,
+                        ((SkiaTypeface)semiBold.PlatformTypeface).SKTypeface.FontStyle.GetSlant());
                 }
             }
         }
@@ -721,8 +721,8 @@ namespace Avalonia.Skia.UnitTests.Media
                     // weight or slant it reports would be a simulation DirectWrite applies to every
                     // glyph, colour glyphs included.
                     Assert.Equal(expectedSimulations, glyphTypeface.FontSimulations);
-                    Assert.Equal((int)FontWeight.Normal, skTypeface.FontWeight);
-                    Assert.Equal(SKFontStyleSlant.Upright, skTypeface.FontStyle.Slant);
+                    Assert.Equal((int)FontWeight.Normal, skTypeface.FontStyle.GetWeight());
+                    Assert.Equal(SkFontStyle.Slant.Upright, skTypeface.FontStyle.GetSlant());
                 }
             }
         }
@@ -872,6 +872,13 @@ namespace Avalonia.Skia.UnitTests.Media
             Assert.Equal(1, fontManagerImpl.RequestedFamilyCreateCount);
         }
 
+        private static string? GetPostScriptName(SkTypeface typeface)
+        {
+            using var name = new SkString();
+
+            return typeface.GetPostScriptName(name) ? name.CStr() : null;
+        }
+
         /// <summary>
         /// A font manager whose every by-name lookup resolves to a single matched font whose family name
         /// differs from the requested one.
@@ -906,7 +913,8 @@ namespace Avalonia.Skia.UnitTests.Media
                 FontSimulations fontSimulations,
                 [NotNullWhen(true)] out IPlatformTypeface? platformTypeface)
             {
-                platformTypeface = new SkiaTypeface(SKTypeface.FromStream(stream), fontSimulations);
+                using var data = SkDataHelper.FromStream(stream);
+                platformTypeface = new SkiaTypeface(SkFontMgr.Default.MakeFromData(data)!, fontSimulations);
                 return true;
             }
 
@@ -929,7 +937,7 @@ namespace Avalonia.Skia.UnitTests.Media
                 return false;
             }
 
-            private SKTypeface CreateMatchedTypeface()
+            private SkTypeface CreateMatchedTypeface()
             {
                 var assetLoader = AvaloniaLocator.Current.GetRequiredService<IAssetLoader>();
 
@@ -937,11 +945,12 @@ namespace Avalonia.Skia.UnitTests.Media
                 // so pick the one whose family name matches the substitute we want to return.
                 foreach (var fontAsset in FontFamilyLoader.LoadFontAssets(new Uri(s_fontUri)))
                 {
-                    var stream = assetLoader.Open(fontAsset);
-                    var typeface = SKTypeface.FromStream(stream);
+                    using var stream = assetLoader.Open(fontAsset);
+                    using var data = SkDataHelper.FromStream(stream);
+                    var typeface = SkFontMgr.Default.MakeFromData(data);
 
                     if (typeface is not null && 
-                        string.Equals(typeface.FamilyName, matchedFamilyName, StringComparison.OrdinalIgnoreCase))
+                        string.Equals(SkiaTypeface.GetFamilyName(typeface), matchedFamilyName, StringComparison.OrdinalIgnoreCase))
                     {
                         return typeface;
                     }

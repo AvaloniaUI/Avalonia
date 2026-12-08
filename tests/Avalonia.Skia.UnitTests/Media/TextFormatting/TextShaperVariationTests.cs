@@ -4,7 +4,7 @@ using Avalonia.Media.Fonts;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
 using Avalonia.UnitTests;
-using SkiaSharp;
+using NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests.Media.TextFormatting
@@ -98,7 +98,9 @@ namespace Avalonia.Skia.UnitTests.Media.TextFormatting
             var assetLoader = new StandardAssetLoader();
             using var stream = assetLoader.Open(new Uri(InterVariableAsset));
 
-            return new GlyphTypeface(new SkiaTypeface(SKTypeface.FromStream(stream), FontSimulations.None));
+            using var data = SkDataHelper.FromStream(stream);
+
+            return new GlyphTypeface(new SkiaTypeface(SkFontMgr.Default.MakeFromData(data)!, FontSimulations.None));
         }
 
         private static IDisposable Start()

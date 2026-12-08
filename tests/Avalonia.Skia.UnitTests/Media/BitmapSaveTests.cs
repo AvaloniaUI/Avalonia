@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.UnitTests;
-using SkiaSharp;
+using NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests.Media
@@ -17,7 +17,7 @@ namespace Avalonia.Skia.UnitTests.Media
         {
             using var app = Start();
             
-            using var bitmap = CreateBitmap(SKColors.Red, 16, 16);
+            using var bitmap = CreateBitmap(SkColors.Red, 16, 16);
             using var stream = new MemoryStream();
 
             Assert.Throws<ArgumentNullException>(() => bitmap.Save(stream, (BitmapEncoderOptions)null!));
@@ -28,7 +28,7 @@ namespace Avalonia.Skia.UnitTests.Media
         {
             using var app = Start();
             
-            using var bitmap = CreateBitmap(SKColors.Red, 16, 16);
+            using var bitmap = CreateBitmap(SkColors.Red, 16, 16);
             using var stream = new MemoryStream();
             var options = new PngBitmapEncoderOptions { CompressionLevel = (CompressionLevel)42 };
 
@@ -40,7 +40,7 @@ namespace Avalonia.Skia.UnitTests.Media
         {
             using var app = Start();
             
-            using var bitmap = CreateBitmap(SKColors.Red, 16, 16);
+            using var bitmap = CreateBitmap(SkColors.Red, 16, 16);
             using var stream = new MemoryStream();
             var options = new JpegBitmapEncoderOptions { Quality = -1 };
 
@@ -52,15 +52,16 @@ namespace Avalonia.Skia.UnitTests.Media
         {
             using var app = Start();
             
-            using var bitmap = CreateBitmap(SKColors.Red, 16, 16);
+            using var bitmap = CreateBitmap(SkColors.Red, 16, 16);
             using var stream = new MemoryStream();
 
             bitmap.Save(stream, PngBitmapEncoderOptions.Default);
 
             stream.Position = 0;
-            using var codec = SKCodec.Create(stream);
+            using var data = SkDataHelper.FromStream(stream);
+            using var codec = SkCodec.MakeFromData(data)!;
 
-            Assert.Equal(SKEncodedImageFormat.Png, codec.EncodedFormat);
+            Assert.Equal(SkEncodedImageFormat.PNG, codec.EncodedFormat);
         }
 
         [Fact]
@@ -68,20 +69,21 @@ namespace Avalonia.Skia.UnitTests.Media
         {
             using var app = Start();
             
-            using var bitmap = CreateBitmap(SKColors.Red, 16, 16);
+            using var bitmap = CreateBitmap(SkColors.Red, 16, 16);
             using var stream = new MemoryStream();
 
             bitmap.Save(stream, JpegBitmapEncoderOptions.Default);
                 
             stream.Position = 0;
-            using var codec = SKCodec.Create(stream);
+            using var data = SkDataHelper.FromStream(stream);
+            using var codec = SkCodec.MakeFromData(data)!;
 
-            Assert.Equal(SKEncodedImageFormat.Jpeg, codec.EncodedFormat);
+            Assert.Equal(SkEncodedImageFormat.JPEG, codec.EncodedFormat);
         }
 
-        private static WriteableBitmap CreateBitmap(SKColor color, int width, int height)
+        private static WriteableBitmap CreateBitmap(SkColor color, int width, int height)
         {
-            var pixel = (color.Alpha << 24) | (color.Red << 16) | (color.Green << 8) | color.Blue;
+            var pixel = (color.A << 24) | (color.R << 16) | (color.G << 8) | color.B;
 
             var data = new int[width * height];
             data.AsSpan().Fill(pixel);

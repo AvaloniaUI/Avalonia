@@ -7,7 +7,6 @@ using Avalonia.Browser.Interop;
 using Avalonia.OpenGL;
 using Avalonia.Platform;
 using Avalonia.Reactive;
-using SkiaSharp;
 
 namespace Avalonia.Browser.Rendering;
 

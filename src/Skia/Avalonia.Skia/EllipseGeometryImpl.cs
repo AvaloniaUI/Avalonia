@@ -1,4 +1,4 @@
-using SkiaSharp;
+using NSkia;
 
 namespace Avalonia.Skia
 {
@@ -8,15 +8,15 @@ namespace Avalonia.Skia
     internal class EllipseGeometryImpl : GeometryImpl
     {
         public override Rect Bounds { get; }
-        public override SKPath StrokePath { get; }
-        public override SKPath FillPath => StrokePath;
+        public override SkPath StrokePath { get; }
+        public override SkPath FillPath => StrokePath;
 
         public EllipseGeometryImpl(Rect rect)
         {
-            var path = new SKPath();
-            path.AddOval(rect.ToSKRect());
+            using var builder = new SkPathBuilder();
+            builder.AddOval(rect.ToSkRect());
 
-            StrokePath = CachePathBounds(path);
+            StrokePath = CachePathBounds(builder.Detach());
             Bounds = rect;
         }
     }

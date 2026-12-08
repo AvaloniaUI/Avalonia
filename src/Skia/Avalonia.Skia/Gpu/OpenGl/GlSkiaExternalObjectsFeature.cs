@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using Avalonia.OpenGL;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
-using SkiaSharp;
+using NSkia;
+using NSkia.Gpu;
+using NSkia.Gpu.Ganesh;
 using static Avalonia.OpenGL.GlConsts;
 
 namespace Avalonia.Skia;
@@ -122,29 +124,29 @@ internal class GlSkiaImportedImage : IPlatformRenderInterfaceImportedImage
         _sharedTexture?.Dispose(_gpu.GlContext);
     }
 
-    SKColorType ConvertColorType(PlatformGraphicsExternalImageFormat format) =>
+    SkColorType ConvertColorType(PlatformGraphicsExternalImageFormat format) =>
         format switch
         {
-            PlatformGraphicsExternalImageFormat.B8G8R8A8UNorm => SKColorType.Bgra8888,
-            PlatformGraphicsExternalImageFormat.R8G8B8A8UNorm => SKColorType.Rgba8888,
-            _ => SKColorType.Rgba8888
+            PlatformGraphicsExternalImageFormat.B8G8R8A8UNorm => SkColorType.BGRA_8888,
+            PlatformGraphicsExternalImageFormat.R8G8B8A8UNorm => SkColorType.RGBA_8888,
+            _ => SkColorType.RGBA_8888
         };
 
-    SKImage? TryCreateImage(int target, int textureId, int format, int width, int height, bool topLeft)
+    SkImage? TryCreateImage(int target, int textureId, int format, int width, int height, bool topLeft)
     {
-        var origin = topLeft ? GRSurfaceOrigin.TopLeft : GRSurfaceOrigin.BottomLeft;
+        var origin = topLeft ? GrSurfaceOrigin.TopLeft : GrSurfaceOrigin.BottomLeft;
 
-        using var texture = new GRBackendTexture(width, height, false,
-            new GRGlTextureInfo((uint)target, (uint)textureId, (uint)format));
+        using var texture = GrBackendTextures.MakeGL(width, height, Mipmapped.No,
+            new GrGLTextureInfo { Target = (uint)target, ID = (uint)textureId, Format = (uint)format });
 
-        var image = SKImage.FromAdoptedTexture(_gpu.GrContext, texture, origin, SKColorType.Rgba8888);
+        var image = SkImages.AdoptTextureFrom(_gpu.GrContext, texture, origin, SkColorType.RGBA_8888);
         if (image is not null)
             return image;
 
-        using var unformatted = new GRBackendTexture(width, height, false,
-            new GRGlTextureInfo((uint)target, (uint)textureId));
+        using var unformatted = GrBackendTextures.MakeGL(width, height, Mipmapped.No,
+            new GrGLTextureInfo { Target = (uint)target, ID = (uint)textureId });
 
-        return SKImage.FromAdoptedTexture(_gpu.GrContext, unformatted, origin, SKColorType.Rgba8888);
+        return SkImages.AdoptTextureFrom(_gpu.GrContext, unformatted, origin, SkColorType.RGBA_8888);
     }
 
     IBitmapImpl TakeSnapshot()
@@ -184,7 +186,7 @@ internal class GlSkiaImportedImage : IPlatformRenderInterfaceImportedImage
             }
         });
 
-        _gpu.GrContext.Flush();
+        _gpu.GrContext.FlushAndSubmit();
         context.GlInterface.Flush();
         return rv;
     }

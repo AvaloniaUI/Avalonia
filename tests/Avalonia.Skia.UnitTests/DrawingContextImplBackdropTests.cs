@@ -2,7 +2,7 @@ using System;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Skia.Helpers;
-using SkiaSharp;
+using NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests;
@@ -24,8 +24,9 @@ public class DrawingContextImplBackdropTests
     [Fact]
     public void SupportsBackdrop_Is_False_For_Surface_Less_Context()
     {
-        using var canvasBitmap = new SKBitmap(16, 16);
-        using var canvas = new SKCanvas(canvasBitmap);
+        using var canvasBitmap = new SkBitmap();
+        Assert.True(canvasBitmap.TryAllocN32Pixels(16, 16));
+        using var canvas = new SkCanvas(canvasBitmap);
         var ctx = (DrawingContextImpl)DrawingContextHelper.WrapSkiaCanvas(canvas, new Vector(96, 96));
 
         Assert.False(ctx.SupportsBackdrop);
@@ -50,10 +51,9 @@ public class DrawingContextImplBackdropTests
 
         // A zero blur radius gives no filter: nothing is drawn.
         ctx.DrawVolatileBackdropEffect(new Rect(0, 0, w, h), new ImmutableBlurEffect(0));
-        surface.Canvas.Flush();
 
-        AssertColor(bitmap.GetPixel(w / 4, h / 2), 255, 0, 0);     // still red
-        AssertColor(bitmap.GetPixel(3 * w / 4, h / 2), 0, 0, 255); // still blue
+        AssertColor(bitmap.GetColor(w / 4, h / 2), 255, 0, 0);     // still red
+        AssertColor(bitmap.GetColor(3 * w / 4, h / 2), 0, 0, 255); // still blue
     }
 
     [Fact]
@@ -68,23 +68,22 @@ public class DrawingContextImplBackdropTests
 
         // Blur the backdrop (the split), then draw opaque content on top.
         ctx.DrawVolatileBackdropEffect(new Rect(0, 0, w, h), new ImmutableBlurEffect(8));
-        using (var green = new SKPaint { Color = SKColors.Green })
-            surface.Canvas.DrawRect(new SKRect(2, 2, 8, 8), green);
-        surface.Canvas.Flush();
+        using (var green = new SkPaint { Color = new SkColor(0xFF008000) })
+            surface.Canvas.DrawRect(new SkRect { Left = 2, Top = 2, Right = 8, Bottom = 8 }, green);
 
         // The content sits on top of the blurred backdrop.
-        AssertColor(bitmap.GetPixel(5, 5), 0, 128, 0);
+        AssertColor(bitmap.GetColor(5, 5), 0, 128, 0);
 
         // At the seam the blur mixes red and blue.
-        var seam = bitmap.GetPixel(w / 2, h / 2);
-        Assert.InRange((int)seam.Red, 40, 220);
-        Assert.InRange((int)seam.Blue, 40, 220);
+        var seam = bitmap.GetColor(w / 2, h / 2);
+        Assert.InRange((int)seam.R, 40, 220);
+        Assert.InRange((int)seam.B, 40, 220);
 
         // Well away from the seam it stays (nearly) pure.
-        var left = bitmap.GetPixel(w / 4, h / 2);
-        Assert.True(left.Red > 200 && left.Blue < 40, $"left={left}");
-        var right = bitmap.GetPixel(3 * w / 4, h / 2);
-        Assert.True(right.Blue > 200 && right.Red < 40, $"right={right}");
+        var left = bitmap.GetColor(w / 4, h / 2);
+        Assert.True(left.R > 200 && left.B < 40, $"left={left}");
+        var right = bitmap.GetColor(3 * w / 4, h / 2);
+        Assert.True(right.B > 200 && right.R < 40, $"right={right}");
     }
 
     [Fact]
@@ -104,16 +103,15 @@ public class DrawingContextImplBackdropTests
         var destRect = new Rect(0, 0, w, h).TransformToAABB(inverse); // the whole surface
 
         ctx.DrawVolatileBackdropEffect(destRect, new ImmutableBlurEffect(8));
-        surface.Canvas.Flush();
 
         // The blur is in the right place: mixed at the seam, mostly one colour in each half.
-        var seam = bitmap.GetPixel(w / 2, h / 2);
-        Assert.InRange((int)seam.Red, 40, 220);
-        Assert.InRange((int)seam.Blue, 40, 220);
-        var left = bitmap.GetPixel(w / 4, h / 2);
-        Assert.True(left.Red > 150 && left.Blue < 90, $"left={left}");
-        var right = bitmap.GetPixel(3 * w / 4, h / 2);
-        Assert.True(right.Blue > 150 && right.Red < 90, $"right={right}");
+        var seam = bitmap.GetColor(w / 2, h / 2);
+        Assert.InRange((int)seam.R, 40, 220);
+        Assert.InRange((int)seam.B, 40, 220);
+        var left = bitmap.GetColor(w / 4, h / 2);
+        Assert.True(left.R > 150 && left.B < 90, $"left={left}");
+        var right = bitmap.GetColor(3 * w / 4, h / 2);
+        Assert.True(right.B > 150 && right.R < 90, $"right={right}");
     }
 
     [Fact]
@@ -133,16 +131,15 @@ public class DrawingContextImplBackdropTests
         // through the blur.
         ctx.DrawRetainedBackdropEffect(snapshot, new PixelRect(0, 0, w, h), new[] { new PixelRect(0, 0, w, h) },
             new ImmutableBlurEffect(8), destRect);
-        surface.Canvas.Flush();
 
         // The seam can only be mixed if the snapshot had the split in it.
-        var seam = bitmap.GetPixel(w / 2, h / 2);
-        Assert.InRange((int)seam.Red, 40, 220);
-        Assert.InRange((int)seam.Blue, 40, 220);
-        var left = bitmap.GetPixel(w / 4, h / 2);
-        Assert.True(left.Red > 200 && left.Blue < 40, $"left={left}");
-        var right = bitmap.GetPixel(3 * w / 4, h / 2);
-        Assert.True(right.Blue > 200 && right.Red < 40, $"right={right}");
+        var seam = bitmap.GetColor(w / 2, h / 2);
+        Assert.InRange((int)seam.R, 40, 220);
+        Assert.InRange((int)seam.B, 40, 220);
+        var left = bitmap.GetColor(w / 4, h / 2);
+        Assert.True(left.R > 200 && left.B < 40, $"left={left}");
+        var right = bitmap.GetColor(3 * w / 4, h / 2);
+        Assert.True(right.B > 200 && right.R < 40, $"right={right}");
     }
 
     [Fact]
@@ -157,20 +154,17 @@ public class DrawingContextImplBackdropTests
         var destRect = new Rect(0, 0, size, size);
 
         // Refresh the snapshot with red.
-        surface.Canvas.Clear(SKColors.Red);
-        surface.Canvas.Flush();
+        surface.Canvas.Clear(SkColors.Red);
         var cacheBounds = new PixelRect(0, 0, size, size);
         ctx.DrawRetainedBackdropEffect(snapshot, cacheBounds, new[] { cacheBounds },
             new ImmutableBlurEffect(0), destRect);
 
         // Make the surface blue, then draw without dirty rects: the snapshot is still red.
-        surface.Canvas.Clear(SKColors.Blue);
-        surface.Canvas.Flush();
+        surface.Canvas.Clear(SkColors.Blue);
         ctx.DrawRetainedBackdropEffect(snapshot, cacheBounds, Array.Empty<PixelRect>(), new ImmutableBlurEffect(0),
             destRect);
-        surface.Canvas.Flush();
 
-        AssertColor(bitmap.GetPixel(size / 2, size / 2), 255, 0, 0); // red: no refresh
+        AssertColor(bitmap.GetColor(size / 2, size / 2), 255, 0, 0); // red: no refresh
     }
 
     [Fact]
@@ -190,10 +184,9 @@ public class DrawingContextImplBackdropTests
         using var snapshot = ctx.CreateBackdropSnapshot(new PixelSize(w, h));
         ctx.DrawRetainedBackdropEffect(snapshot, new PixelRect(0, 0, w, h), new[] { new PixelRect(0, 0, w, h) },
             new ImmutableBlurEffect(0), destRect);
-        surface.Canvas.Flush();
 
-        AssertColor(bitmap.GetPixel(w / 4, h / 2), 255, 0, 0);     // refreshed and drawn in place
-        AssertColor(bitmap.GetPixel(3 * w / 4, h / 2), 0, 0, 255);
+        AssertColor(bitmap.GetColor(w / 4, h / 2), 255, 0, 0);     // refreshed and drawn in place
+        AssertColor(bitmap.GetColor(3 * w / 4, h / 2), 0, 0, 255);
     }
 
     [Theory]
@@ -208,18 +201,17 @@ public class DrawingContextImplBackdropTests
 
         // A red square on a transparent surface. The backdrop bounds are (5,5)-(25,25), the shadow is offset
         // by 8.
-        surface.Canvas.Clear(SKColors.Transparent);
-        using (var p = new SKPaint { Color = SKColors.Red })
-            surface.Canvas.DrawRect(new SKRect(10, 10, 20, 20), p);
-        surface.Canvas.Flush();
+        surface.Canvas.Clear(SkColors.Transparent);
+        using (var p = new SkPaint { Color = SkColors.Red })
+            surface.Canvas.DrawRect(new SkRect { Left = 10, Top = 10, Right = 20, Bottom = 20 }, p);
 
         DrawBackdrop(ctx, retained, new ImmutableDropShadowEffect(8, 8, 0, Colors.Black, 1),
             new PixelRect(5, 5, 20, 20));
 
-        AssertColor(bitmap.GetPixel(15, 15), 255, 0, 0); // the square stays on top of its shadow
-        var shadow = bitmap.GetPixel(23, 23);
-        Assert.True(shadow.Alpha == 255 && shadow.Red < 10, $"shadow={shadow}");
-        Assert.Equal(0, bitmap.GetPixel(27, 27).Alpha); // the shadow is clipped to the backdrop bounds
+        AssertColor(bitmap.GetColor(15, 15), 255, 0, 0); // the square stays on top of its shadow
+        var shadow = bitmap.GetColor(23, 23);
+        Assert.True(shadow.A == 255 && shadow.R < 10, $"shadow={shadow}");
+        Assert.Equal(0, bitmap.GetColor(27, 27).A); // the shadow is clipped to the backdrop bounds
     }
 
     [Theory]
@@ -232,8 +224,7 @@ public class DrawingContextImplBackdropTests
         using var surface = CreateSurface(bitmap);
         using var ctx = CreateContext(surface);
 
-        surface.Canvas.Clear(SKColors.White);
-        surface.Canvas.Flush();
+        surface.Canvas.Clear(SkColors.White);
 
         DrawBackdrop(ctx, retained, new ImmutableDropShadowEffect(8, 8, 2, Colors.Black, 1),
             new PixelRect(5, 5, 20, 20));
@@ -241,7 +232,7 @@ public class DrawingContextImplBackdropTests
         // Opaque backdrop pixels cover their own shadow, and the edges of the bounds cast no shadow outside.
         for (var y = 0; y < size; y++)
         for (var x = 0; x < size; x++)
-            AssertColor(bitmap.GetPixel(x, y), 255, 255, 255);
+            AssertColor(bitmap.GetColor(x, y), 255, 255, 255);
     }
 
     [Theory]
@@ -262,9 +253,9 @@ public class DrawingContextImplBackdropTests
 
         // Just left of the seam the blur is about half red, half blue. At 50% opacity it is mixed equally with
         // the red that is already there.
-        var c = bitmap.GetPixel(w / 2 - 1, h / 2);
-        Assert.InRange((int)c.Red, 170, 215);
-        Assert.InRange((int)c.Blue, 40, 85);
+        var c = bitmap.GetColor(w / 2 - 1, h / 2);
+        Assert.InRange((int)c.R, 170, 215);
+        Assert.InRange((int)c.B, 40, 85);
     }
 
     [Theory]
@@ -278,15 +269,14 @@ public class DrawingContextImplBackdropTests
         using var ctx = CreateContext(surface);
 
         // Red up to the left edge of the backdrop bounds, white inside of them.
-        surface.Canvas.Clear(SKColors.White);
-        using (var p = new SKPaint { Color = SKColors.Red })
-            surface.Canvas.DrawRect(new SKRect(0, 0, 40, h), p);
-        surface.Canvas.Flush();
+        surface.Canvas.Clear(SkColors.White);
+        using (var p = new SkPaint { Color = SkColors.Red })
+            surface.Canvas.DrawRect(new SkRect { Left = 0, Top = 0, Right = 40, Bottom = h }, p);
 
         DrawBackdrop(ctx, retained, new ImmutableBlurEffect(8), new PixelRect(40, 10, 30, 20));
 
-        AssertColor(bitmap.GetPixel(39, 20), 255, 0, 0);     // outside: not changed
-        AssertColor(bitmap.GetPixel(40, 20), 255, 255, 255); // inside: no red from outside
+        AssertColor(bitmap.GetColor(39, 20), 255, 0, 0);     // outside: not changed
+        AssertColor(bitmap.GetColor(40, 20), 255, 255, 255); // inside: no red from outside
     }
 
     [Fact]
@@ -296,18 +286,17 @@ public class DrawingContextImplBackdropTests
         // Each vertical edge is in the middle of a stripe, so the mirrored content continues the stripes.
         var bounds = new PixelRect(41, 10, 30, 20);
 
-        SKBitmap Render(bool retained)
+        SkBitmap Render(bool retained)
         {
             var bitmap = CreateBitmap(w, h);
             using var surface = CreateSurface(bitmap);
             using var ctx = CreateContext(surface);
 
             // 2px black/white stripes. Both modes see the content mirrored at the edges of the bounds.
-            surface.Canvas.Clear(SKColors.White);
-            using (var p = new SKPaint { Color = SKColors.Black })
+            surface.Canvas.Clear(SkColors.White);
+            using (var p = new SkPaint { Color = SkColors.Black })
                 for (var x = 0; x < w; x += 4)
-                    surface.Canvas.DrawRect(new SKRect(x, 0, x + 2, h), p);
-            surface.Canvas.Flush();
+                    surface.Canvas.DrawRect(new SkRect { Left = x, Top = 0, Right = x + 2, Bottom = h }, p);
 
             DrawBackdrop(ctx, retained, new ImmutableBlurEffect(8), bounds);
             return bitmap;
@@ -319,8 +308,8 @@ public class DrawingContextImplBackdropTests
         for (var y = bounds.Y; y < bounds.Bottom; y++)
         for (var x = bounds.X; x < bounds.Right; x++)
         {
-            var expected = volatileResult.GetPixel(x, y);
-            AssertColor(retainedResult.GetPixel(x, y), expected.Red, expected.Green, expected.Blue);
+            var expected = volatileResult.GetColor(x, y);
+            AssertColor(retainedResult.GetColor(x, y), expected.R, expected.G, expected.B);
             // The blur of the stripes is the average also at the edges. Repeated edge pixels would not give that.
             AssertColor(expected, 127, 127, 127, tolerance: 14);
         }
@@ -351,32 +340,33 @@ public class DrawingContextImplBackdropTests
         }
         else
             ctx.DrawVolatileBackdropEffect(destRect, effect);
-
-        ctx.Canvas.Flush();
     }
 
-    private static SKBitmap CreateBitmap(int w, int h) =>
-        new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+    private static SkBitmap CreateBitmap(int w, int h)
+    {
+        var bitmap = new SkBitmap();
+        Assert.True(bitmap.TryAllocPixels(new SkImageInfo(w, h, SkColorType.BGRA_8888, SkAlphaType.Premul)));
+        return bitmap;
+    }
 
-    private static SKSurface CreateSurface(SKBitmap bitmap) =>
-        SKSurface.Create(bitmap.Info, bitmap.GetPixels(), bitmap.RowBytes);
+    private static SkSurface CreateSurface(SkBitmap bitmap) =>
+        SkSurfaces.WrapPixels(bitmap.Info, bitmap.Pixels, bitmap.RowBytes)!;
 
-    private static DrawingContextImpl CreateContext(SKSurface surface) =>
+    private static DrawingContextImpl CreateContext(SkSurface surface) =>
         new DrawingContextImpl(new DrawingContextImpl.CreateInfo { Surface = surface, Dpi = new Vector(96, 96) });
 
-    private static void DrawSplit(SKSurface surface, int w, int h)
+    private static void DrawSplit(SkSurface surface, int w, int h)
     {
-        surface.Canvas.Clear(SKColors.Red);
-        using (var p = new SKPaint { Color = SKColors.Blue })
-            surface.Canvas.DrawRect(new SKRect(w / 2, 0, w, h), p);
-        surface.Canvas.Flush();
+        surface.Canvas.Clear(SkColors.Red);
+        using (var p = new SkPaint { Color = SkColors.Blue })
+            surface.Canvas.DrawRect(new SkRect { Left = w / 2, Top = 0, Right = w, Bottom = h }, p);
     }
 
-    private static void AssertColor(SKColor actual, byte r, byte g, byte b, int tolerance = 4)
+    private static void AssertColor(SkColor actual, byte r, byte g, byte b, int tolerance = 4)
     {
-        Assert.InRange(actual.Red, Clamp(r - tolerance), Clamp(r + tolerance));
-        Assert.InRange(actual.Green, Clamp(g - tolerance), Clamp(g + tolerance));
-        Assert.InRange(actual.Blue, Clamp(b - tolerance), Clamp(b + tolerance));
+        Assert.InRange(actual.R, Clamp(r - tolerance), Clamp(r + tolerance));
+        Assert.InRange(actual.G, Clamp(g - tolerance), Clamp(g + tolerance));
+        Assert.InRange(actual.B, Clamp(b - tolerance), Clamp(b + tolerance));
 
         static byte Clamp(int v) => (byte)(v < 0 ? 0 : v > 255 ? 255 : v);
     }

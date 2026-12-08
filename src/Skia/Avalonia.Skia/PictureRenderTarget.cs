@@ -1,25 +1,26 @@
 using System;
 using Avalonia.Platform;
 using Avalonia.Reactive;
-using SkiaSharp;
+using NSkia;
+using NSkia.Gpu.Ganesh;
 
 namespace Avalonia.Skia;
 
 internal class PictureRenderTarget : IDisposable
 {
     private readonly ISkiaGpu? _gpu;
-    private readonly GRContext? _grContext;
+    private readonly GrDirectContext? _grContext;
     private readonly Vector _dpi;
-    private SKPicture? _picture;
+    private SkPicture? _picture;
 
-    public PictureRenderTarget(ISkiaGpu? gpu, GRContext? grContext, Vector dpi)
+    public PictureRenderTarget(ISkiaGpu? gpu, GrDirectContext? grContext, Vector dpi)
     {
         _gpu = gpu;
         _grContext = grContext;
         _dpi = dpi;
     }
 
-    public SKPicture GetPicture()
+    public SkPicture GetPicture()
     {
         var rv = _picture ?? throw new InvalidOperationException();
         _picture = null;
@@ -30,9 +31,9 @@ internal class PictureRenderTarget : IDisposable
     {
         if (scaleToDpi)
             size *= (_dpi / 96);
-        var recorder = new SKPictureRecorder();
-        var canvas = recorder.BeginRecording(new SKRect(0, 0, (float)size.Width,
-            (float)size.Height));
+        var recorder = new SkPictureRecorder();
+        var canvas = recorder.BeginRecording(SkRect.MakeWH((float)size.Width,
+            (float)size.Height))!;
         
         canvas.RestoreToCount(-1);
         canvas.ResetMatrix();
@@ -48,8 +49,7 @@ internal class PictureRenderTarget : IDisposable
         };
         return new DrawingContextImpl(createInfo, Disposable.Create(() =>
         {
-            _picture = recorder.EndRecording();
-            canvas.Dispose();
+            _picture = recorder.FinishRecordingAsPicture();
             recorder.Dispose();
         }));
     }

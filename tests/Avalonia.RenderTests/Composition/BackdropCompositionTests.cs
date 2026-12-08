@@ -10,12 +10,12 @@ using Avalonia.Rendering.Composition.Server;
 using Avalonia.Skia.Helpers;
 using Avalonia.Threading;
 using Avalonia.UnitTests;
-using SkiaSharp;
+using NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.RenderTests;
 
-// Backdrop effects drawn by the real compositor and Skia into an SKBitmap framebuffer.
+// Backdrop effects drawn by the real compositor and Skia into an SkBitmap framebuffer.
 // The tests need no reference images. A partial redraw is compared with a full redraw of the same final
 // state by a new compositor. Erasing the framebuffer between frames, while reporting it as retained, shows
 // which pixels a frame redrew. CPU rendering makes the blur deterministic.
@@ -43,20 +43,22 @@ public class BackdropCompositionTests : TestBase
     private static ImmutableDropShadowEffect DropShadow(double offset, double blur) =>
         new(offset, offset, blur, Colors.Black, 1);
 
-    private static bool IsPainted(SKColor c) => c.Alpha != 0;
+    private static bool IsPainted(SkColor c) => c.A != 0;
 
     // The frames are almost the same as their full redraw reference, so a real difference is far above this.
     private const double AllowedError = 0.022;
 
-    private static SKBitmap ToUnpremulRgba(SKBitmap bmp)
+    private static SkBitmap ToUnpremulRgba(SkBitmap bmp)
     {
-        var converted = new SKBitmap(
-            new SKImageInfo(bmp.Width, bmp.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul));
-        bmp.PeekPixels().ReadPixels(converted.Info, converted.GetPixels(), converted.RowBytes);
+        var converted = new SkBitmap();
+        if (!converted.TryAllocPixels(new SkImageInfo(bmp.Width, bmp.Height, SkColorType.RGBA_8888, SkAlphaType.Unpremul)))
+            throw new InvalidOperationException("Unable to allocate the bitmap.");
+        bmp.PeekPixels(out var pixmap);
+        pixmap.ReadPixels(converted.Info, converted.Pixels, converted.RowBytes);
         return converted;
     }
 
-    private static void AssertSimilar(SKBitmap actual, SKBitmap reference)
+    private static void AssertSimilar(SkBitmap actual, SkBitmap reference)
     {
         using var a = ToUnpremulRgba(actual);
         using var b = ToUnpremulRgba(reference);
@@ -291,11 +293,11 @@ public class BackdropCompositionTests : TestBase
 
         // (60,100) is inside the diamond: the edge is blurred there.
         var inside = h.Px(60, 100);
-        Assert.InRange((int)inside.Red, 60, 200);
+        Assert.InRange((int)inside.R, 60, 200);
 
         // (58..61, 55) is inside the AABB of the diamond but outside of the diamond: the edge stays hard.
-        Assert.True(h.Px(58, 55).Red < 10, $"left={h.Px(58, 55)}");
-        Assert.True(h.Px(61, 55).Red > 245, $"right={h.Px(61, 55)}");
+        Assert.True(h.Px(58, 55).R < 10, $"left={h.Px(58, 55)}");
+        Assert.True(h.Px(61, 55).R > 245, $"right={h.Px(61, 55)}");
     }
 
     [Theory]
@@ -336,7 +338,7 @@ public class BackdropCompositionTests : TestBase
         {
             var expected = reference.Px(x, 80);
             var actual = h.Px(x, 80);
-            Assert.True(Math.Abs(expected.Green - actual.Green) <= 8, $"x={x}: expected {expected}, actual {actual}");
+            Assert.True(Math.Abs(expected.G - actual.G) <= 8, $"x={x}: expected {expected}, actual {actual}");
         }
     }
 
@@ -418,9 +420,9 @@ public class BackdropCompositionTests : TestBase
         h.Frame();
 
         var edge = h.Px(100, 100);
-        Assert.InRange((int)edge.Red, 60, 200);
+        Assert.InRange((int)edge.R, 60, 200);
         // Outside of the layout rect the edge stays hard.
-        Assert.True(h.Px(98, 30).Red < 10 && h.Px(101, 30).Red > 245, $"{h.Px(98, 30)} {h.Px(101, 30)}");
+        Assert.True(h.Px(98, 30).R < 10 && h.Px(101, 30).R > 245, $"{h.Px(98, 30)} {h.Px(101, 30)}");
     }
 
     // Stripes behind a backdrop visual that is much taller than the 200x200 target.
@@ -452,7 +454,7 @@ public class BackdropCompositionTests : TestBase
         Assert.Equal(new PixelRect(40, 20, 120, 180), snapshot!.Bounds);
 
         var blurred = h.Px(100, 60); // stripes are blurred to grey
-        Assert.InRange((int)blurred.Red, 60, 220);
+        Assert.InRange((int)blurred.R, 60, 220);
     }
 
     [Fact]
@@ -496,9 +498,9 @@ public class BackdropCompositionTests : TestBase
         {
             var expected = volatileFixture.Px(x, 199);
             var actual = retained.Px(x, 199);
-            Assert.True(Math.Abs(expected.Red - actual.Red) <= 8, $"x={x}: volatile {expected}, retained {actual}");
+            Assert.True(Math.Abs(expected.R - actual.R) <= 8, $"x={x}: volatile {expected}, retained {actual}");
             var above = retained.Px(x, 170);
-            Assert.True(Math.Abs(above.Red - actual.Red) <= 8, $"x={x}: row 170 {above}, row 199 {actual}");
+            Assert.True(Math.Abs(above.R - actual.R) <= 8, $"x={x}: row 170 {above}, row 199 {actual}");
         }
     }
 
@@ -525,7 +527,7 @@ public class BackdropCompositionTests : TestBase
         Assert.Equal(new PixelRect(10, 10, 80, 90), snapshot!.Bounds);
 
         var edge = h.Px(70, 60); // the red/blue edge at layer x = 50 is blurred
-        Assert.True(edge.Red > 30 && edge.Blue > 30, $"edge={edge}");
+        Assert.True(edge.R > 30 && edge.B > 30, $"edge={edge}");
     }
 
     [Fact]
@@ -630,8 +632,9 @@ public class BackdropCompositionTests : TestBase
 
         // Draw the server tree into a context without a surface (as for PDF or picture recording): the backdrop
         // effect is skipped without an exception.
-        using var bitmap = new SKBitmap(200, 200, SKColorType.Rgba8888, SKAlphaType.Premul);
-        using var canvas = new SKCanvas(bitmap);
+        using var bitmap = new SkBitmap();
+        Assert.True(bitmap.TryAllocPixels(new SkImageInfo(200, 200, SkColorType.RGBA_8888, SkAlphaType.Premul)));
+        using var canvas = new SkCanvas(bitmap);
         var ctx = (IDrawingContextImpl)DrawingContextHelper.WrapSkiaCanvas(canvas, new Vector(96, 96));
         Assert.False(((IDrawingContextImplWithBackdropSupport)ctx).SupportsBackdrop);
 
@@ -697,10 +700,10 @@ public class BackdropCompositionTests : TestBase
         // The split was read through the intermediate layer and blurred: the split column (root x 100) is a
         // red/blue mix, and some colour has spread a few pixels into each half.
         var seam = h.Px(100, 100);
-        Assert.InRange((int)seam.Red, 40, 220);
-        Assert.InRange((int)seam.Blue, 40, 220);
-        Assert.True(h.Px(98, 100).Blue > 30, $"blur should bleed blue left of the seam, got {h.Px(98, 100)}");
-        Assert.True(h.Px(102, 100).Red > 30, $"blur should bleed red right of the seam, got {h.Px(102, 100)}");
+        Assert.InRange((int)seam.R, 40, 220);
+        Assert.InRange((int)seam.B, 40, 220);
+        Assert.True(h.Px(98, 100).B > 30, $"blur should bleed blue left of the seam, got {h.Px(98, 100)}");
+        Assert.True(h.Px(102, 100).R > 30, $"blur should bleed red right of the seam, got {h.Px(102, 100)}");
     }
 
     [Fact]
@@ -729,8 +732,8 @@ public class BackdropCompositionTests : TestBase
         Assert.NotNull(inner.Server.BackdropState);
         Assert.NotNull(inner.Server.BackdropState!.Aabb);
         AssertSimilar(h.Fb, reference.Fb);
-        Assert.True(h.Px(98, 100).Red > 200 && h.Px(98, 100).Blue < 40, $"seam must stay hard, got {h.Px(98, 100)}");
-        Assert.True(h.Px(102, 100).Blue > 200 && h.Px(102, 100).Red < 40, $"seam must stay hard, got {h.Px(102, 100)}");
+        Assert.True(h.Px(98, 100).R > 200 && h.Px(98, 100).B < 40, $"seam must stay hard, got {h.Px(98, 100)}");
+        Assert.True(h.Px(102, 100).B > 200 && h.Px(102, 100).R < 40, $"seam must stay hard, got {h.Px(102, 100)}");
     }
 
     [Fact]
@@ -747,12 +750,12 @@ public class BackdropCompositionTests : TestBase
         h.Frame();
 
         var seam = h.Px(100, 100); // on the split, inside the backdrop bounds
-        Assert.InRange((int)seam.Red, 40, 220);
-        Assert.InRange((int)seam.Blue, 40, 220);
+        Assert.InRange((int)seam.R, 40, 220);
+        Assert.InRange((int)seam.B, 40, 220);
 
         // Outside of the backdrop bounds the split stays hard.
         var hardRed = h.Px(60, 20);
-        Assert.True(hardRed.Red > 200 && hardRed.Blue < 40, $"expected pure red outside AABB, got {hardRed}");
+        Assert.True(hardRed.R > 200 && hardRed.B < 40, $"expected pure red outside AABB, got {hardRed}");
     }
 
     [Fact]
@@ -784,8 +787,8 @@ public class BackdropCompositionTests : TestBase
         Assert.Null(empty.Server.BackdropState!.Aabb);        // no content, no bounds
 
         var seam = h.Px(100, 100);
-        Assert.InRange((int)seam.Red, 40, 220);
-        Assert.InRange((int)seam.Blue, 40, 220);
+        Assert.InRange((int)seam.R, 40, 220);
+        Assert.InRange((int)seam.B, 40, 220);
     }
 
     // A visual with a bitmap cache. Inside it: a red/blue pattern and a retained blur backdrop visual, which
@@ -823,12 +826,12 @@ public class BackdropCompositionTests : TestBase
 
         // The backdrop visual blurred the bitmap cache layer: the split is mixed, the halves are not.
         var seam = h.Px(80, 80);
-        Assert.InRange((int)seam.Red, 40, 220);
-        Assert.InRange((int)seam.Blue, 40, 220);
+        Assert.InRange((int)seam.R, 40, 220);
+        Assert.InRange((int)seam.B, 40, 220);
         var red = h.Px(35, 80);
-        Assert.True(red.Red > 180 && red.Blue < 60, $"expected red-dominant inside the cache blur, got {red}");
+        Assert.True(red.R > 180 && red.B < 60, $"expected red-dominant inside the cache blur, got {red}");
         var blue = h.Px(125, 80);
-        Assert.True(blue.Blue > 180 && blue.Red < 60, $"expected blue-dominant inside the cache blur, got {blue}");
+        Assert.True(blue.B > 180 && blue.R < 60, $"expected blue-dominant inside the cache blur, got {blue}");
 
         // The whole frame equals a full redraw of the same scene.
         AssertSimilar(h.Fb, reference.Fb);
@@ -903,9 +906,9 @@ public class BackdropCompositionTests : TestBase
         h.Frame();
 
         var square = h.Px(80, 80);
-        Assert.True(square.Red > 250 && square.Green < 5, $"square={square}");
+        Assert.True(square.R > 250 && square.G < 5, $"square={square}");
         var shadow = h.Px(105, 105); // the shadow of the square covers 90..120
-        Assert.True(shadow.Alpha == 255 && shadow.Red < 5, $"shadow={shadow}");
+        Assert.True(shadow.A == 255 && shadow.R < 5, $"shadow={shadow}");
         Assert.False(IsPainted(h.Px(115, 115)), "shadow drawn outside the backdropVisual bounds");
         Assert.False(IsPainted(h.Px(60, 60)), "shadow drawn where the backdropVisual has nothing to shadow");
     }
@@ -986,7 +989,7 @@ public class BackdropCompositionTests : TestBase
         h.Frame();
 
         var child = h.Px(105, 105);
-        Assert.True(child.Green > 100 && child.Alpha == 255, $"child={child}");
+        Assert.True(child.G > 100 && child.A == 255, $"child={child}");
     }
 
     [Fact]
@@ -995,10 +998,11 @@ public class BackdropCompositionTests : TestBase
         // The public Visual.BackdropEffect and BackdropEffectCache properties on a control, drawn by the real
         // compositor and Skia. Checked by pixel, without a reference image.
         const int size = 200;
-        using var fb = new SKBitmap(size, size, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var fb = new SkBitmap();
+        Assert.True(fb.TryAllocPixels(new SkImageInfo(size, size, SkColorType.RGBA_8888, SkAlphaType.Premul)));
 
-        ILockedFramebuffer LockFb() => new LockedFramebuffer(fb.GetAddress(0, 0), new(fb.Width, fb.Height),
-            fb.RowBytes, new Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Premul, null);
+        ILockedFramebuffer LockFb() => new LockedFramebuffer(fb.Pixels, new(fb.Width, fb.Height),
+            (int)fb.RowBytes, new Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Premul, null);
         IFramebufferRenderTarget rt = new FuncFramebufferRenderTarget((_, out props) =>
         {
             props = new() { PreviousFrameIsRetained = false };
@@ -1052,9 +1056,9 @@ public class BackdropCompositionTests : TestBase
         }
 
         // Drawn through the compositor: the red content shows through the overlay.
-        var center = fb.GetPixel(size / 2, size / 2);
-        Assert.NotEqual((byte)0, center.Alpha);
-        Assert.True(center.Red > 100, $"expected red-dominant content behind the backdropVisual, got {center}");
+        var center = fb.GetColor(size / 2, size / 2);
+        Assert.NotEqual((byte)0, center.A);
+        Assert.True(center.R > 100, $"expected red-dominant content behind the backdropVisual, got {center}");
     }
 }
 #endif

@@ -7,7 +7,7 @@ using Avalonia.Media;
 using Avalonia.Media.Fonts;
 using Avalonia.Platform;
 using Avalonia.Skia;
-using SkiaSharp;
+using NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.RenderTests
@@ -174,11 +174,10 @@ namespace Avalonia.Skia.RenderTests
             using var memory = new MemoryStream();
             stream.CopyTo(memory);
             // Copy the bytes into Skia-owned memory so the typeface's table reads keep
-            // working after the source stream is disposed. SKTypeface.FromStream's
-            // lifetime story varies by font; SKData.CreateCopy is bulletproof.
-            var skData = SKData.CreateCopy(memory.ToArray());
-            var skTypeface = SKTypeface.FromData(skData)
-                ?? throw new InvalidOperationException("SkiaSharp failed to load the font.");
+            // working after the source stream is disposed.
+            using var skData = SkData.MakeWithCopy(memory.GetBuffer().AsSpan(0, (int)memory.Length));
+            var skTypeface = SkFontMgr.Default.MakeFromData(skData)
+                ?? throw new InvalidOperationException("Skia failed to load the font.");
             return new GlyphTypeface(new SkiaTypeface(skTypeface, FontSimulations.None));
         }
 

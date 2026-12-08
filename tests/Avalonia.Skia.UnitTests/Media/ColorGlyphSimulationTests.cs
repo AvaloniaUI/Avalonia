@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
-using SkiaSharp;
+using NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests.Media
@@ -73,9 +73,9 @@ namespace Avalonia.Skia.UnitTests.Media
 
         private static GlyphTypeface CreateTypeface(string familyName, FontSimulations simulations)
         {
-            var skTypeface = SKTypeface.FromFamilyName(familyName);
+            var skTypeface = SkFontMgr.Default.LegacyMakeTypeface(familyName, SkFontStyle.Normal())!;
 
-            Assert.Equal(familyName, skTypeface.FamilyName);
+            Assert.Equal(familyName, SkiaTypeface.GetFamilyName(skTypeface));
 
             return new GlyphTypeface(new SkiaTypeface(skTypeface, simulations), simulations);
         }
@@ -98,26 +98,28 @@ namespace Avalonia.Skia.UnitTests.Media
             return glyphs;
         }
 
-        private static SKBitmap Render(GlyphTypeface typeface, string text)
+        private static SkBitmap Render(GlyphTypeface typeface, string text)
         {
-            var bitmap = new SKBitmap(Width, Height);
+            var bitmap = new SkBitmap();
+            Assert.True(bitmap.TryAllocN32Pixels(Width, Height));
 
-            using var canvas = new SKCanvas(bitmap);
-            using var paint = new SKPaint { Color = SKColors.Black };
+            using var canvas = new SkCanvas(bitmap);
+            using var paint = new SkPaint { Color = SkColors.Black };
             using var glyphRun = new GlyphRunImpl(typeface, EmSize, Glyphs(typeface, text), default);
 
             var textOptions = default(TextOptions) with { TextRenderingMode = TextRenderingMode.Antialias };
 
-            canvas.Clear(SKColors.White);
-            canvas.DrawText(glyphRun.GetTextBlob(textOptions, default), 20, 90, paint);
+            canvas.Clear(SkColors.White);
+            canvas.DrawTextBlob(glyphRun.GetTextBlob(textOptions, default), 20, 90, paint);
 
             return bitmap;
         }
 
-        private static bool SamePixels(SKBitmap expected, SKBitmap actual)
-            => expected.GetPixelSpan().SequenceEqual(actual.GetPixelSpan());
+        private static bool SamePixels(SkBitmap expected, SkBitmap actual)
+            => expected.PeekPixels(out var expectedPixels) && actual.PeekPixels(out var actualPixels)
+               && expectedPixels.GetPixelBytes().SequenceEqual(actualPixels.GetPixelBytes());
 
-        private static void AssertSamePixels(SKBitmap expected, SKBitmap actual)
+        private static void AssertSamePixels(SkBitmap expected, SkBitmap actual)
         {
             if (SamePixels(expected, actual))
             {
@@ -134,13 +136,14 @@ namespace Avalonia.Skia.UnitTests.Media
             Assert.Fail($"The glyph run differs from its expected rendering, written to {directory}.");
         }
 
-        private static void Save(SKBitmap bitmap, string path)
+        private static void Save(SkBitmap bitmap, string path)
         {
-            using var image = SKImage.FromBitmap(bitmap);
-            using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+            bitmap.PeekPixels(out var pixmap);
+            using var options = new SkPngEncoder.Options();
+            using var data = SkPngEncoder.Encode(in pixmap, options)!;
             using var file = File.Create(path);
 
-            data.SaveTo(file);
+            file.Write(data.AsReadOnlySpan());
         }
     }
 }

@@ -7,7 +7,7 @@ using System.Linq;
 using Avalonia.Media;
 using Avalonia.Media.Fonts;
 using Avalonia.Platform;
-using SkiaSharp;
+using NSkia;
 
 namespace Avalonia.Skia.UnitTests.Media
 {
@@ -58,11 +58,12 @@ namespace Avalonia.Skia.UnitTests.Media
                     try
                     {
                         using var stream = assetLoader.Open(fontAsset);
-                        using var sk = SKTypeface.FromStream(stream);
+                        using var data = SkDataHelper.FromStream(stream);
+                        using var sk = SkFontMgr.Default.MakeFromData(data);
 
-                        if (sk != null && !string.IsNullOrEmpty(sk.FamilyName))
+                        if (sk != null && SkiaTypeface.GetFamilyName(sk) is { Length: > 0 } skFamilyName)
                         {
-                            names.Add(sk.FamilyName);
+                            names.Add(skFamilyName);
                         }
                     }
                     catch
@@ -89,10 +90,10 @@ namespace Avalonia.Skia.UnitTests.Media
                 return true;
             }
 
-            var fallback = SKFontManager.Default.MatchCharacter(familyName, (SKFontStyleWeight)fontWeight,
-                (SKFontStyleWidth)fontStretch, (SKFontStyleSlant)fontStyle, _bcp47, codepoint);
+            var fallback = SkFontMgr.Default.MatchFamilyStyleCharacter(familyName,
+                new SkFontStyle((int)fontWeight, (int)fontStretch, (SkFontStyle.Slant)fontStyle), _bcp47, codepoint);
 
-            platformTypeface = new SkiaTypeface(fallback, FontSimulations.None);
+            platformTypeface = new SkiaTypeface(fallback!, FontSimulations.None);
 
             return true;
         }
@@ -107,10 +108,10 @@ namespace Avalonia.Skia.UnitTests.Media
                 return true;
             }
 
-            var skTypeface = SKTypeface.FromFamilyName(familyName,
-                        (SKFontStyleWeight)weight, SKFontStyleWidth.Normal, (SKFontStyleSlant)style);
+            var skTypeface = SkFontMgr.Default.LegacyMakeTypeface(familyName,
+                        new SkFontStyle((int)weight, (int)SkFontStyle.Width.Normal, (SkFontStyle.Slant)style));
 
-            platformTypeface = new SkiaTypeface(skTypeface, FontSimulations.None);
+            platformTypeface = new SkiaTypeface(skTypeface!, FontSimulations.None);
 
             return true;
         }
@@ -118,7 +119,7 @@ namespace Avalonia.Skia.UnitTests.Media
         /// <summary>
         /// The caller owns a returned platform typeface, while the system font collection keeps
         /// owning the typeface of its own glyph typeface, so a face found there is handed out behind
-        /// a typeface that does not own the shared SKTypeface. The faces of that collection are loaded
+        /// a typeface that does not own the shared SkTypeface. The faces of that collection are loaded
         /// from font files, so the platform applied no simulation to them.
         /// </summary>
         private static IPlatformTypeface Share(IPlatformTypeface platformTypeface)
@@ -131,9 +132,10 @@ namespace Avalonia.Skia.UnitTests.Media
 
         public bool TryCreateGlyphTypeface(Stream stream, FontSimulations fontSimulations, [NotNullWhen(true)] out IPlatformTypeface platformTypeface)
         {
-            var skTypeface = SKTypeface.FromStream(stream);
+            using var data = SkDataHelper.FromStream(stream);
+            var skTypeface = SkFontMgr.Default.MakeFromData(data);
 
-            platformTypeface = new SkiaTypeface(skTypeface, fontSimulations);
+            platformTypeface = new SkiaTypeface(skTypeface!, fontSimulations);
 
             return true;
         }
@@ -150,18 +152,24 @@ namespace Avalonia.Skia.UnitTests.Media
                 return true;
             }
 
-            var set = SKFontManager.Default.GetFontStyles(familyName);
+            using var set = SkFontMgr.Default.MatchFamily(familyName);
 
-            if (set.Count == 0)
+            var count = set?.Count() ?? 0;
+
+            if (set is null || count == 0)
             {
                 return false;
             }
 
-            var typefaces = new List<Typeface>(set.Count);
+            var typefaces = new List<Typeface>(count);
 
-            foreach (var fontStyle in set)
+            for (var i = 0; i < count; i++)
             {
-                typefaces.Add(new Typeface(familyName, fontStyle.Slant.ToAvalonia(), (FontWeight)fontStyle.Weight, (FontStretch)fontStyle.Width));
+                var fontStyle = default(SkFontStyle);
+
+                set.GetStyle(i, ref fontStyle, null);
+
+                typefaces.Add(new Typeface(familyName, fontStyle.GetSlant().ToAvalonia(), (FontWeight)fontStyle.GetWeight(), (FontStretch)fontStyle.GetWidth()));
             }
 
             familyTypefaces = typefaces;

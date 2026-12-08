@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using Avalonia.Platform;
 using Avalonia.Platform.Surfaces;
+using NSkia;
+using NSkia.Gpu.Ganesh;
 using SkiaSharp;
 
 namespace Avalonia.Skia
@@ -21,7 +23,7 @@ namespace Avalonia.Skia
         /// </summary>
         /// <param name="surfaces">Surfaces.</param>
         /// <returns>Created render target or <see langword="null"/> if it fails.</returns>
-        ISkiaGpuRenderTarget? TryCreateRenderTarget(IEnumerable<IPlatformRenderSurface> surfaces);
+        INSkiaGpuRenderTarget? TryCreateRenderTarget(IEnumerable<IPlatformRenderSurface> surfaces);
 
         /// <summary>
         /// Checks if a render target can be created for the given surfaces and the preferred surface is ready.
@@ -33,13 +35,13 @@ namespace Avalonia.Skia
         /// </summary>
         /// <param name="size">size in pixels.</param>
         /// <param name="session">An optional custom render session.</param>
-        ISkiaSurface? TryCreateSurface(PixelSize size, ISkiaGpuRenderSession? session);
+        INSkiaSurface? TryCreateSurface(PixelSize size, INSkiaGpuRenderSession? session);
 
         /// <summary>
-        /// Tries to get a <see cref="GRContext"/>.
+        /// Tries to get a <see cref="GrDirectContext"/>.
         /// </summary>
-        /// <returns>A <see cref="GRContext"/>.</returns>
-        IScopedResource<GRContext>? TryGetGrContext();
+        /// <returns>A <see cref="GrDirectContext"/>.</returns>
+        IScopedResource<GrDirectContext>? TryGetGrContext();
     }
     
     public interface ISkiaSurface : IDisposable

@@ -3,58 +3,33 @@ using System.Collections.Generic;
 using Avalonia.Vulkan;
 using Avalonia.Platform;
 using Avalonia.Platform.Surfaces;
-using SkiaSharp;
+using NSkia.Gpu.Ganesh;
+using NSkia.Gpu.Vulkan;
 
 namespace Avalonia.Skia.Vulkan;
 
 internal class VulkanSkiaGpu : ISkiaGpu
 {
     private readonly VulkanSkiaExternalObjectsFeature? _externalObjects;
+    private readonly VulkanBackendContext _backend;
     public IVulkanPlatformGraphicsContext Vulkan { get; private set; }
-    public GRContext GrContext { get; private set; }
+    public GrDirectContext GrContext { get; private set; }
 
     public VulkanSkiaGpu(IVulkanPlatformGraphicsContext vulkan, long? maxResourceBytes, bool? useStencilBuffers)
     {
         Vulkan = vulkan;
-        var device = vulkan.Device;
         using (Vulkan.EnsureCurrent())
         {
-            IntPtr GetProcAddressWrapper(string name, IntPtr instance, IntPtr device)
+            _backend = VulkanSkiaBackend.Create(vulkan);
+            using var options = new GrContextOptions
             {
-                if (device != IntPtr.Zero)
-                {
-                    var addr = Vulkan.Instance.GetDeviceProcAddress(device, name);
-                    if (addr != IntPtr.Zero)
-                        return addr;
-                }
-
-                if (instance != IntPtr.Zero)
-                {
-                    var addr = Vulkan.Instance.GetInstanceProcAddress(instance, name);
-                    if (addr != IntPtr.Zero)
-                        return addr;
-                }
-
-                return Vulkan.Instance.GetInstanceProcAddress(IntPtr.Zero, name);
-            }
-
-            var ctx = new GRVkBackendContext
-            {
-                VkInstance = device.Instance.Handle,
-                VkPhysicalDevice = device.PhysicalDeviceHandle,
-                VkDevice = device.Handle,
-                VkQueue = device.MainQueueHandle,
-                GraphicsQueueIndex = device.GraphicsQueueFamilyIndex,
-                GetProcedureAddress = GetProcAddressWrapper
+                AvoidStencilBuffers = SkiaOptions.ShouldAvoidStencilBuffers(useStencilBuffers)
             };
+            GrContext = GrDirectContexts.MakeVulkan(_backend, options) ??
+                        throw new VulkanException("Unable to create GrContext from IVulkanDevice");
 
-            var avoidStencilBuffers = SkiaOptions.ShouldAvoidStencilBuffers(useStencilBuffers);
-            
-            GrContext = GRContext.CreateVulkan(ctx, new GRContextOptions { AvoidStencilBuffers = avoidStencilBuffers }) ??
-                         throw new VulkanException("Unable to create GrContext from IVulkanDevice");
-            
             if (maxResourceBytes.HasValue)
-                GrContext.SetResourceCacheLimit(maxResourceBytes.Value);
+                GrContext.ResourceCacheLimit = (nuint)maxResourceBytes.Value;
         }
 
         if (vulkan.TryGetFeature<IVulkanContextExternalObjectsFeature>(out var externalObjects))
@@ -73,9 +48,10 @@ internal class VulkanSkiaGpu : ISkiaGpu
             // both of which require external synchronization, i. e. the device lock
             using (Vulkan.EnsureCurrent())
             {
-                GrContext.AbandonContext(true);
+                GrContext.ReleaseResourcesAndAbandonContext();
                 GrContext.Dispose();
             }
+        _backend.Dispose();
         Vulkan.Dispose();
     }
 
@@ -93,7 +69,7 @@ internal class VulkanSkiaGpu : ISkiaGpu
     public IDisposable EnsureCurrent() => Vulkan.EnsureCurrent();
     
     
-    public ISkiaGpuRenderTarget TryCreateRenderTarget(IEnumerable<IPlatformRenderSurface> surfaces)
+    public INSkiaGpuRenderTarget TryCreateRenderTarget(IEnumerable<IPlatformRenderSurface> surfaces)
     {
         var target = Vulkan.CreateRenderTarget(surfaces);
         return new VulkanSkiaRenderTarget(this, target);
@@ -116,8 +92,8 @@ internal class VulkanSkiaGpu : ISkiaGpu
     }
 
     
-    public ISkiaSurface? TryCreateSurface(PixelSize size, ISkiaGpuRenderSession? session) => null;
+    public INSkiaSurface? TryCreateSurface(PixelSize size, INSkiaGpuRenderSession? session) => null;
 
-    public IScopedResource<GRContext> TryGetGrContext() =>
-        ScopedResource<GRContext>.Create(GrContext, EnsureCurrent().Dispose);
+    public IScopedResource<GrDirectContext> TryGetGrContext() =>
+        ScopedResource<GrDirectContext>.Create(GrContext, EnsureCurrent().Dispose);
 }

@@ -8,7 +8,7 @@ using Avalonia.Rendering;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.UnitTests;
-using SkiaSharp;
+using NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.RenderTests;
@@ -20,7 +20,7 @@ internal sealed class FuncFramebufferSurface : IFramebufferPlatformSurface
     public IFramebufferRenderTarget CreateFramebufferRenderTarget() => _cb();
 }
 
-// A compositor that draws into an SKBitmap framebuffer. Tests fill `Canvas` with controls or `Root` with
+// A compositor that draws into an SkBitmap framebuffer. Tests fill `Canvas` with controls or `Root` with
 // composition visuals. `Retained` sets PreviousFrameIsRetained for the next frames.
 internal sealed class FramebufferCompositionFixture : IDisposable
 {
@@ -31,7 +31,7 @@ internal sealed class FramebufferCompositionFixture : IDisposable
 
     public Compositor Compositor { get; }
     public CompositionContainerVisual Root { get; }
-    public SKBitmap Fb { get; }
+    public SkBitmap Fb { get; }
 
     public Canvas Canvas { get; }
 
@@ -45,10 +45,12 @@ internal sealed class FramebufferCompositionFixture : IDisposable
 
         var pxW = (int)Math.Ceiling(width * scaling);
         var pxH = (int)Math.Ceiling(height * scaling);
-        Fb = new SKBitmap(pxW, pxH, SKColorType.Rgba8888, SKAlphaType.Premul);
+        Fb = new SkBitmap();
+        if (!Fb.TryAllocPixels(new SkImageInfo(pxW, pxH, SkColorType.RGBA_8888, SkAlphaType.Premul)))
+            throw new InvalidOperationException("Unable to allocate the framebuffer.");
 
-        ILockedFramebuffer LockFb() => new LockedFramebuffer(Fb.GetAddress(0, 0), new(Fb.Width, Fb.Height),
-            Fb.RowBytes, new Vector(96 * scaling, 96 * scaling), PixelFormat.Rgba8888, AlphaFormat.Premul, null);
+        ILockedFramebuffer LockFb() => new LockedFramebuffer(Fb.Pixels, new(Fb.Width, Fb.Height),
+            (int)Fb.RowBytes, new Vector(96 * scaling, 96 * scaling), PixelFormat.Rgba8888, AlphaFormat.Premul, null);
 
         IFramebufferRenderTarget rt = new FuncFramebufferRenderTarget((_, out props) =>
         {
@@ -79,7 +81,7 @@ internal sealed class FramebufferCompositionFixture : IDisposable
     }
 
     public void Retained(bool value) => _retained = value;
-    public void Erase() => Fb.Erase(SKColor.Empty);
+    public void Erase() => Fb.EraseColor(SkColors.Transparent);
 
     public void Frame()
     {
@@ -88,7 +90,7 @@ internal sealed class FramebufferCompositionFixture : IDisposable
         _timer.TriggerTick();
     }
 
-    public SKColor Px(int x, int y) => Fb.GetPixel(x, y);
+    public SkColor Px(int x, int y) => Fb.GetColor(x, y);
 
     public void Dispose()
     {

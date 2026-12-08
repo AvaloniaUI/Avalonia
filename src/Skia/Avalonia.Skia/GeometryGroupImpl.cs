@@ -1,7 +1,8 @@
 using System.Collections.Generic;
 using Avalonia.Media;
 using Avalonia.Platform;
-using SkiaSharp;
+using Avalonia.Skia.Helpers;
+using NSkia;
 
 namespace Avalonia.Skia
 {
@@ -12,51 +13,49 @@ namespace Avalonia.Skia
     {
         public GeometryGroupImpl(FillRule fillRule, IReadOnlyList<IGeometryImpl> children)
         {
-            var fillType = fillRule == FillRule.NonZero ? SKPathFillType.Winding : SKPathFillType.EvenOdd;
+            var fillType = fillRule == FillRule.NonZero ? SkPathFillType.Winding : SkPathFillType.EvenOdd;
             var count = children.Count;
-            
-            var stroke = new SKPath
-            {
-                FillType = fillType
-            };
-            
-            bool requiresFillPass = false;
-            for (var i = 0; i < count; ++i)
-            {
-                if (children[i] is GeometryImpl geo)
-                {
-                    if (geo.StrokePath != null)
-                        stroke.AddPath(geo.StrokePath);
-                    if (!ReferenceEquals(geo.StrokePath, geo.FillPath))
-                        requiresFillPass = true;
-                }
-            }
-            
-            StrokePath = CachePathBounds(stroke);
-            
-            if (requiresFillPass)
-            {
-                var fill = new SKPath
-                {
-                    FillType = fillType
-                };
 
+            SkPath stroke;
+            using (var strokeBuilder = new SkPathBuilder(fillType))
+            {
+                bool requiresFillPass = false;
                 for (var i = 0; i < count; ++i)
                 {
-                    if (children[i] is GeometryImpl { FillPath: { } fillPath })
-                        fill.AddPath(fillPath);
+                    if (children[i] is GeometryImpl geo)
+                    {
+                        if (geo.StrokePath != null)
+                            strokeBuilder.AddPath(geo.StrokePath);
+                        if (!ReferenceEquals(geo.StrokePath, geo.FillPath))
+                            requiresFillPass = true;
+                    }
                 }
 
-                FillPath = CachePathBounds(fill);
-            }
-            else
-                FillPath = stroke;
+                // The detached path keeps the builder's fill type.
+                stroke = strokeBuilder.Detach();
+                StrokePath = CachePathBounds(stroke);
 
-            Bounds = stroke.TightBounds.ToAvaloniaRect();
+                if (requiresFillPass)
+                {
+                    using var fillBuilder = new SkPathBuilder(fillType);
+
+                    for (var i = 0; i < count; ++i)
+                    {
+                        if (children[i] is GeometryImpl { FillPath: { } fillPath })
+                            fillBuilder.AddPath(fillPath);
+                    }
+
+                    FillPath = CachePathBounds(fillBuilder.Detach());
+                }
+                else
+                    FillPath = stroke;
+            }
+
+            Bounds = SKPathHelper.GetTightBounds(stroke).ToAvaloniaRect();
         }
 
         public override Rect Bounds { get; }
-        public override SKPath StrokePath { get; }
-        public override SKPath FillPath { get; }
+        public override SkPath StrokePath { get; }
+        public override SkPath FillPath { get; }
     }
 }

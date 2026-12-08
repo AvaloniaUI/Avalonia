@@ -1,12 +1,11 @@
-﻿using System.Collections.Concurrent;
-using SkiaSharp;
+﻿using NSkia;
 
 namespace Avalonia.Skia
 {
     /// <summary>
-    /// Cache for SKTextBlobBuilder.
+    /// Cache for SkTextBlobBuilder.
     /// </summary>
-    internal class SKTextBlobBuilderCache : SKCacheBase<SKTextBlobBuilder, SKTextBlobBuilderCache>
+    internal class SKTextBlobBuilderCache : SKCacheBase<SkTextBlobBuilder, SKTextBlobBuilderCache>
     {
 
     }
