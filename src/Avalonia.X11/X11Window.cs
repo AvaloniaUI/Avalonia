@@ -191,7 +191,8 @@ namespace Avalonia.X11
             if (_useRenderWindow)
             {
                 var renderValueMask = SetWindowValuemask.BorderPixel | SetWindowValuemask.BitGravity |
-                                      SetWindowValuemask.WinGravity | SetWindowValuemask.BackingStore;
+                                      SetWindowValuemask.WinGravity | SetWindowValuemask.BackingStore |
+                                      SetWindowValuemask.BackPixel;
                 // A window with a non-default visual must be created with a matching colormap, otherwise X11
                 // raises BadMatch. This is required by nvidia when a custom visual is selected for the EGL config.
                 if (visualInfo != null)
@@ -255,7 +256,8 @@ namespace Avalonia.X11
             
             if (egl != null)
                 surfaces.Insert(0,
-                    new EglGlPlatformSurface(new SurfaceInfo(this, _x11.DeferredDisplay, _handle, _renderHandle)));
+                    new EglGlPlatformSurface(new SurfaceInfo(this, _x11.DeferredDisplay, _handle, _renderHandle),
+                        _platform.Options.UsePartialPresentation ?? false));
             if (glx != null)
                 surfaces.Insert(0, new GlxGlPlatformSurface(new SurfaceInfo(this, _x11.DeferredDisplay, _handle, _renderHandle)));
 
@@ -529,7 +531,7 @@ namespace Avalonia.X11
 
         public IPlatformRenderSurface[] Surfaces { get; }
         public Action<RawInputEventArgs>? Input { get; set; }
-        public Action<Rect>? Paint { get; set; }
+        public Action<ITopLevelImpl.PaintOptions?>? Paint { get; set; }
         public Action<Size, WindowResizeReason>? Resized { get; set; }
         //TODO
         public Action<double>? ScalingChanged { get; set; }
@@ -1122,7 +1124,7 @@ namespace Avalonia.X11
 
         private void DoPaint()
         {
-            Paint?.Invoke(new Rect());
+            Paint?.Invoke(null);
             if (_xSyncCounter != IntPtr.Zero && _xSyncState == XSyncState.WaitPaint)
             {
                 _xSyncState = XSyncState.None;

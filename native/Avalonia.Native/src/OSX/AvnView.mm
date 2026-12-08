@@ -170,14 +170,6 @@
         return;
     }
 
-    parent->TopLevelEvents->RunRenderPriorityJobs();
-
-    parent = _parent.tryGet();
-    if (parent == nullptr)
-    {
-        return;
-    }
-
     parent->TopLevelEvents->Paint();
 }
 
@@ -1214,7 +1206,7 @@ static bool KeyboardInputSourceComposes(NSString* sourceId)
 
             if (childPeers->Get(i, child) == S_OK)
             {
-                id element = [AvnAccessibilityElement acquire:child];
+                id element = [AvnAccessibilityElement acquireChild:child];
                 [_accessibilityChildren addObject:element];
             }
         }

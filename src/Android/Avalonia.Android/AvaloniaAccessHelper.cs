@@ -11,6 +11,8 @@ using Avalonia.Automation.Provider;
 using Avalonia.Controls.Automation.Peers;
 using Java.Lang;
 
+using static Avalonia.Android.AndroidAccessRoleHelper;
+
 namespace Avalonia.Android
 {
     internal class AvaloniaAccessHelper : ExploreByTouchHelper
@@ -57,7 +59,6 @@ namespace Avalonia.Android
         /// and reusing it would hand out an ID that is still in use.
         /// </remarks>
         private int _nextPeerViewId;
-
         private readonly AvaloniaView _view;
 
         public AvaloniaAccessHelper(AvaloniaView view) : base(view)
@@ -69,7 +70,27 @@ namespace Avalonia.Android
             AutomationPeer rootPeer = ControlAutomationPeer.CreatePeerForElement(view.TopLevel!);
             GetOrCreateNodeInfoProvidersFromPeer(rootPeer, out int _);
 
+            if (rootPeer.GetProvider<IEmbeddedRootProvider>() is { } rootProvider)
+            {
+                rootProvider.FocusChanged += RootProvider_FocusChanged;
+            }
+
             _view = view;
+        }
+
+        private void RootProvider_FocusChanged(object? sender, EventArgs e)
+        {
+            if (sender is IEmbeddedRootProvider embeddedRoot)
+            {
+                if (embeddedRoot.GetFocus() is { } focused)
+                {
+                    GetOrCreateNodeInfoProvidersFromPeer(focused, out int viewId);
+                    InvalidateVirtualView(viewId);
+                    RequestKeyboardFocusForVirtualView(viewId);
+                }
+                else if (KeyboardFocusedVirtualViewId != InvalidId)
+                    ClearKeyboardFocusForVirtualView(KeyboardFocusedVirtualViewId);
+            }
         }
 
         private HashSet<INodeInfoProvider>? GetNodeInfoProvidersFromVirtualViewId(int virtualViewId)
@@ -165,6 +186,9 @@ namespace Avalonia.Android
                     nodeInfoProviders.Add(new ToggleNodeInfoProvider(this, peer, peerViewId));
                 if (peer.GetProvider<IValueProvider>() is not null)
                     nodeInfoProviders.Add(new ValueNodeInfoProvider(this, peer, peerViewId));
+
+                // Add the default info provider to handle actions like bringing into view
+                nodeInfoProviders.Add(new DefaultControlNodeInfoProvider(this, peer, peerViewId));
             }
 
             virtualViewId = peerViewId;
@@ -173,7 +197,7 @@ namespace Avalonia.Android
 
         protected override int GetVirtualViewAt(float x, float y)
         {
-            Point p = _view.TopLevelImpl.PointToClient(new PixelPoint((int)x, (int)y));
+            Point p = new PixelPoint((int)x, (int)y).ToPoint(_view.TopLevelImpl.RenderScaling);
             IEmbeddedRootProvider? embeddedRootProvider = _peers[0].GetProvider<IEmbeddedRootProvider>();
             AutomationPeer? peer = embeddedRootProvider?.GetPeerFromPoint(p);
             if (peer is not null)
@@ -184,7 +208,7 @@ namespace Avalonia.Android
                 }
 
                 int virtualViewId;
-                if (peer.GetParent() is AutomationPeer parent && 
+                if (peer.GetParent() is AutomationPeer parent &&
                     !s_containerTypes.Contains(parent.GetAutomationControlType()))
                 {
                     GetOrCreateNodeInfoProvidersFromPeer(parent, out virtualViewId);
@@ -258,6 +282,16 @@ namespace Avalonia.Android
             }
         }
 
+        protected override void OnVirtualViewKeyboardFocusChanged(int virtualViewId, bool hasFocus)
+        {
+            // ExploreByTouch handles ACTION_FOCUS and instead raises OnVirtualViewKeyboardFocusChanged.
+            // ACTION_FOCUS isn't forwarded to the accessibility node, so we handle focus change here.
+            if (hasFocus && _peers.TryGetValue(virtualViewId, out AutomationPeer? peer) && peer.IsKeyboardFocusable())
+            {
+                peer.SetFocus();
+            }
+        }
+
         protected override void OnPopulateNodeForVirtualView(int virtualViewId, AccessibilityNodeInfoCompat? nodeInfo)
         {
             if (nodeInfo is null)
@@ -298,7 +332,7 @@ namespace Avalonia.Android
             }
 
             // UI debug metadata
-            nodeInfo.ClassName = peer.GetClassName();
+            nodeInfo.ClassName = GetClassName(peer);
             var automationId = peer.GetAutomationId();
             nodeInfo.UniqueId = automationId;
             nodeInfo.ViewIdResourceName = automationId;
@@ -314,12 +348,22 @@ namespace Avalonia.Android
             nodeInfo.AccessibilityFocused = peer.HasKeyboardFocus();
             nodeInfo.Focused = peer.HasKeyboardFocus();
 
+            // Control Parent
+            if (peer.GetParent() is { } parent && parent != _peers[0])
+            {
+                GetOrCreateNodeInfoProvidersFromPeer(parent, out var parentVirtualViewId);
+                nodeInfo.SetParent(_view, parentVirtualViewId);
+            }
+
             // On-screen bounds
             Rect bounds = peer.GetBoundingRectangle();
-            PixelRect screenRect = new PixelRect(
-                _view.TopLevelImpl.InputRoot?.RootElement.PointToScreen(bounds.TopLeft) ?? default,
-                _view.TopLevelImpl.InputRoot?.RootElement.PointToScreen(bounds.BottomRight) ?? default
-                );
+
+            var rootElement = _view.TopLevelImpl.InputRoot?.RootElement;
+
+            var screenRect = rootElement is null ? default : new PixelRect(
+                rootElement.PointToScreen(bounds.TopLeft),
+                rootElement.PointToScreen(bounds.BottomRight));
+
             nodeInfo.SetBoundsInScreen(new(
                 screenRect.X, screenRect.Y,
                 screenRect.Right, screenRect.Bottom

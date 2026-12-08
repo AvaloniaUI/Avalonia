@@ -846,7 +846,6 @@ interface IAvnTopLevelEvents : IUnknown
                           IAvnString* keyText, IAvnString* alternateKeyText, AvnKeyEventInfo info);
     bool RawTextInputEvent(u_int64_t timeStamp, [const] char* text);
     void ScalingChanged(double scaling);
-    void RunRenderPriorityJobs();
     void LostFocus();
     
     IAvnAutomationPeer* GetAutomationPeer();
@@ -1118,7 +1117,7 @@ interface IAvnMetalDevice : IUnknown
 [uuid(f1306b71-eca0-426e-8700-105192693b1a)]
 interface IAvnMetalRenderTarget : IUnknown
 {
-    HRESULT BeginDrawing(IAvnMetalRenderingSession** ret);
+    HRESULT BeginDrawing(AvnPixelSize size, double scaling, IAvnMetalRenderingSession** ret);
 }
 
 [uuid(a1f4fcde-9152-48bd-bf8a-b1b651134a69)]
@@ -1343,6 +1342,7 @@ interface IAvnAutomationPeer : IUnknown
      void SelectionItemProvider_Select();
      void SelectionItemProvider_AddToSelection();
      void SelectionItemProvider_RemoveFromSelection();
+     IAvnAutomationPeer* SelectionItemProvider_GetSelectionContainer();
 
      IAvnAutomationPeer* ScrollProvider_GetHorizontalScrollBar();
      IAvnAutomationPeer* ScrollProvider_GetVerticalScrollBar();
