@@ -87,6 +87,7 @@ namespace Avalonia.Controls
 
         // Slider required parts
         private bool _isDragging;
+        private Vector? _thumbDragStartVector;
         private bool _isFocusEngaged;
         private Track? _track;
         private Button? _decreaseButton;
@@ -378,11 +379,14 @@ namespace Avalonia.Controls
             var thumbLength = (orient
                 ? _track.Thumb?.Bounds.Width ?? 0.0
                 : _track.Thumb?.Bounds.Height ?? 0.0) + double.Epsilon;
+            var thumbDragOffset = _thumbDragStartVector.HasValue 
+                ? (orient ? _thumbDragStartVector.Value.X : _thumbDragStartVector.Value.Y) 
+                : thumbLength * 0.5;
             var trackLength = (orient
                 ? _track.Bounds.Width
                 : _track.Bounds.Height) - thumbLength;
             var trackPos = orient ? posOnTrack.Position.X : posOnTrack.Position.Y;
-            var logicalPos = MathUtilities.Clamp((trackPos - thumbLength * 0.5) / trackLength, 0.0d, 1.0d);
+            var logicalPos = MathUtilities.Clamp((trackPos - thumbDragOffset) / trackLength, 0.0d, 1.0d);
             var invert = orient ?
                 IsDirectionReversed ? 1 : 0 :
                 IsDirectionReversed ? 0 : 1;
@@ -415,6 +419,7 @@ namespace Avalonia.Controls
         /// <param name="e"></param>
         protected virtual void OnThumbDragStarted(VectorEventArgs e)
         {
+            _thumbDragStartVector = e.Vector;
             _isDragging = true;
         }
 
@@ -424,6 +429,7 @@ namespace Avalonia.Controls
         /// <param name="e"></param>
         protected virtual void OnThumbDragCompleted(VectorEventArgs e)
         {
+            _thumbDragStartVector = null;
             _isDragging = false;
         }
 
