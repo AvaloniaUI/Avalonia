@@ -7,6 +7,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.UnitTests;
 using Avalonia.VisualTree;
 using Xunit;
@@ -282,6 +283,73 @@ namespace Avalonia.Controls.UnitTests.Automation
 
                 Assert.Null(peer.ToScreen(new Rect(10, 20, 30, 40)));
             }
+        }
+
+        public class ShowContextMenu : ScopedTestBase
+        {
+            [Fact]
+            public void Opens_ContextMenu()
+            {
+                using var app = Start();
+
+                var menu = new ContextMenu();
+                var target = new Border { ContextMenu = menu };
+                var window = new Window { Content = target };
+                window.Show();
+
+                Assert.True(CreatePeer(target).ShowContextMenu());
+                Assert.True(menu.IsOpen);
+            }
+
+            [Fact]
+            public void Opens_ContextFlyout()
+            {
+                using var app = Start();
+
+                var flyout = new MenuFlyout();
+                var target = new Border { ContextFlyout = flyout };
+                var window = new Window { Content = target };
+                window.Show();
+
+                Assert.True(CreatePeer(target).ShowContextMenu());
+                Assert.True(flyout.IsOpen);
+            }
+
+            [Fact]
+            public void Opens_ContextFlyout_Of_Ancestor()
+            {
+                using var app = Start();
+
+                var flyout = new MenuFlyout();
+                var target = new Border();
+                var window = new Window { Content = new Panel { ContextFlyout = flyout, Children = { target } } };
+                window.Show();
+
+                Assert.True(CreatePeer(target).ShowContextMenu());
+                Assert.True(flyout.IsOpen);
+            }
+
+            [Fact]
+            public void Raises_ContextRequested()
+            {
+                using var app = Start();
+
+                var target = new Border();
+                var window = new Window { Content = target };
+                window.Show();
+                var peer = CreatePeer(target);
+
+                Assert.False(peer.ShowContextMenu());
+
+                target.ContextRequested += (_, e) => e.Handled = true;
+
+                Assert.True(peer.ShowContextMenu());
+            }
+
+            private static IDisposable Start()
+                => UnitTestApplication.Start(TestServices.StyledWindow.With(
+                    keyboardDevice: () => new KeyboardDevice(),
+                    windowingPlatform: new MockWindowingPlatform(null, x => MockWindowingPlatform.CreatePopupMock(x).Object)));
         }
 
         private static AutomationPeer CreatePeer(Control control)
