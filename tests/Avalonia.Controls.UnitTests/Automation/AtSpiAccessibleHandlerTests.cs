@@ -74,6 +74,18 @@ namespace Avalonia.Controls.UnitTests.Automation
             Assert.Equal((uint)AtSpiRole.ListItem, await handler.GetRoleAsync());
         }
 
+        [Fact]
+        public async Task Exposes_List_Position_And_Size_Provided_By_Peer()
+        {
+            var peer = new PositionedItemAutomationPeer(new ListBoxItem(), 4213, 100000);
+            await using var server = new AtSpiServer();
+            var handler = new AtSpiAccessibleHandler(server, server.GetOrCreateNode(peer));
+            var attributes = await handler.GetAttributesAsync();
+
+            Assert.Equal("4213", attributes["posinset"]);
+            Assert.Equal("100000", attributes["setsize"]);
+        }
+
         [Theory]
         [InlineData(AutomationControlType.Document, DocumentRole)]
         [InlineData(AutomationControlType.Hyperlink, LinkRole)]
@@ -238,6 +250,13 @@ namespace Avalonia.Controls.UnitTests.Automation
         {
             var peer = ControlAutomationPeer.CreatePeerForElement(control);
             return new AtSpiAccessibleHandler(server, server.GetOrCreateNode(peer));
+        }
+
+        private sealed class PositionedItemAutomationPeer(ListBoxItem owner, int positionInSet, int sizeOfSet)
+            : ListItemAutomationPeer(owner)
+        {
+            protected override int GetPositionInSetCore() => positionInSet;
+            protected override int GetSizeOfSetCore() => sizeOfSet;
         }
     }
 }
