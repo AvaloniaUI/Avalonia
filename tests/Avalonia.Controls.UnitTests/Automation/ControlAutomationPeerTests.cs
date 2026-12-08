@@ -260,6 +260,63 @@ namespace Avalonia.Controls.UnitTests.Automation
             }
         }
 
+        public class PositionAndSizeOfSet : ScopedTestBase
+        {
+            [Fact]
+            public void Returns_Unset_Values_By_Default()
+            {
+                var peer = CreatePeer(new Button());
+
+                Assert.Equal(-1, peer.GetPositionInSet());
+                Assert.Equal(-1, peer.GetSizeOfSet());
+            }
+
+            [Fact]
+            public void Returns_Attached_Property_Values()
+            {
+                var button = new Button();
+                AutomationProperties.SetPositionInSet(button, 2);
+                AutomationProperties.SetSizeOfSet(button, 3);
+
+                var peer = CreatePeer(button);
+
+                Assert.Equal(2, peer.GetPositionInSet());
+                Assert.Equal(3, peer.GetSizeOfSet());
+            }
+
+            [Fact]
+            public void Raises_PropertyChanged_When_PositionInSet_Changes()
+            {
+                var button = new Button();
+                var peer = CreatePeer(button);
+                var raised = new List<AutomationPropertyChangedEventArgs>();
+                peer.PropertyChanged += (_, e) => raised.Add(e);
+
+                AutomationProperties.SetPositionInSet(button, 2);
+
+                Assert.Single(raised);
+                Assert.Same(AutomationElementIdentifiers.PositionInSetProperty, raised[0].Property);
+                Assert.Equal(-1, raised[0].OldValue);
+                Assert.Equal(2, raised[0].NewValue);
+            }
+
+            [Fact]
+            public void Raises_PropertyChanged_When_SizeOfSet_Changes()
+            {
+                var button = new Button();
+                var peer = CreatePeer(button);
+                var raised = new List<AutomationPropertyChangedEventArgs>();
+                peer.PropertyChanged += (_, e) => raised.Add(e);
+
+                AutomationProperties.SetSizeOfSet(button, 3);
+
+                Assert.Single(raised);
+                Assert.Same(AutomationElementIdentifiers.SizeOfSetProperty, raised[0].Property);
+                Assert.Equal(-1, raised[0].OldValue);
+                Assert.Equal(3, raised[0].NewValue);
+            }
+        }
+
         public class ToScreen : ScopedTestBase
         {
             [Fact]
