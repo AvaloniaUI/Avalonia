@@ -1,6 +1,4 @@
 ﻿using System;
-using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -9,42 +7,33 @@ namespace Avalonia.Headless.UnitTests;
 
 public class ThreadingTests
 {
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Should_Be_On_Dispatcher_Thread()
+    [Fact]
+    public Task Dispatch_Runs_On_Dispatcher_Thread() => TestSession.Run(() =>
     {
-        ValidateTestContext();
         Dispatcher.UIThread.VerifyAccess();
+    });
+
+    [Fact]
+    public async Task Dispatches_Run_On_The_Same_Session_Thread()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var session = TestSession.Start();
+
+        var first = await session.Dispatch(() => Thread.CurrentThread, ct);
+        var second = await session.Dispatch(() => Thread.CurrentThread, ct);
+
+        Assert.Same(first, second);
     }
 
-#if NUNIT
-    [AvaloniaTest, Ignore("This test should always fail, enable to test if it fails")]
-#elif XUNIT
-    [AvaloniaFact(Skip = "This test should always fail, enable to test if it fails")]
-#endif
-    public void Should_Fail_Test_On_Delayed_Post_When_FlushDispatcher()
+    [Theory, InlineData(1), InlineData(10), InlineData(100)]
+    public Task DispatcherTimer_Works_On_The_Same_Thread(int interval) => TestSession.Run(async () =>
     {
-        Dispatcher.UIThread.Post(() => throw new InvalidOperationException(), DispatcherPriority.Default);
-    }
-    
-#if NUNIT
-    [AvaloniaTheory, TestCase(1), TestCase(10), TestCase(100)]
-#elif XUNIT
-    [AvaloniaTheory, InlineData(1), InlineData(10), InlineData(100)]
-#endif
-    public async Task DispatcherTimer_Works_On_The_Same_Thread(int interval)
-    {
-        AssertHelper.NotNull(SynchronizationContext.Current);
-        ValidateTestContext();
+        Assert.NotNull(SynchronizationContext.Current);
         var currentThread = Thread.CurrentThread;
 
         await Task.Delay(100);
 
-        ValidateTestContext();
-        AssertHelper.Same(currentThread, Thread.CurrentThread);
+        Assert.Same(currentThread, Thread.CurrentThread);
 
         var tcs = new TaskCompletionSource();
 
@@ -52,8 +41,7 @@ public class ThreadingTests
         {
             try
             {
-                ValidateTestContext();
-                AssertHelper.Same(currentThread, Thread.CurrentThread);
+                Assert.Same(currentThread, Thread.CurrentThread);
                 tcs.SetResult();
             }
             catch (Exception ex)
@@ -62,15 +50,6 @@ public class ThreadingTests
             }
         }, TimeSpan.FromTicks(interval));
 
-        await tcs.Task; 
-    }
-
-    private void ValidateTestContext([CallerMemberName] string runningMethodName = null)
-    {
-#if NUNIT
-        var testName = TestContext.CurrentContext.Test.Name;
-        // Test.Name also includes parameters.
-        AssertHelper.Equal(testName.Split('(').First(), runningMethodName);
-#endif
-    }
+        await tcs.Task;
+    });
 }
