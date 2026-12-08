@@ -363,6 +363,27 @@ namespace Avalonia.Controls.UnitTests
             Assert.Equal(probe.Arranged, probe.Measured);
         }
 
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public void Child_Measure_Size_Follows_The_Child_Layout_Rounding(bool controlRounding, bool childRounding)
+        {
+            using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+            
+            var probe = new SizeProbe { UseLayoutRounding = childRounding };
+            var target = new LayoutTransformControl
+            {
+                UseLayoutRounding = controlRounding,
+                LayoutTransform = new ScaleTransform(1.3, 1.3),
+                Child = probe
+            };
+
+            target.Measure(new Size(1000, 700));
+            target.Arrange(new Rect(0, 0, 1000, 700));
+
+            Assert.Equal(probe.Arranged, probe.Measured);
+        }
+
         private class SizeProbe : Control
         {
             public Size Measured { get; private set; }
