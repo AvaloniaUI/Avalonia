@@ -54,6 +54,15 @@ internal static class AssertHelper
 #endif
     }
 
+    public static void NotEqual<T>(T expected, T actual)
+    {
+#if NUNIT
+        Assert.That(actual, Is.Not.EqualTo(expected));
+#elif XUNIT
+        Assert.NotEqual(expected, actual);
+#endif
+    }
+
     public static void Same(object? expected, object? actual)
     {
 #if NUNIT
