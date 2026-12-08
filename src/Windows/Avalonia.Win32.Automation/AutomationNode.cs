@@ -27,13 +27,14 @@ namespace Avalonia.Win32.Automation
         private static Dictionary<AutomationProperty, UiaPropertyId> s_propertyMap = new()
         {
             { AutomationElementIdentifiers.AutomationIdProperty, UiaPropertyId.AutomationId },
-            { AutomationElementIdentifiers.BoundingRectangleProperty, UiaPropertyId.BoundingRectangle },
             { AutomationElementIdentifiers.ClassNameProperty, UiaPropertyId.ClassName },
             { AutomationElementIdentifiers.NameProperty, UiaPropertyId.Name },
             { AutomationElementIdentifiers.HelpTextProperty, UiaPropertyId.HelpText },
             { AutomationElementIdentifiers.LandmarkTypeProperty, UiaPropertyId.LandmarkType },
             { AutomationElementIdentifiers.HeadingLevelProperty, UiaPropertyId.HeadingLevel },
             { AutomationElementIdentifiers.ItemStatusProperty, UiaPropertyId.ItemStatus },
+            { AutomationElementIdentifiers.PositionInSetProperty, UiaPropertyId.PositionInSet },
+            { AutomationElementIdentifiers.SizeOfSetProperty, UiaPropertyId.SizeOfSet },
             { ExpandCollapsePatternIdentifiers.ExpandCollapseStateProperty, UiaPropertyId.ExpandCollapseExpandCollapseState },
             { RangeValuePatternIdentifiers.IsReadOnlyProperty, UiaPropertyId.RangeValueIsReadOnly},
             { RangeValuePatternIdentifiers.MaximumProperty, UiaPropertyId.RangeValueMaximum },
@@ -127,6 +128,7 @@ namespace Avalonia.Win32.Automation
                 UiaPropertyId.IsOffscreen => InvokeSync(() => Peer.IsOffscreen()),
                 UiaPropertyId.ItemType => InvokeSync(() => Peer.GetItemType()),
                 UiaPropertyId.ItemStatus => InvokeSync(() => Peer.GetItemStatus()),
+                UiaPropertyId.LabeledBy => InvokeSync(() => GetOrCreate(Peer.GetLabeledBy())),
                 UiaPropertyId.LocalizedControlType => InvokeSync(() => Peer.GetLocalizedControlType()),
                 UiaPropertyId.Name => InvokeSync(() => Peer.GetName()),
                 UiaPropertyId.HelpText => InvokeSync(() => Peer.GetHelpText()),
@@ -134,6 +136,8 @@ namespace Avalonia.Win32.Automation
                 UiaPropertyId.LocalizedLandmarkType => InvokeSync(() => ToUiaLocalizedLandmarkType(Peer.GetLandmarkType())),
                 UiaPropertyId.HeadingLevel => InvokeSync(() => ToUiaHeadingLevel(Peer.GetHeadingLevel())),
                 UiaPropertyId.LiveSetting => InvokeSync(() => ToUiaLiveSetting(Peer.GetLiveSetting())),
+                UiaPropertyId.PositionInSet => InvokeSync(() => ToUiaPositionOrSizeOfSet(Peer.GetPositionInSet())),
+                UiaPropertyId.SizeOfSet => InvokeSync(() => ToUiaPositionOrSizeOfSet(Peer.GetSizeOfSet())),
                 UiaPropertyId.ProcessId => s_pid,
                 UiaPropertyId.RuntimeId => _runtimeId,
                 _ => null,
@@ -317,8 +321,8 @@ namespace Avalonia.Win32.Automation
                 UiaCoreProviderApi.UiaRaiseAutomationPropertyChangedEvent(
                     this,
                     (int)id,
-                    e.OldValue is ExpandCollapseState o ? ToUiaExpandCollapseState(o) : e.OldValue as IConvertible,
-                    e.NewValue is ExpandCollapseState n ? ToUiaExpandCollapseState(n) : e.NewValue as IConvertible);
+                    ToUiaPropertyValue(id, e.OldValue),
+                    ToUiaPropertyValue(id, e.NewValue));
             }
 
             if (id == UiaPropertyId.Name && Peer.GetLiveSetting() != AutomationLiveSetting.Off)
@@ -440,6 +444,19 @@ namespace Avalonia.Win32.Automation
         }
 
         private static UiaLiveSetting ToUiaLiveSetting(AutomationLiveSetting liveSetting) => (UiaLiveSetting)liveSetting;
+
+        private static int? ToUiaPositionOrSizeOfSet(int value)
+            => value > 0 ? value : null;
+
+        private static object? ToUiaPropertyValue(UiaPropertyId id, object? value)
+        {
+            return value switch
+            {
+                ExpandCollapseState state => ToUiaExpandCollapseState(state),
+                int i when id is UiaPropertyId.PositionInSet or UiaPropertyId.SizeOfSet => ToUiaPositionOrSizeOfSet(i),
+                _ => value as IConvertible,
+            };
+        }
 
         private static int GetProcessId()
         {
