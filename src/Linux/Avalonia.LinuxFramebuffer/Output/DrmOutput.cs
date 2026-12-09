@@ -8,6 +8,7 @@ using Avalonia.OpenGL;
 using Avalonia.OpenGL.Egl;
 using Avalonia.OpenGL.Surfaces;
 using Avalonia.Platform;
+using Avalonia.Rendering;
 using Avalonia.Rendering.Composition;
 using Avalonia.Utilities;
 using static Avalonia.LinuxFramebuffer.NativeUnsafeMethods;
@@ -132,6 +133,26 @@ namespace Avalonia.LinuxFramebuffer.Output
                 var output = (DrmOutput)GCHandle.FromIntPtr((IntPtr)userData).Target!;
                 output._pageFlipCompleted = true;
             };
+
+        internal DefaultRenderTimer CreateVBlankRenderTimer(int framesPerSecond)
+        {
+            // drmWaitVBlank takes the CRTC's index, not its id
+            var res = drmModeGetResources(_card.Fd);
+            if (res != null)
+            {
+                try
+                {
+                    for (var pipe = 0; pipe < res->count_crtcs; pipe++)
+                        if (res->crtcs[pipe] == _crtcId)
+                            return new DrmVBlankRenderTimer(_card.Fd, pipe, framesPerSecond);
+                }
+                finally
+                {
+                    drmModeFreeResources(res);
+                }
+            }
+            return new DefaultRenderTimer(framesPerSecond);
+        }
 
         [MemberNotNull(nameof(_card))]
         [MemberNotNull(nameof(PlatformGraphics))]

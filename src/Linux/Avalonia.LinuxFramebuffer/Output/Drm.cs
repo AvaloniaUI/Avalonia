@@ -210,6 +210,29 @@ namespace Avalonia.LinuxFramebuffer.Output
         [DllImport(libdrm, SetLastError = true)]
         public static extern int drmHandleEvent(int fd, DrmEventContext* context);
 
+        [Flags]
+        public enum DrmVBlankSeqType : uint
+        {
+            Absolute = 0x0,
+            Relative = 0x1,
+            HighCrtcMask = 0x3e,
+        }
+
+        public const int DrmVBlankHighCrtcShift = 1;
+
+        // Union of drmVBlankReq and drmVBlankReply, laid out as the reply (the larger one)
+        [StructLayout(LayoutKind.Sequential)]
+        public struct drmVBlank
+        {
+            public DrmVBlankSeqType type;
+            public uint sequence;
+            public nint tval_sec;
+            public nint tval_usec;
+        }
+
+        [DllImport(libdrm, SetLastError = true)]
+        public static extern int drmWaitVBlank(int fd, drmVBlank* vbl);
+
         [DllImport(libgbm, SetLastError = true)]
         public static extern IntPtr gbm_create_device(int fd);
         
