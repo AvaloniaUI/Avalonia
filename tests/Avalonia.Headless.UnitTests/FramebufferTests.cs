@@ -220,7 +220,7 @@ public class FramebufferTests
 #endif
     public async Task Should_Not_Capture_A_Frame_That_Is_Being_Drawn()
     {
-        await using var session = HeadlessUnitTestSession.StartNew(typeof(RenderThreadEntryPoint));
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(TestApplication.RenderThreadEntryPoint));
 
 #if NUNIT
         var cancellationToken = CancellationToken.None;
@@ -289,18 +289,6 @@ public class FramebufferTests
             AssertHelper.Null(failure);
             AssertHelper.True(captured > 0);
         }
-    }
-
-    private static class RenderThreadEntryPoint
-    {
-        public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<TestApplication>()
-            .UseHarfBuzz()
-            .UseSkia()
-            .UseHeadless(new AvaloniaHeadlessPlatformOptions
-            {
-                UseHeadlessDrawing = false,
-                ShouldRenderOnUIThread = false
-            });
     }
 #endif
 }

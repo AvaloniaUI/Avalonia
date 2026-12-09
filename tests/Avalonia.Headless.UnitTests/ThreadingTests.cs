@@ -3,6 +3,9 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Rendering.SceneGraph;
 using Avalonia.Threading;
 
 #nullable enable
@@ -63,6 +66,38 @@ public class ThreadingTests
 
         AssertHelper.Null(dispatcher);
     }
+
+#if NUNIT
+    [Test]
+#elif XUNIT
+    [Fact]
+#endif
+    public async Task Render_Thread_Exits_When_The_Application_Shuts_Down()
+    {
+#if NUNIT
+        var cancellationToken = CancellationToken.None;
+#elif XUNIT
+        var cancellationToken = TestContext.Current.CancellationToken;
+#endif
+
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(TestApplication.RenderThreadEntryPoint));
+
+        var renderThread = await session.Dispatch(
+            async () =>
+            {
+                var probe = new RenderThreadProbe();
+                var window = new Window { Content = probe, Width = 100, Height = 100 };
+                window.Show();
+
+                var thread = await probe.RenderThread.Task.WaitAsync(cancellationToken);
+                window.Close();
+                return thread;
+            },
+            cancellationToken);
+
+        AssertHelper.NotSame(Thread.CurrentThread, renderThread);
+        AssertHelper.True(renderThread.Join(TimeSpan.FromSeconds(10)), "The render thread should have exited");
+    }
 #endif
 
 #if NUNIT
@@ -107,5 +142,32 @@ public class ThreadingTests
         // Test.Name also includes parameters.
         AssertHelper.Equal(testName.Split('(').First(), runningMethodName);
 #endif
+    }
+
+    private sealed class RenderThreadProbe : Control
+    {
+        public TaskCompletionSource<Thread> RenderThread { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override void Render(DrawingContext context)
+            => context.Custom(new Operation(RenderThread, new Rect(Bounds.Size)));
+
+        private sealed class Operation(TaskCompletionSource<Thread> renderThread, Rect bounds) : ICustomDrawOperation
+        {
+            public Rect Bounds
+                => bounds;
+
+            public bool HitTest(Point p)
+                => false;
+
+            public void Render(ImmediateDrawingContext context)
+                => renderThread.TrySetResult(Thread.CurrentThread);
+
+            public bool Equals(ICustomDrawOperation? other)
+                => ReferenceEquals(this, other);
+
+            public void Dispose()
+            {
+            }
+        }
     }
 }
