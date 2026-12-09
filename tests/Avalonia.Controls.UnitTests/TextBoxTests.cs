@@ -14,6 +14,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Input.TextInput;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Avalonia.UnitTests;
 using Avalonia.VisualTree;
 using Moq;
@@ -1472,6 +1473,45 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Fact]
+        public void Delayed_TwoWay_Binding_Source_Echo_Should_Not_Clear_Undo_History()
+        {
+            using (UnitTestApplication.Start(Services))
+            {
+                var source = new Class1 { Bar = "initial" };
+                var textBox = new TextBox
+                {
+                    Template = CreateTemplate(),
+                    DataContext = source,
+                };
+
+                textBox.Bind(TextBox.TextProperty, new Binding(nameof(Class1.Bar))
+                {
+                    Mode = BindingMode.TwoWay,
+                    Delay = 300,
+                });
+                textBox.Measure(Size.Infinity);
+                textBox.CaretIndex = textBox.Text!.Length;
+
+                RaiseTextEvent(textBox, " edit");
+                RaiseKeyEvent(textBox, Key.Space, KeyModifiers.None);
+                RaiseTextEvent(textBox, " more");
+
+                Assert.Equal("initial", source.Bar);
+                Assert.True(textBox.CanUndo);
+
+                var timer = Assert.Single(Dispatcher.SnapshotTimersForUnitTests());
+                timer.ForceFire();
+
+                Assert.Equal("initial edit more", source.Bar);
+                Assert.True(textBox.CanUndo);
+
+                textBox.Undo();
+
+                Assert.Equal("initial edit", textBox.Text);
+            }
+        }
+
+        [Fact]
         public void Setting_UndoLimit_Clears_Undo_Redo()
         {
             using (UnitTestApplication.Start(Services))
@@ -2713,6 +2753,34 @@ namespace Avalonia.Controls.UnitTests
             // (FirstSecond)
 
             Assert.Equal("FirstSecond", target.Text);
+        }
+
+        [Theory]
+        [InlineData("a\U0001F5C2\uFE0F", "a")]
+        [InlineData("a\U0001F1EF\U0001F1F5", "a")]
+        [InlineData("a\U0001F468\u200D\U0001F4BB", "a\U0001F468")]
+        [InlineData("a\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F", "a\U0001F3F4")]
+        [InlineData("\u0915\u093F\u0903", "\u0915\u093F")]
+        [InlineData("e\u0301", "e")]
+        [InlineData("\u0915\u094D\u200D\u0937", "\u0915\u094D\u200D")]
+        [InlineData("a\n\uFE0F", "a\n")]
+        [InlineData("a\U0001F44D\U0001F3FD", "a\U0001F44D")]
+        public void Backspace_Should_Delete_Last_Codepoint_With_Its_Variation_Selector_Flag_Pair_Or_Joiner(
+            string text, string expected)
+        {
+            using var _ = UnitTestApplication.Start(Services);
+            var target = new TextBox
+            {
+                Template = CreateTemplate(),
+                Text = text,
+                CaretIndex = text.Length
+            };
+            target.ApplyTemplate();
+
+            RaiseKeyEvent(target, Key.Back, KeyModifiers.None);
+
+            Assert.Equal(expected, target.Text);
+            Assert.Equal(expected.Length, target.CaretIndex);
         }
 
         [Fact]
