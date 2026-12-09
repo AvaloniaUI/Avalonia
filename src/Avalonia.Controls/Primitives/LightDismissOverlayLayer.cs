@@ -17,6 +17,7 @@ namespace Avalonia.Controls.Primitives
     internal class LightDismissOverlayLayer : Border, ICustomHitTest
     {
         private readonly List<Registration> _registrations = [];
+        private bool _isHitTesting;
 
         public IInputElement? InputPassThroughElement => _registrations.LastOrDefault()?.InputPassThroughElement;
 
@@ -62,13 +63,24 @@ namespace Avalonia.Controls.Primitives
         /// <inheritdoc />
         public bool HitTest(Point point)
         {
-            if (InputPassThroughElement is Visual v)
+            if (InputPassThroughElement is Visual v
+                && VisualRoot is IInputElement ie
+                && this.TranslatePoint(point, VisualRoot) is { } rootPoint)
             {
-                if (VisualRoot is IInputElement ie
-                    && this.TranslatePoint(point, VisualRoot) is { } rootPoint
-                    && ie.InputHitTest(rootPoint, x => x != this) is Visual hit)
+                // The hit test reaches the other LightDismissOverlayLayers: skip them to avoid infinite recursion
+                var wasHitTesting = _isHitTesting;
+                _isHitTesting = true;
+
+                try
                 {
-                    return !v.IsVisualAncestorOf(hit);
+                    if (ie.InputHitTest(rootPoint, static x => x is not LightDismissOverlayLayer { _isHitTesting: true }) is Visual hit)
+                    {
+                        return !v.IsVisualAncestorOf(hit);
+                    }
+                }
+                finally
+                {
+                    _isHitTesting = wasHitTesting;
                 }
             }
 
