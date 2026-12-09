@@ -13,7 +13,8 @@ internal class WinUiCompositionShared : IDisposable
     public ICompositionBrush? MicaBrushDark { get; }
     public object SyncRoot { get; } = new();
 
-    public static readonly Version MinWinCompositionVersion = new(10, 0, 17134);
+    // Embedded child windows (e.g. WinForms host) don't work properly on 17763, but work on 18362.
+    public static readonly Version MinWinCompositionVersion = new(10, 0, 18362);
     public static readonly Version MinAcrylicVersion = new(10, 0, 15063);
     public static readonly Version MinHostBackdropVersion = new(10, 0, 22000);
     
