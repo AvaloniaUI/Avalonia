@@ -2,6 +2,7 @@
 #define COM_GUIDS_MATERIALIZE
 #include "common.h"
 #include "menu.h"
+#include <os/lock.h>
 
 static NSString* s_appTitle = @"Avalonia";
 static int disableSetProcessName = 0;
@@ -194,6 +195,19 @@ public:
 // Not released at exit: .NET is already shut down by then
 static ComStaticPtr<IAvnGCHandleDeallocatorCallback> _deallocator;
 static ComStaticPtr<IAvnDispatcher> _dispatcher;
+// A render thread can still present a frame while the platform is disposed at exit (#21519)
+static os_unfair_lock _dispatcherLock = OS_UNFAIR_LOCK_INIT;
+
+class UnfairLockGuard
+{
+    os_unfair_lock& _lock;
+public:
+    explicit UnfairLockGuard(os_unfair_lock& lock) : _lock(lock) { os_unfair_lock_lock(&_lock); }
+    ~UnfairLockGuard() { os_unfair_lock_unlock(&_lock); }
+    UnfairLockGuard(const UnfairLockGuard&) = delete;
+    UnfairLockGuard& operator=(const UnfairLockGuard&) = delete;
+};
+
 class AvaloniaNative : public ComSingleObject<IAvaloniaNativeFactory, &IID_IAvaloniaNativeFactory>
 {
     
@@ -204,6 +218,7 @@ public:
     {
         ReleaseAvnAppEvents();
         _deallocator.reset();
+        UnfairLockGuard guard(_dispatcherLock);
         _dispatcher.reset();
     }
     
@@ -212,7 +227,10 @@ public:
             const ComPtr<IAvnDispatcher>& dispatcher) override
     {
         _deallocator.set(deallocator);
-        _dispatcher.set(dispatcher);
+        {
+            UnfairLockGuard guard(_dispatcherLock);
+            _dispatcher.set(dispatcher);
+        }
         @autoreleasepool{
             [[ThreadingInitializer new] do];
         }
@@ -386,7 +404,9 @@ extern void FreeAvnGCHandle(void* handle)
 
 extern void PostDispatcherCallback(const ComPtr<IAvnActionCallback>& cb)
 {
-    _dispatcher->Post(cb);
+    UnfairLockGuard guard(_dispatcherLock);
+    if(_dispatcher)
+        _dispatcher->Post(cb);
 }
 
 NSSize ToNSSize (AvnSize s)
