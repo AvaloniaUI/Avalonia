@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Xunit;
 using static Avalonia.IntegrationTests.Win32.UnmanagedMethods;
+using Win32Methods = Avalonia.Win32.Interop.UnmanagedMethods;
 
 namespace Avalonia.IntegrationTests.Win32;
 
@@ -115,6 +116,26 @@ public abstract class StandardWindowTests : IDisposable
 
         protected override bool HasCaption
             => true;
+
+        [Theory]
+        [InlineData(WindowState.Normal, WindowState.Maximized)]
+        [InlineData(WindowState.Maximized, WindowState.Normal)]
+        public async Task Hide_And_Show_Preserves_Native_Window_State(WindowState initialState, WindowState expectedState)
+        {
+            await InitWindowAsync(0, initialState, canResize: true);
+            var handle = Window.TryGetPlatformHandle()!.Handle;
+            Win32Methods.ShowWindow(handle, expectedState == WindowState.Maximized
+                ? Win32Methods.ShowWindowCommand.Maximize
+                : Win32Methods.ShowWindowCommand.Restore);
+            Assert.Equal(expectedState, Window.WindowState);
+            var clientSize = Window.GetWin32ClientSize();
+
+            Window.Hide();
+            Window.Show();
+
+            Assert.Equal(expectedState, Window.WindowState);
+            Assert.Equal(clientSize, Window.GetWin32ClientSize());
+        }
     }
 
     public sealed class DecorationsBorderOnly : StandardWindowTests
