@@ -41,8 +41,12 @@ class WSurface : IPersistentWaylandObject, IWSurface, IWaylandFramebufferSurface
     public WSurface(WaylandWorker worker)
     {
         Worker = worker;
-        worker.PostOob(() => worker.RegisterPersistentObject(this));
     }
+
+    /// <summary>
+    /// Hands the surface to the Wayland thread. Must be called once, after the object is fully constructed.
+    /// </summary>
+    public void Register() => Worker.PostOob(() => Worker.RegisterPersistentObject(this));
 
     /// <summary>
     /// Destroys this surface and unregisters it from the worker.
