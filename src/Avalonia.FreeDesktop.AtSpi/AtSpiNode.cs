@@ -89,7 +89,8 @@ namespace Avalonia.FreeDesktop.AtSpi
                 Peer.GetProvider<IToggleProvider>() is not null ||
                 Peer.GetProvider<IExpandCollapseProvider>() is not null ||
                 Peer.GetProvider<IScrollProvider>() is not null ||
-                Peer.GetProvider<ISelectionItemProvider>() is not null)
+                Peer.GetProvider<ISelectionItemProvider>() is not null ||
+                Peer is ControlAutomationPeer { HasContextMenu: true })
             {
                 targets.Add(ActionHandler = new AtSpiActionHandler(Server, this));
             }
@@ -171,16 +172,13 @@ namespace Avalonia.FreeDesktop.AtSpi
             if (headingLevel > 0)
                 attrs["level"] = headingLevel.ToString(CultureInfo.InvariantCulture);
 
-            if (peer is ControlAutomationPeer controlPeer)
-            {
-                var position = AutomationProperties.GetPositionInSet(controlPeer.Owner);
-                if (position > 0)
-                    attrs["posinset"] = position.ToString(CultureInfo.InvariantCulture);
+            var position = peer.GetPositionInSet();
+            if (position > 0)
+                attrs["posinset"] = position.ToString(CultureInfo.InvariantCulture);
 
-                var size = AutomationProperties.GetSizeOfSet(controlPeer.Owner);
-                if (size > 0)
-                    attrs["setsize"] = size.ToString(CultureInfo.InvariantCulture);
-            }
+            var size = peer.GetSizeOfSet();
+            if (size > 0)
+                attrs["setsize"] = size.ToString(CultureInfo.InvariantCulture);
 
             if (this is RootAtSpiNode { WindowImpl.Handle: { HandleDescriptor: "XID" } handle })
                 attrs["avalonia-window-handle"] = handle.Handle.ToInt64().ToString(CultureInfo.InvariantCulture);
