@@ -410,8 +410,8 @@ namespace Avalonia.Controls
             }
             else if (control.GetValue(ToolTipProperty) is { } toolTip)
             {
-                toolTip.AdornedControl = null;
                 toolTip.Close();
+                toolTip.AdornedControl = null;
             }
         }
 
@@ -464,7 +464,7 @@ namespace Avalonia.Controls
         private void Close()
         {
             if (AdornedControl is { } adornedControl
-                && GetIsOpen(adornedControl))
+                && _popup?.IsOpen == true)
             {
                 var args = new RoutedEventArgs(ToolTipClosingEvent);
                 adornedControl.RaiseEvent(args);
