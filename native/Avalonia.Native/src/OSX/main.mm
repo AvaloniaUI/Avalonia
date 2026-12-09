@@ -197,6 +197,17 @@ static ComStaticPtr<IAvnGCHandleDeallocatorCallback> _deallocator;
 static ComStaticPtr<IAvnDispatcher> _dispatcher;
 // A render thread can still present a frame while the platform is disposed at exit (#21519)
 static os_unfair_lock _dispatcherLock = OS_UNFAIR_LOCK_INIT;
+
+class UnfairLockGuard
+{
+    os_unfair_lock& _lock;
+public:
+    explicit UnfairLockGuard(os_unfair_lock& lock) : _lock(lock) { os_unfair_lock_lock(&_lock); }
+    ~UnfairLockGuard() { os_unfair_lock_unlock(&_lock); }
+    UnfairLockGuard(const UnfairLockGuard&) = delete;
+    UnfairLockGuard& operator=(const UnfairLockGuard&) = delete;
+};
+
 class AvaloniaNative : public ComSingleObject<IAvaloniaNativeFactory, &IID_IAvaloniaNativeFactory>
 {
     
@@ -207,9 +218,8 @@ public:
     {
         ReleaseAvnAppEvents();
         _deallocator.reset();
-        os_unfair_lock_lock(&_dispatcherLock);
+        UnfairLockGuard guard(_dispatcherLock);
         _dispatcher.reset();
-        os_unfair_lock_unlock(&_dispatcherLock);
     }
     
     virtual HRESULT Initialize(const ComPtr<IAvnGCHandleDeallocatorCallback>& deallocator,
@@ -217,9 +227,10 @@ public:
             const ComPtr<IAvnDispatcher>& dispatcher) override
     {
         _deallocator.set(deallocator);
-        os_unfair_lock_lock(&_dispatcherLock);
-        _dispatcher.set(dispatcher);
-        os_unfair_lock_unlock(&_dispatcherLock);
+        {
+            UnfairLockGuard guard(_dispatcherLock);
+            _dispatcher.set(dispatcher);
+        }
         @autoreleasepool{
             [[ThreadingInitializer new] do];
         }
@@ -393,10 +404,9 @@ extern void FreeAvnGCHandle(void* handle)
 
 extern void PostDispatcherCallback(const ComPtr<IAvnActionCallback>& cb)
 {
-    os_unfair_lock_lock(&_dispatcherLock);
+    UnfairLockGuard guard(_dispatcherLock);
     if(_dispatcher)
         _dispatcher->Post(cb);
-    os_unfair_lock_unlock(&_dispatcherLock);
 }
 
 NSSize ToNSSize (AvnSize s)
