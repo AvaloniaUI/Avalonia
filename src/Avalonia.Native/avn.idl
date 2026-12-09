@@ -504,6 +504,8 @@ enum AvnRawMouseEventType
     Magnify,
     Rotate,
     Swipe,
+    SmartMagnify,
+    QuickLook,
 }
 
 enum AvnGesturePhase
@@ -847,6 +849,7 @@ interface IAvnTopLevelEvents : IUnknown
                                     AvnPoint point,
                                     AvnVector delta,
                                     float pressure,
+                                    int pressureStage,
                                     float xTilt,
                                     float yTilt,
                                     AvnGesturePhase phase,
