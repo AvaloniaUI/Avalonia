@@ -631,6 +631,30 @@ namespace Avalonia.Controls.UnitTests
         }
         
         [Fact]
+        public void ToolTipClosing_Is_Raised_When_ToolTip_Closes()
+        {
+            using var app = UnitTestApplication.Start(ConfigureServices(TestServices.FocusableWindow));
+
+            var target = new Decorator()
+            {
+                [ToolTip.TipProperty] = "Tip",
+                [ToolTip.ShowDelayProperty] = 0
+            };
+
+            var closingCount = 0;
+            ToolTip.AddToolTipClosingHandler(target, (sender, args) => closingCount++);
+
+            SetupWindowAndActivateToolTip(target);
+
+            AssertToolTipOpen(target);
+            Assert.Equal(0, closingCount);
+
+            ToolTip.SetIsOpen(target, false);
+
+            Assert.Equal(1, closingCount);
+        }
+
+        [Fact]
         public void ToolTip_Is_Not_Opened_If_Opening_Event_Handled()
         {
             using var app = UnitTestApplication.Start(ConfigureServices(TestServices.FocusableWindow));
