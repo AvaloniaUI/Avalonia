@@ -5,6 +5,8 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
+using Avalonia.Win32.Automation.Interop;
 
 namespace Avalonia.Win32.Automation.Marshalling;
 
@@ -139,8 +141,12 @@ internal struct ComVariant : IDisposable
     /// <returns>An <see cref="ComVariant"/> that contains the provided value.</returns>
     public static unsafe ComVariant Create(object? value)
     {
-        if (value is null) return Null;
-        
+        if (value is null)
+            return default;
+
+        if (value is DBNull)
+            return Null;
+
         Unsafe.SkipInit(out ComVariant variant);
 
         if (value.GetType().IsEnum)
@@ -234,6 +240,12 @@ internal struct ComVariant : IDisposable
             variant.VarType = VarEnum.VT_UNKNOWN;
             variant._typeUnion._unionTypes._unknown = unknown;
         }
+        else if (value is IRawElementProviderSimple provider)
+        {
+            variant.VarType = VarEnum.VT_UNKNOWN;
+            variant._typeUnion._unionTypes._unknown =
+                (IntPtr)ComInterfaceMarshaller<IRawElementProviderSimple>.ConvertToUnmanaged(provider);
+        }
         else
         {
             throw new ArgumentException("UnsupportedType", value.GetType().Name);
@@ -260,7 +272,7 @@ internal struct ComVariant : IDisposable
 
         return VarType switch
         {
-            VarEnum.VT_NULL => null,
+            VarEnum.VT_NULL => DBNull.Value,
             // integer
             VarEnum.VT_I1 => _typeUnion._unionTypes._i1,
             VarEnum.VT_I2 => _typeUnion._unionTypes._i2,

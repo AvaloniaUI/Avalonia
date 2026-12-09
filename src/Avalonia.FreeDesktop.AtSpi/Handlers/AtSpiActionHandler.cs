@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.FreeDesktop.AtSpi.DBusXml;
 using static Avalonia.FreeDesktop.AtSpi.AtSpiConstants;
@@ -9,10 +10,20 @@ using static Avalonia.FreeDesktop.AtSpi.AtSpiConstants;
 namespace Avalonia.FreeDesktop.AtSpi.Handlers
 {
     /// <summary>
-    /// Implements the AT-SPI Action interface (invoke, toggle, expand/collapse, scroll).
+    /// Implements the AT-SPI Action interface (invoke, toggle, expand/collapse, scroll, select, show menu).
     /// </summary>
     internal sealed class AtSpiActionHandler : IOrgA11yAtspiAction
     {
+        private const string ClickActionName = "click";
+        private const string ToggleActionName = "toggle";
+        private const string ExpandOrCollapseActionName = "expand or collapse";
+        private const string ScrollUpActionName = "scroll up";
+        private const string ScrollDownActionName = "scroll down";
+        private const string ScrollLeftActionName = "scroll left";
+        private const string ScrollRightActionName = "scroll right";
+        private const string SelectActionName = "select";
+        private const string ShowMenuActionName = "show menu";
+
         private readonly AtSpiNode _node;
         private readonly List<ActionEntry> _actions;
 
@@ -76,13 +87,13 @@ namespace Avalonia.FreeDesktop.AtSpi.Handlers
         {
             switch (actionName)
             {
-                case "click":
+                case ClickActionName:
                     _node.Peer.GetProvider<IInvokeProvider>()?.Invoke();
                     break;
-                case "toggle":
+                case ToggleActionName:
                     _node.Peer.GetProvider<IToggleProvider>()?.Toggle();
                     break;
-                case "expand or collapse":
+                case ExpandOrCollapseActionName:
                     if (_node.Peer.GetProvider<IExpandCollapseProvider>() is { } expandCollapseAction)
                     {
                         if (expandCollapseAction.ExpandCollapseState == ExpandCollapseState.Collapsed)
@@ -91,25 +102,28 @@ namespace Avalonia.FreeDesktop.AtSpi.Handlers
                             expandCollapseAction.Collapse();
                     }
                     break;
-                case "scroll up":
+                case ScrollUpActionName:
                     _node.Peer.GetProvider<IScrollProvider>()?.Scroll(
                         ScrollAmount.NoAmount, ScrollAmount.SmallDecrement);
                     break;
-                case "scroll down":
+                case ScrollDownActionName:
                     _node.Peer.GetProvider<IScrollProvider>()?.Scroll(
                         ScrollAmount.NoAmount, ScrollAmount.SmallIncrement);
                     break;
-                case "scroll left":
+                case ScrollLeftActionName:
                     _node.Peer.GetProvider<IScrollProvider>()?.Scroll(
                         ScrollAmount.SmallDecrement, ScrollAmount.NoAmount);
                     break;
-                case "scroll right":
+                case ScrollRightActionName:
                     _node.Peer.GetProvider<IScrollProvider>()?.Scroll(
                         ScrollAmount.SmallIncrement, ScrollAmount.NoAmount);
                     break;
                 // Provisional: activate selectable items (TabItem, ListBoxItem) via Action.
-                case "select":
+                case SelectActionName:
                     _node.Peer.GetProvider<ISelectionItemProvider>()?.Select();
+                    break;
+                case ShowMenuActionName:
+                    _node.Peer.ShowContextMenu();
                     break;
             }
         }
@@ -121,35 +135,38 @@ namespace Avalonia.FreeDesktop.AtSpi.Handlers
             if (_node.Peer.GetProvider<IInvokeProvider>() is not null)
             {
                 var acceleratorKey = _node.Peer.GetAcceleratorKey() ?? string.Empty;
-                actions.Add(new ActionEntry("click", "Click", "Performs the default action", acceleratorKey));
+                actions.Add(new ActionEntry(ClickActionName, "Click", "Performs the default action", acceleratorKey));
             }
 
             if (_node.Peer.GetProvider<IToggleProvider>() is not null)
-                actions.Add(new ActionEntry("toggle", "Toggle", "Toggles the control state", string.Empty));
+                actions.Add(new ActionEntry(ToggleActionName, "Toggle", "Toggles the control state", string.Empty));
 
             if (_node.Peer.GetProvider<IExpandCollapseProvider>() is not null)
-                actions.Add(new ActionEntry("expand or collapse", "Expand or Collapse", "Expands or collapses the control", string.Empty));
+                actions.Add(new ActionEntry(ExpandOrCollapseActionName, "Expand or Collapse", "Expands or collapses the control", string.Empty));
 
             if (_node.Peer.GetProvider<IScrollProvider>() is { } scroll)
             {
                 if (scroll.VerticallyScrollable)
                 {
-                    actions.Add(new ActionEntry("scroll up", "Scroll Up", "Scrolls the view up", string.Empty));
-                    actions.Add(new ActionEntry("scroll down", "Scroll Down", "Scrolls the view down", string.Empty));
+                    actions.Add(new ActionEntry(ScrollUpActionName, "Scroll Up", "Scrolls the view up", string.Empty));
+                    actions.Add(new ActionEntry(ScrollDownActionName, "Scroll Down", "Scrolls the view down", string.Empty));
                 }
 
                 if (scroll.HorizontallyScrollable)
                 {
-                    actions.Add(new ActionEntry("scroll left", "Scroll Left", "Scrolls the view left", string.Empty));
-                    actions.Add(new ActionEntry("scroll right", "Scroll Right", "Scrolls the view right", string.Empty));
+                    actions.Add(new ActionEntry(ScrollLeftActionName, "Scroll Left", "Scrolls the view left", string.Empty));
+                    actions.Add(new ActionEntry(ScrollRightActionName, "Scroll Right", "Scrolls the view right", string.Empty));
                 }
             }
             
             if (_node.Peer.GetProvider<ISelectionItemProvider>() is not null
                 && _node.Peer.GetProvider<IInvokeProvider>() is null)
             {
-                actions.Add(new ActionEntry("select", "Select", "Selects this item", string.Empty));
+                actions.Add(new ActionEntry(SelectActionName, "Select", "Selects this item", string.Empty));
             }
+
+            if (_node.Peer is ControlAutomationPeer { HasContextMenu: true })
+                actions.Add(new ActionEntry(ShowMenuActionName, "Show Menu", "Shows the menu", string.Empty));
 
             return actions;
         }
