@@ -733,6 +733,10 @@ namespace Avalonia.Win32
 
         public void Hide()
         {
+            // Preserve native maximize and restore changes for the next Show.
+            if (IsWindowVisible(_hwnd) && _lastWindowState is WindowState.Normal or WindowState.Maximized)
+                _showWindowState = _lastWindowState;
+
             UnmanagedMethods.ShowWindow(_hwnd, ShowWindowCommand.Hide);
         }
 
