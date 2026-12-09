@@ -89,7 +89,8 @@ namespace Avalonia.FreeDesktop.AtSpi
                 Peer.GetProvider<IToggleProvider>() is not null ||
                 Peer.GetProvider<IExpandCollapseProvider>() is not null ||
                 Peer.GetProvider<IScrollProvider>() is not null ||
-                Peer.GetProvider<ISelectionItemProvider>() is not null)
+                Peer.GetProvider<ISelectionItemProvider>() is not null ||
+                Peer is ControlAutomationPeer { HasContextMenu: true })
             {
                 targets.Add(ActionHandler = new AtSpiActionHandler(Server, this));
             }

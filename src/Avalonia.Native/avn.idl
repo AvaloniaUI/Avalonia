@@ -1303,6 +1303,7 @@ interface IAvnAutomationPeer : IUnknown
      bool IsKeyboardFocusable();
      void SetFocus();
      bool ShowContextMenu();
+     bool HasContextMenu();
      void BringIntoView();
 
      IAvnAutomationPeer* GetRootPeer();

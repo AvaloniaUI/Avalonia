@@ -185,6 +185,15 @@ namespace Avalonia.Automation.Peers
             _parentValid = false;
         }
 
+        internal bool HasContextMenu
+        {
+            get
+            {
+                using var route = Owner.BuildEventRoute(InputElement.ContextRequestedEvent);
+                return route.HasHandlers;
+            }
+        }
+
         protected override bool ShowContextMenuCore()
         {
             var args = new ContextRequestedEventArgs();

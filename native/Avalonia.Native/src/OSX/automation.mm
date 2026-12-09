@@ -482,10 +482,16 @@
 
 - (BOOL)accessibilityPerformShowMenu
 {
-    if (!_peer->IsExpandCollapseProvider() || !_peer->IsEnabled())
+    if (!_peer->IsEnabled())
         return NO;
-    _peer->ExpandCollapseProvider_Expand();
-    return YES;
+
+    if (_peer->IsExpandCollapseProvider() && _peer->ExpandCollapseProvider_GetShowsMenu())
+    {
+        _peer->ExpandCollapseProvider_Expand();
+        return YES;
+    }
+
+    return _peer->ShowContextMenu();
 }
 
 - (NSArray<NSAccessibilityActionName> *)accessibilityActionNames
@@ -533,7 +539,8 @@
     }
     else if (selector == @selector(accessibilityPerformShowMenu))
     {
-        return _peer->IsExpandCollapseProvider() && _peer->ExpandCollapseProvider_GetShowsMenu();
+        return (_peer->IsExpandCollapseProvider() && _peer->ExpandCollapseProvider_GetShowsMenu()) ||
+               _peer->HasContextMenu();
     }
     else if (selector == @selector(isAccessibilityExpanded))
     {
