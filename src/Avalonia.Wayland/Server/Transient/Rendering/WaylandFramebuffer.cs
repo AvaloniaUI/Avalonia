@@ -14,9 +14,12 @@ class WaylandFramebuffer(IWaylandFramebufferSurface surface) : IFramebufferPlatf
 
     class RenderTarget : IFramebufferRenderTarget, IPlatformRenderSurface
     {
+        // Enough for a buffer on screen, one queued in the compositor and one being drawn.
+        private const int MaxPooledMemories = 3;
+
         private readonly WaylandFramebuffer _p;
-        // Buffers are reused once the compositor releases them.
-        private readonly List<ShmBuffer> _buffers = new();
+        // Shared memory is reused once the compositor releases the wl_buffer created from it.
+        private readonly List<ShmMemory> _memories = new();
         private readonly List<PixelRect> _frameDirtyRects = new();
         private PixelSize _size;
         private PixelSize _presentedSize;
@@ -34,10 +37,11 @@ class WaylandFramebuffer(IWaylandFramebufferSurface surface) : IFramebufferPlatf
             if (_disposed) return;
             _disposed = true;
             _p._surface.UnregisterRenderTarget(this);
-            // The compositor keeps its own mapping of the pool, so busy buffers can be destroyed too.
-            foreach (var buffer in _buffers)
-                buffer.Dispose();
-            _buffers.Clear();
+            // Buffers still attached are destroyed once the compositor releases them;
+            // it keeps its own mapping of the pool, so the memory can go now.
+            foreach (var memory in _memories)
+                memory.Dispose();
+            _memories.Clear();
         }
 
         public ILockedFramebuffer Lock(IRenderTarget.RenderTargetSceneInfo sceneInfo, out FramebufferLockProperties properties)
@@ -48,28 +52,31 @@ class WaylandFramebuffer(IWaylandFramebufferSurface surface) : IFramebufferPlatf
             var size = sceneInfo.Size;
             size = new PixelSize(Math.Max(1, size.Width), Math.Max(1, size.Height));
 
-            var buffer = AcquireBuffer(size);
-            var wlBuffer = buffer.WlBuffer!;
-            var session = SupportsPartialPresentation ? new PartialPresentationSession(this, buffer.Contents) : null;
+            var memory = AcquireMemory(size);
+            var session = SupportsPartialPresentation ? new PartialPresentationSession(this, memory.Contents) : null;
 
             properties = new FramebufferLockProperties { PartialPresentation = session };
-            return new LockedFramebuffer(buffer.Address, size, buffer.Stride,
+            return new LockedFramebuffer(memory.Address, size, memory.Stride,
                 new Vector(96 * sceneInfo.Scaling, 96 * sceneInfo.Scaling),
                 PixelFormats.Bgra8888, AlphaFormat.Premul, () =>
                 {
                     if (session is { IsSucceeded: false })
                     {
-                        buffer.InvalidateContents();
+                        memory.InvalidateContents();
                         _damageAll = true;
                         return;
                     }
 
-                    if (!State.IsReady)
+                    if (!State.IsReady || memory.IsDisposed)
                     {
                         // The compositor still shows an older frame.
                         _damageAll = true;
                         return;
                     }
+
+                    // A wl_buffer is created for each commit and destroyed on release, so
+                    // no wl_buffer is ever destroyed while the compositor still uses it.
+                    var wlBuffer = memory.CreateWlBuffer();
 
                     // Stage per-frame state (frame callback +
                     // ack_configure + geometry + viewport/scale +
@@ -92,39 +99,41 @@ class WaylandFramebuffer(IWaylandFramebufferSurface surface) : IFramebufferPlatf
                         _p._surface.WlSurface.DamageBuffer(0, 0, size.Width, size.Height);
                     _damageAll = false;
                     _presentedSize = size;
-                    buffer.Busy = true;
                     _p._surface.WlSurface.Commit();
                 });
         }
 
-        private ShmBuffer AcquireBuffer(PixelSize size)
+        private ShmMemory AcquireMemory(PixelSize size)
         {
             _size = size;
-            ShmBuffer? free = null;
-            for (var i = _buffers.Count - 1; i >= 0; i--)
+            ShmMemory? free = null;
+            for (var i = _memories.Count - 1; i >= 0; i--)
             {
-                var buffer = _buffers[i];
-                if (buffer.Size != size)
+                var memory = _memories[i];
+                if (memory.Size != size)
                 {
-                    // Busy buffers of an old size are destroyed when the compositor releases them.
-                    if (!buffer.Busy)
-                    {
-                        buffer.Dispose();
-                        _buffers.RemoveAt(i);
-                    }
+                    // The compositor keeps its own mapping, so memory of an old size can go even
+                    // while a wl_buffer created from it is still in use.
+                    memory.Dispose();
+                    _memories.RemoveAt(i);
                 }
-                else if (!buffer.Busy)
-                    free = buffer;
+                else if (!memory.Busy)
+                    free = memory;
             }
 
             if (free != null)
                 return free;
 
-            var created = ShmBuffer.Create(_p._surface.Globals!.WlShm, size, OnBufferReleased);
-            _buffers.Add(created);
+            // Every buffer is still held by the compositor: skip this frame and retry on a later
+            // tick instead of growing the pool without bound.
+            if (_memories.Count >= MaxPooledMemories)
+                throw new RenderTargetNotReadyException();
+
+            var created = ShmMemory.Create(_p._surface.Globals!.WlShm, size);
+            _memories.Add(created);
 
             // Surfaces that allocate buffers outside the throttled render loop must
-            // flush the buffer's fd immediately: libwayland-client caps the number of
+            // flush the pool's fd immediately: libwayland-client caps the number of
             // fds per wl_display_flush (~28, undocumented), and a roundtrip flushes.
             if (_p._surface.EnforceBufferCreationRoundtrip)
                 _p._surface.Globals!.Connection.Queue.Roundtrip();
@@ -137,15 +146,6 @@ class WaylandFramebuffer(IWaylandFramebufferSurface surface) : IFramebufferPlatf
             _frameDirtyRects.Clear();
             foreach (var rect in rects)
                 _frameDirtyRects.Add(rect);
-        }
-
-        private void OnBufferReleased(ShmBuffer buffer)
-        {
-            buffer.Busy = false;
-            if (_disposed)
-                return;
-            if (buffer.Size != _size && _buffers.Remove(buffer))
-                buffer.Dispose();
         }
 
         public bool RetainsFrameContents => false;
@@ -181,11 +181,14 @@ class WaylandFramebuffer(IWaylandFramebufferSurface surface) : IFramebufferPlatf
         public bool Equals(IPartialPresentationBuffer? other) => ReferenceEquals(this, other);
     }
 
-    class ShmBuffer : IDisposable
+    // A memfd mapping and the wl_shm_pool that shares it with the compositor.
+    class ShmMemory : IDisposable
     {
         private readonly int _length;
+        private WlShmPool? _pool;
+        private int _pendingBuffers;
 
-        private ShmBuffer(IntPtr address, int length, PixelSize size, int stride)
+        private ShmMemory(IntPtr address, int length, PixelSize size, int stride)
         {
             Address = address;
             _length = length;
@@ -196,8 +199,9 @@ class WaylandFramebuffer(IWaylandFramebufferSurface surface) : IFramebufferPlatf
         public IntPtr Address { get; private set; }
         public PixelSize Size { get; }
         public int Stride { get; }
-        public WlBuffer? WlBuffer { get; private set; }
-        public bool Busy { get; set; }
+        public bool IsDisposed => _pool == null;
+        // The compositor may read the memory until it releases every wl_buffer created from it.
+        public bool Busy => _pendingBuffers > 0;
         public BufferContents Contents { get; private set; } = new();
 
         public void InvalidateContents()
@@ -206,7 +210,7 @@ class WaylandFramebuffer(IWaylandFramebufferSurface surface) : IFramebufferPlatf
             Contents = new BufferContents();
         }
 
-        public static ShmBuffer Create(WlShm shm, PixelSize size, Action<ShmBuffer> onReleased)
+        public static ShmMemory Create(WlShm shm, PixelSize size)
         {
             var stride = size.Width * 4;
             var length = stride * size.Height;
@@ -223,30 +227,18 @@ class WaylandFramebuffer(IWaylandFramebufferSurface surface) : IFramebufferPlatf
                     throw new OutOfMemoryException("Unable to allocate framebuffer");
                 }
 
-                var buffer = new ShmBuffer(map, length, size, stride);
+                var memory = new ShmMemory(map, length, size, stride);
                 try
                 {
-                    var pool = shm.CreatePool(fd, length);
-                    try
-                    {
-                        buffer.WlBuffer = pool.CreateBuffer(0, size.Width, size.Height, stride,
-                            WlShm.FormatEnum.Argb8888, new BufferListener(buffer, onReleased));
-                    }
-                    finally
-                    {
-                        // NWayland's Dispose only destroys the local proxy;
-                        // the generated method is required to marshal the
-                        // Wayland destructor request to the compositor.
-                        pool.Destroy();
-                    }
+                    memory._pool = shm.CreatePool(fd, length);
                 }
                 catch
                 {
-                    buffer.Dispose();
+                    memory.Dispose();
                     throw;
                 }
 
-                return buffer;
+                return memory;
             }
             finally
             {
@@ -256,14 +248,33 @@ class WaylandFramebuffer(IWaylandFramebufferSurface surface) : IFramebufferPlatf
             }
         }
 
+        public WlBuffer CreateWlBuffer()
+        {
+            var buffer = _pool!.CreateBuffer(0, Size.Width, Size.Height, Stride,
+                WlShm.FormatEnum.Argb8888, new BufferListener(this));
+            _pendingBuffers++;
+            return buffer;
+        }
+
+        private void OnReleased(WlBuffer buffer)
+        {
+            // NWayland's Dispose only destroys the local proxy;
+            // the generated method is required to marshal the
+            // Wayland destructor request to the compositor.
+            buffer.Destroy();
+            buffer.Dispose();
+            _pendingBuffers--;
+        }
+
         public void Dispose()
         {
             Contents.IsValid = false;
-            if (WlBuffer != null)
+            if (_pool != null)
             {
-                WlBuffer.Destroy();
-                WlBuffer.Dispose();
-                WlBuffer = null;
+                // wl_buffers created from the pool stay valid until they are destroyed.
+                _pool.Destroy();
+                _pool.Dispose();
+                _pool = null;
             }
 
             if (Address != IntPtr.Zero)
@@ -273,9 +284,9 @@ class WaylandFramebuffer(IWaylandFramebufferSurface surface) : IFramebufferPlatf
             }
         }
 
-        private class BufferListener(ShmBuffer buffer, Action<ShmBuffer> onReleased) : WlBuffer.Listener
+        private class BufferListener(ShmMemory memory) : WlBuffer.Listener
         {
-            protected override void Release(WlBuffer eventSender) => onReleased(buffer);
+            protected override void Release(WlBuffer eventSender) => memory.OnReleased(eventSender);
         }
     }
 
