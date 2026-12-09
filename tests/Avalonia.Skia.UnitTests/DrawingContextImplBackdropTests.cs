@@ -2,7 +2,7 @@ using System;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Skia.Helpers;
-using NSkia;
+using Avalonia.NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests;

@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
-using NSkia;
+using Avalonia.NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests.Media

@@ -10,7 +10,7 @@ using Avalonia.Platform;
 using Avalonia.Skia.Metal;
 using Avalonia.Skia.Vulkan;
 using Avalonia.Vulkan;
-using NSkia;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {

@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
-using NSkia;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {

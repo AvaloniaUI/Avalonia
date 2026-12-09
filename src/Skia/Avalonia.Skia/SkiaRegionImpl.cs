@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Avalonia.Platform;
-using NSkia;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia;
 

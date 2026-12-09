@@ -1,7 +1,7 @@
 using System;
-using NSkia;
-using NSkia.Gpu;
-using NSkia.Gpu.Ganesh;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu;
+using Avalonia.NSkia.Gpu.Ganesh;
 using SkiaSharp;
 
 namespace Avalonia.Skia

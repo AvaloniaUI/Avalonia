@@ -1,5 +1,5 @@
 ﻿using System;
-using NSkia;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {

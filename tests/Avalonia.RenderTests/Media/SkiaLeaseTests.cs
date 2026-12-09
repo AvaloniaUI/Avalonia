@@ -5,7 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
-using NSkia;
+using Avalonia.NSkia;
 using SkiaSharp;
 using Xunit;
 

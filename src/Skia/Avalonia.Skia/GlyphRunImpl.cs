@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
-using NSkia;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {

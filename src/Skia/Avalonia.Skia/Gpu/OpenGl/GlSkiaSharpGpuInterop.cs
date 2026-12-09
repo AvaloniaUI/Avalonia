@@ -1,5 +1,5 @@
 using Avalonia.OpenGL;
-using NSkia.Gpu.Ganesh;
+using Avalonia.NSkia.Gpu.Ganesh;
 using SkiaSharp;
 
 namespace Avalonia.Skia

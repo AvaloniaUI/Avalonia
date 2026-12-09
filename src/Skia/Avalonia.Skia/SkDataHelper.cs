@@ -1,6 +1,6 @@
 using System;
 using System.IO;
-using NSkia;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {

@@ -3,7 +3,7 @@ using Avalonia.Media;
 using Avalonia.Skia;
 using Avalonia.UnitTests;
 using BenchmarkDotNet.Attributes;
-using NSkia;
+using Avalonia.NSkia;
 
 namespace Avalonia.Benchmarks.Media.Variation
 {

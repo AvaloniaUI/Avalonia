@@ -10,7 +10,7 @@ using Avalonia.Rendering.Composition.Server;
 using Avalonia.Skia.Helpers;
 using Avalonia.Threading;
 using Avalonia.UnitTests;
-using NSkia;
+using Avalonia.NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.RenderTests;

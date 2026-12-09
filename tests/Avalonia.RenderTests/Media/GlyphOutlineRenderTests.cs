@@ -7,7 +7,7 @@ using Avalonia.Media;
 using Avalonia.Media.Fonts;
 using Avalonia.Platform;
 using Avalonia.Skia;
-using NSkia;
+using Avalonia.NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.RenderTests

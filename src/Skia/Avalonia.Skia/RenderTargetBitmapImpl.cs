@@ -1,7 +1,7 @@
 using Avalonia.Platform.Surfaces;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
-using NSkia;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia;
 

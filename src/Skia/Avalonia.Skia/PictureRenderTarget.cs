@@ -1,8 +1,8 @@
 using System;
 using Avalonia.Platform;
 using Avalonia.Reactive;
-using NSkia;
-using NSkia.Gpu.Ganesh;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu.Ganesh;
 
 namespace Avalonia.Skia;
 

@@ -1,6 +1,6 @@
 ﻿using Avalonia.Media;
 using Avalonia.Skia.Helpers;
-using NSkia;
+using Avalonia.NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests

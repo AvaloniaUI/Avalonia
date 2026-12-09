@@ -12,7 +12,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="NSkia" />
+    <PackageReference Include="Avalonia.NSkia" />
     <PackageReference Include="SkiaSharp" ExcludeAssets="native" />
   </ItemGroup>
 

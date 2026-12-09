@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using Avalonia.Media.Imaging;
-using NSkia;
+using Avalonia.NSkia;
 using SkiaSharp;
 
 namespace Avalonia.Skia.Helpers

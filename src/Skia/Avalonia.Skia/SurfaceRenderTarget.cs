@@ -4,9 +4,9 @@ using Avalonia.Media.Imaging;
 using Avalonia.Reactive;
 using Avalonia.Platform;
 using Avalonia.Skia.Helpers;
-using NSkia;
-using NSkia.Gpu;
-using NSkia.Gpu.Ganesh;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu;
+using Avalonia.NSkia.Gpu.Ganesh;
 
 namespace Avalonia.Skia
 {

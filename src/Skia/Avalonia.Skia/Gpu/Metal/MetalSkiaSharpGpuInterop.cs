@@ -1,6 +1,6 @@
 using Avalonia.Metal;
-using NSkia;
-using NSkia.Gpu.Ganesh;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu.Ganesh;
 using SkiaSharp;
 
 namespace Avalonia.Skia.Metal

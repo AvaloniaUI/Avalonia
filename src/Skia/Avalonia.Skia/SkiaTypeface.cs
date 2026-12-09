@@ -5,7 +5,7 @@ using Avalonia.Media;
 using Avalonia.Media.Fonts;
 using Avalonia.Media.Fonts.Tables;
 using Avalonia.Media.Fonts.Tables.Variation;
-using NSkia;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {

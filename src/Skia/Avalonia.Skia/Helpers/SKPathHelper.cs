@@ -1,7 +1,7 @@
 ﻿using System;
 using Avalonia.Media;
 using Avalonia.Utilities;
-using NSkia;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia.Helpers;
 

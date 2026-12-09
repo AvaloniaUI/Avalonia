@@ -5,7 +5,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Internal;
 using Avalonia.Skia.Helpers;
-using NSkia;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {

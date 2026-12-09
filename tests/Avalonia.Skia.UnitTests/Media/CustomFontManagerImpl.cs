@@ -7,7 +7,7 @@ using System.Linq;
 using Avalonia.Media;
 using Avalonia.Media.Fonts;
 using Avalonia.Platform;
-using NSkia;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia.UnitTests.Media
 {

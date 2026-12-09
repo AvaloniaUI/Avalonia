@@ -1,5 +1,5 @@
 ﻿using Avalonia.Platform;
-using NSkia;
+using Avalonia.NSkia;
 using SkiaSharp;
 
 namespace Avalonia.Skia.Helpers

@@ -4,8 +4,8 @@ using Avalonia.Media;
 using Avalonia.Metal;
 using Avalonia.Platform;
 using Avalonia.Skia.Metal;
-using NSkia;
-using NSkia.Gpu.Ganesh;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu.Ganesh;
 using SkiaSharp;
 using Xunit;
 

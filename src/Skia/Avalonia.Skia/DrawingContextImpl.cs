@@ -7,8 +7,8 @@ using Avalonia.Platform;
 using Avalonia.Rendering.Utilities;
 using Avalonia.Skia.Helpers;
 using Avalonia.Utilities;
-using NSkia;
-using NSkia.Gpu.Ganesh;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu.Ganesh;
 using ISceneBrush = Avalonia.Media.ISceneBrush;
 
 namespace Avalonia.Skia

@@ -1,4 +1,4 @@
-﻿using NSkia;
+﻿using Avalonia.NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests;

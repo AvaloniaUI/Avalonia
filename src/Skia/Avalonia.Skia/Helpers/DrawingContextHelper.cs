@@ -5,7 +5,7 @@ using Avalonia.Media;
 using Avalonia.Metadata;
 using Avalonia.Platform;
 using Avalonia.Rendering;
-using NSkia;
+using Avalonia.NSkia;
 using SkiaSharp;
 
 namespace Avalonia.Skia.Helpers

@@ -1,5 +1,5 @@
 ﻿using System.Collections.Concurrent;
-using NSkia;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {

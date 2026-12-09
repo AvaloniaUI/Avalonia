@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.UnitTests;
-using NSkia;
+using Avalonia.NSkia;
 using Xunit;
 using static Avalonia.Media.Fonts.Tables.OS2Table;
 

@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using Avalonia.Metal;
 using Avalonia.Platform;
 using Avalonia.Platform.Surfaces;
-using NSkia;
-using NSkia.Gpu.Ganesh;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu.Ganesh;
 
 namespace Avalonia.Skia.Metal;
 

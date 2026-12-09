@@ -2,8 +2,8 @@ using System;
 using System.Collections.Generic;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
-using NSkia;
-using NSkia.Gpu.Ganesh;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu.Ganesh;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests;

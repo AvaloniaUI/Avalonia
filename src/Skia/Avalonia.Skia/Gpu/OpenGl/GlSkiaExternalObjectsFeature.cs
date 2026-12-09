@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using Avalonia.OpenGL;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
-using NSkia;
-using NSkia.Gpu;
-using NSkia.Gpu.Ganesh;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu;
+using Avalonia.NSkia.Gpu.Ganesh;
 using static Avalonia.OpenGL.GlConsts;
 
 namespace Avalonia.Skia;

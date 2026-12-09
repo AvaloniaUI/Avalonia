@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using Avalonia.Vulkan;
 using Avalonia.Platform;
 using Avalonia.Platform.Surfaces;
-using NSkia.Gpu.Ganesh;
-using NSkia.Gpu.Vulkan;
+using Avalonia.NSkia.Gpu.Ganesh;
+using Avalonia.NSkia.Gpu.Vulkan;
 
 namespace Avalonia.Skia.Vulkan;
 

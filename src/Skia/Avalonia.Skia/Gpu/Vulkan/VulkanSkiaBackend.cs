@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Avalonia.Vulkan;
-using NSkia.Gpu.Vulkan;
+using Avalonia.NSkia.Gpu.Vulkan;
 
 namespace Avalonia.Skia.Vulkan;
 

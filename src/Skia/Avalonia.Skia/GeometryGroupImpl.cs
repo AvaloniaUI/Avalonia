@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Skia.Helpers;
-using NSkia;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {

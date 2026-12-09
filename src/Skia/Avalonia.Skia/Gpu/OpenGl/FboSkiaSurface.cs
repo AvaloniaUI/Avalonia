@@ -1,8 +1,8 @@
 using System;
 using Avalonia.OpenGL;
 using Avalonia.Platform;
-using NSkia;
-using NSkia.Gpu.Ganesh;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu.Ganesh;
 using static Avalonia.OpenGL.GlConsts;
 
 namespace Avalonia.Skia
