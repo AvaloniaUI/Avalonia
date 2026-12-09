@@ -547,6 +547,10 @@
         return (_peer->IsExpandCollapseProvider() && _peer->ExpandCollapseProvider_GetShowsMenu()) ||
                _peer->HasContextMenu();
     }
+    else if (selector == @selector(accessibilityTitleUIElement))
+    {
+        return _peer->GetLabeledBy() != nullptr;
+    }
     else if (selector == @selector(isAccessibilityExpanded))
     {
         return _peer->IsExpandCollapseProvider();
