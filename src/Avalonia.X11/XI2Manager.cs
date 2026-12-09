@@ -457,7 +457,9 @@ namespace Avalonia.X11
                     client.ScheduleXI2Input(new RawMouseWheelEventArgs(device, ev.Timestamp,
                         client.InputRoot, ev.Position, scrollDelta, eventModifiers)
                     {
-                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(rawScrollDelta, 0)
+                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                            KnownPointerWheelPlatformDeltaFormats.X11,
+                            rawScrollDelta, PointerWheelPlatformDeltaUnit.DeviceUnits)
                     });
                 if (_pointerDevice.HasMotion(ev))
                     client.ScheduleXI2Input(new RawPointerEventArgs(device, ev.Timestamp, client.InputRoot,
@@ -479,7 +481,9 @@ namespace Avalonia.X11
                     client.ScheduleXI2Input(new RawMouseWheelEventArgs(client.MouseDevice, ev.Timestamp,
                         client.InputRoot, ev.Position, scrollDelta.Value, eventModifiers)
                     {
-                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(scrollDelta.Value, 0)
+                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                            KnownPointerWheelPlatformDeltaFormats.X11,
+                            scrollDelta.Value, PointerWheelPlatformDeltaUnit.Detents)
                     });
             }
 

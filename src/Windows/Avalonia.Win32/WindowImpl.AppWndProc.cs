@@ -430,7 +430,9 @@ namespace Avalonia.Win32
                             new Vector(0, rawDelta / wheelDelta),
                             GetMouseModifiers(wParam))
                         {
-                            PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(new Vector(0, rawDelta), 0)
+                            PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                                KnownPointerWheelPlatformDeltaFormats.Win32,
+                                new Vector(0, rawDelta), PointerWheelPlatformDeltaUnit.Value120)
                         };
                         break;
                     }
@@ -450,7 +452,9 @@ namespace Avalonia.Win32
                             new Vector(-rawDelta / wheelDelta, 0),
                             GetMouseModifiers(wParam))
                         {
-                            PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(new Vector(rawDelta, 0), 0)
+                            PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                                KnownPointerWheelPlatformDeltaFormats.Win32,
+                                new Vector(rawDelta, 0), PointerWheelPlatformDeltaUnit.Value120)
                         };
                         break;
                     }
@@ -653,7 +657,9 @@ namespace Avalonia.Win32
                         {
                             RawPointerId = info.pointerId,
                             PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
-                                isVertical ? new Vector(0, rawVal) : new Vector(rawVal, 0), 0)
+                                KnownPointerWheelPlatformDeltaFormats.Win32,
+                                isVertical ? new Vector(0, rawVal) : new Vector(rawVal, 0),
+                                PointerWheelPlatformDeltaUnit.Value120)
                         };
                         break;
                     }

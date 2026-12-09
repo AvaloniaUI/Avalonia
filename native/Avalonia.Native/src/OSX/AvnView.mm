@@ -241,9 +241,6 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
     *yTilt = -tilt.y * 90;
 }
 
-static const int RawDeltaModeLines = 0;
-static const int RawDeltaModePoints = 1;
-
 static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
 {
     if (phase & NSEventPhaseBegan)
@@ -281,7 +278,7 @@ static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
     AvnGesturePhase phase = AvnGesturePhaseNone;
     AvnGesturePhase momentumPhase = AvnGesturePhaseNone;
     AvnVector rawDelta = { 0, 0};
-    int rawDeltaMode = RawDeltaModeLines;
+    bool hasPreciseScrollingDeltas = false;
 
     if(type == Wheel)
     {
@@ -290,7 +287,7 @@ static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
         if([event hasPreciseScrollingDeltas])
         {
             speed = 50;
-            rawDeltaMode = RawDeltaModePoints;
+            hasPreciseScrollingDeltas = true;
         }
 
         rawDelta.X = [event scrollingDeltaX];
@@ -420,7 +417,7 @@ static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
     auto parent = _parent.tryGet();
     if(parent != nullptr)
     {
-        parent->TopLevelEvents->RawMouseEvent(type, pointerType, timestamp, modifiers, point, delta, pressure, pressureStage, xTilt, yTilt, phase, momentumPhase, rawDelta, rawDeltaMode);
+        parent->TopLevelEvents->RawMouseEvent(type, pointerType, timestamp, modifiers, point, delta, pressure, pressureStage, xTilt, yTilt, phase, momentumPhase, rawDelta, hasPreciseScrollingDeltas);
     }
 
     // This handler is shared by all mouse event types. Only real mouse-moved

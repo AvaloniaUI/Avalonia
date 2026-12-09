@@ -672,7 +672,9 @@ namespace Avalonia.X11
                         _inputRoot, new Point(ev.ButtonEvent.x, ev.ButtonEvent.y), delta,
                         ev.ButtonEvent.state.ToRawInputModifiers())
                     {
-                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(delta, 0)
+                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                            KnownPointerWheelPlatformDeltaFormats.X11,
+                            delta, PointerWheelPlatformDeltaUnit.Detents)
                     }, ref ev);
                 }
                 

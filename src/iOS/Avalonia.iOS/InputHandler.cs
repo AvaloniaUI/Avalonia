@@ -29,9 +29,6 @@ internal sealed class InputHandler
     private Point _lastScrollTranslation;
 
     #if !TVOS
-    private const int RawDeltaModeTranslation = 0;
-    private const int RawDeltaModeSimulatedInertia = 1;
-
     private static CADisplayLink? s_touchDisplayLink;
     private static int s_touchingViews;
     private bool _holdsTouchDisplayLink;
@@ -389,7 +386,9 @@ internal sealed class InputHandler
             RawInputModifiers.None
         )
         {
-            PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(rawDelta, RawDeltaModeTranslation)
+            PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                KnownPointerWheelPlatformDeltaFormats.iOS,
+                rawDelta, PointerWheelPlatformDeltaUnit.Pixels)
         });
 #endif
     }
@@ -470,7 +469,9 @@ internal sealed class InputHandler
             RawInputModifiers.None
         )
         {
-            PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(delta, RawDeltaModeSimulatedInertia)
+            PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                KnownPointerWheelPlatformDeltaFormats.iOS,
+                delta, PointerWheelPlatformDeltaUnit.Detents)
         });
 #endif
     }

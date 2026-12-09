@@ -266,7 +266,7 @@ internal class TopLevelImpl : ITopLevelImpl, IFramebufferPlatformSurface
         AvnGesturePhase phase,
         AvnGesturePhase momentumPhase,
         AvnVector rawDelta,
-        int rawDeltaMode)
+        bool hasPreciseScrollingDeltas)
     {
         if (_inputRoot is null)
             return;
@@ -292,8 +292,11 @@ internal class TopLevelImpl : ITopLevelImpl, IFramebufferPlatformSurface
                     Phase = effectivePhase,
                     IsInertial = isInertial,
                     PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                        KnownPointerWheelPlatformDeltaFormats.MacOS,
                         new Vector(rawDelta.X, rawDelta.Y),
-                        rawDeltaMode)
+                        hasPreciseScrollingDeltas ?
+                            PointerWheelPlatformDeltaUnit.Pixels :
+                            PointerWheelPlatformDeltaUnit.Lines)
                 });
                 break;
             }
@@ -538,9 +541,9 @@ internal class TopLevelImpl : ITopLevelImpl, IFramebufferPlatformSurface
             AvnGesturePhase phase,
             AvnGesturePhase momentumPhase,
             AvnVector rawDelta,
-            int rawDeltaMode)
+            int hasPreciseScrollingDeltas)
         {
-            _parent.RawMouseEvent(type, pointerDeviceType, timeStamp, modifiers, point, delta, pressure, pressureStage, xTilt, yTilt, phase, momentumPhase, rawDelta, rawDeltaMode);
+            _parent.RawMouseEvent(type, pointerDeviceType, timeStamp, modifiers, point, delta, pressure, pressureStage, xTilt, yTilt, phase, momentumPhase, rawDelta, hasPreciseScrollingDeltas.FromComBool());
         }
 
         int IAvnTopLevelEvents.RawKeyEvent(AvnRawKeyEventType type, ulong timeStamp, AvnInputModifiers modifiers, AvnKey key, AvnPhysicalKey physicalKey, string keySymbol,

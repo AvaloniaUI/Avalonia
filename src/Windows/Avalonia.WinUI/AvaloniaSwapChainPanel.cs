@@ -423,7 +423,9 @@ public partial class AvaloniaSwapChainPanel : SwapChainPanel
             new AvPoint(pos.X, pos.Y), new AvVector(0, delta), GetPointerModifiers(e))
         {
             PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
-                point.Properties.IsHorizontalMouseWheel ? new AvVector(delta, 0) : new AvVector(0, delta), 0)
+                KnownPointerWheelPlatformDeltaFormats.Win32,
+                point.Properties.IsHorizontalMouseWheel ? new AvVector(delta, 0) : new AvVector(0, delta),
+                PointerWheelPlatformDeltaUnit.Value120)
         });
         e.Handled = true;
     }

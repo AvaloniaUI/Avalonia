@@ -12,9 +12,6 @@ public partial class LibInputBackend
     private Point _mousePosition;
     private const string Pointer = LibInput + "/" + nameof(Pointer);
 
-    private const int RawDeltaModeDiscrete = 0;
-    private const int RawDeltaModeV120 = 1;
-
     private void HandlePointer(IntPtr ev, LibInputEventType type)
     {
         var modifiers = RawInputModifiers.None; //TODO: support input modifiers
@@ -78,7 +75,9 @@ public partial class LibInputBackend
                                     , new Vector(0, -value)
                                     , modifiers)
                                 {
-                                    PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(new Vector(0, value), RawDeltaModeDiscrete)
+                                    PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                                        KnownPointerWheelPlatformDeltaFormats.LibInput,
+                                        new Vector(0, value), PointerWheelPlatformDeltaUnit.Detents)
                                 });
                             }
                             break;
@@ -105,7 +104,9 @@ public partial class LibInputBackend
                         , value
                         , modifiers)
                     {
-                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(new Vector(0, v120), RawDeltaModeV120)
+                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                            KnownPointerWheelPlatformDeltaFormats.LibInput,
+                            new Vector(0, v120), PointerWheelPlatformDeltaUnit.Value120)
                     });
                 }
                 break;

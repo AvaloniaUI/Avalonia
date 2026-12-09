@@ -201,7 +201,9 @@ public partial class MouseDeviceTests
 
         var (impl, renderer, root, a, _, _) = CreateGestureTestRoot();
         var device = new MouseDevice();
-        var platformDeltaInfo = new PointerWheelPlatformDeltaInfo(new Vector(-30, 240), 2);
+        var platformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+            KnownPointerWheelPlatformDeltaFormats.Wayland,
+            new Vector(-30, 240), PointerWheelPlatformDeltaUnit.Value120);
         PointerWheelEventArgs? args = null;
         root.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) => args = e);
 

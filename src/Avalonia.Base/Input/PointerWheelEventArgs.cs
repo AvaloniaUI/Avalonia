@@ -1,3 +1,5 @@
+using Avalonia.Input.Raw;
+
 namespace Avalonia.Input
 {
     public class PointerWheelEventArgs : PointerEventArgs

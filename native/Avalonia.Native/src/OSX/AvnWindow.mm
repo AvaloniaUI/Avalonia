@@ -555,7 +555,7 @@
                         AvnGesturePhaseNone,
                         AvnGesturePhaseNone,
                         delta,
-                        0);
+                        false);
                 }
                 
                 if(!_isTransitioningToFullScreen)

@@ -41,15 +41,15 @@ partial class WindowBaseImpl
                 type, position, modifiers) { PlatformInputEventCookie = platformCookie });
         }
 
-        void IWSurfaceEventSink.OnPointerAxis(ulong timestamp, Vector delta, Vector rawDelta,
-            RawInputModifiers modifiers, Point position)
+        void IWSurfaceEventSink.OnPointerAxis(ulong timestamp, Vector delta,
+            PointerWheelPlatformDeltaInfo platformDeltaInfo, RawInputModifiers modifiers, Point position)
         {
             if (InputRoot is null)
                 return;
             ScheduleInput(new RawMouseWheelEventArgs(Mouse, timestamp, InputRoot,
                 position, delta, modifiers)
             {
-                PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(rawDelta, 0)
+                PlatformDeltaInfo = platformDeltaInfo
             });
         }
 

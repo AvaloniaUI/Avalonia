@@ -305,6 +305,9 @@ partial class WaylandInputDispatcher : IDisposable
         private double _frameV120Y;
         private bool _frameV120SeenX;
         private bool _frameV120SeenY;
+        private int _frameRawWheelX;
+        private int _frameRawWheelY;
+        private bool _frameRawWheelIsValue120;
 
         public PointerHandler(WaylandInputDispatcher dispatcher, Seat seat)
         {
@@ -362,6 +365,9 @@ partial class WaylandInputDispatcher : IDisposable
             _frameV120Y = 0;
             _frameV120SeenX = false;
             _frameV120SeenY = false;
+            _frameRawWheelX = 0;
+            _frameRawWheelY = 0;
+            _frameRawWheelIsValue120 = false;
         }
 
         public void Dispose()
@@ -450,8 +456,25 @@ partial class WaylandInputDispatcher : IDisposable
                     {
                         // Wayland: positive = scroll down/right. Avalonia: positive Y = scroll up.
                         var delta = new Vector(-deltaX, -deltaY);
-                        var rawDelta = new Vector(handler._frameAxisRawX, handler._frameAxisRawY);
-                        handler._focusedSink?.OnPointerAxis(handler._frameAxisTimestamp, delta, rawDelta,
+                        PointerWheelPlatformDeltaInfo platformDeltaInfo;
+                        if (handler._frameV120SeenX || handler._frameV120SeenY)
+                        {
+                            platformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                                KnownPointerWheelPlatformDeltaFormats.Wayland,
+                                new Vector(handler._frameRawWheelX, handler._frameRawWheelY),
+                                handler._frameRawWheelIsValue120 ?
+                                    PointerWheelPlatformDeltaUnit.Value120 :
+                                    PointerWheelPlatformDeltaUnit.Detents);
+                        }
+                        else
+                        {
+                            platformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                                KnownPointerWheelPlatformDeltaFormats.Wayland,
+                                new Vector(handler._frameAxisRawX, handler._frameAxisRawY),
+                                PointerWheelPlatformDeltaUnit.Pixels);
+                        }
+
+                        handler._focusedSink?.OnPointerAxis(handler._frameAxisTimestamp, delta, platformDeltaInfo,
                             handler._modifiers | handler._seat.KeyboardModifiers, handler._pointerPosition);
                     }
                 });
@@ -486,11 +509,13 @@ partial class WaylandInputDispatcher : IDisposable
                 {
                     handler._frameV120Y += discrete;
                     handler._frameV120SeenY = true;
+                    handler._frameRawWheelY += discrete;
                 }
                 else if (axis == WlPointer.AxisEnum.HorizontalScroll)
                 {
                     handler._frameV120X += discrete;
                     handler._frameV120SeenX = true;
+                    handler._frameRawWheelX += discrete;
                 }
 
                 EnqueueAxisDispatchIfNeeded();
@@ -505,13 +530,16 @@ partial class WaylandInputDispatcher : IDisposable
                 {
                     handler._frameV120Y += value120 / 120.0;
                     handler._frameV120SeenY = true;
+                    handler._frameRawWheelY += value120;
                 }
                 else if (axis == WlPointer.AxisEnum.HorizontalScroll)
                 {
                     handler._frameV120X += value120 / 120.0;
                     handler._frameV120SeenX = true;
+                    handler._frameRawWheelX += value120;
                 }
 
+                handler._frameRawWheelIsValue120 = true;
                 EnqueueAxisDispatchIfNeeded();
             }
 
