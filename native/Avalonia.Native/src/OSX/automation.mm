@@ -256,6 +256,11 @@
     return [super accessibilityTitle];
 }
 
+- (id)accessibilityTitleUIElement
+{
+    return [AvnAccessibilityElement acquire:_peer->GetLabeledBy()];
+}
+
 - (NSString *)accessibilityHelp
 {
     return GetNSString(_peer->GetHelpText());
@@ -541,6 +546,10 @@
     {
         return (_peer->IsExpandCollapseProvider() && _peer->ExpandCollapseProvider_GetShowsMenu()) ||
                _peer->HasContextMenu();
+    }
+    else if (selector == @selector(accessibilityTitleUIElement))
+    {
+        return _peer->GetLabeledBy() != nullptr;
     }
     else if (selector == @selector(isAccessibilityExpanded))
     {
