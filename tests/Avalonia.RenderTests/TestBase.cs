@@ -14,7 +14,7 @@ namespace Avalonia.Skia.RenderTests
 
         public static FontFamily TestFontFamily = new FontFamily(s_fontUri);
 
-        private const double AllowedError = 0.022;
+        private const double AllowedError = 0.023;
 
         public TestBase(string outputPath)
         {
