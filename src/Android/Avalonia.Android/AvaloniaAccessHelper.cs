@@ -186,6 +186,9 @@ namespace Avalonia.Android
                     nodeInfoProviders.Add(new ToggleNodeInfoProvider(this, peer, peerViewId));
                 if (peer.GetProvider<IValueProvider>() is not null)
                     nodeInfoProviders.Add(new ValueNodeInfoProvider(this, peer, peerViewId));
+
+                // Add the default info provider to handle actions like bringing into view
+                nodeInfoProviders.Add(new DefaultControlNodeInfoProvider(this, peer, peerViewId));
             }
 
             virtualViewId = peerViewId;
@@ -279,6 +282,16 @@ namespace Avalonia.Android
             }
         }
 
+        protected override void OnVirtualViewKeyboardFocusChanged(int virtualViewId, bool hasFocus)
+        {
+            // ExploreByTouch handles ACTION_FOCUS and instead raises OnVirtualViewKeyboardFocusChanged.
+            // ACTION_FOCUS isn't forwarded to the accessibility node, so we handle focus change here.
+            if (hasFocus && _peers.TryGetValue(virtualViewId, out AutomationPeer? peer) && peer.IsKeyboardFocusable())
+            {
+                peer.SetFocus();
+            }
+        }
+
         protected override void OnPopulateNodeForVirtualView(int virtualViewId, AccessibilityNodeInfoCompat? nodeInfo)
         {
             if (nodeInfo is null)
@@ -335,12 +348,22 @@ namespace Avalonia.Android
             nodeInfo.AccessibilityFocused = peer.HasKeyboardFocus();
             nodeInfo.Focused = peer.HasKeyboardFocus();
 
+            // Control Parent
+            if (peer.GetParent() is { } parent && parent != _peers[0])
+            {
+                GetOrCreateNodeInfoProvidersFromPeer(parent, out var parentVirtualViewId);
+                nodeInfo.SetParent(_view, parentVirtualViewId);
+            }
+
             // On-screen bounds
             Rect bounds = peer.GetBoundingRectangle();
-            PixelRect screenRect = new PixelRect(
-                _view.TopLevelImpl.InputRoot?.RootElement.PointToScreen(bounds.TopLeft) ?? default,
-                _view.TopLevelImpl.InputRoot?.RootElement.PointToScreen(bounds.BottomRight) ?? default
-                );
+
+            var rootElement = _view.TopLevelImpl.InputRoot?.RootElement;
+
+            var screenRect = rootElement is null ? default : new PixelRect(
+                rootElement.PointToScreen(bounds.TopLeft),
+                rootElement.PointToScreen(bounds.BottomRight));
+
             nodeInfo.SetBoundsInScreen(new(
                 screenRect.X, screenRect.Y,
                 screenRect.Right, screenRect.Bottom
