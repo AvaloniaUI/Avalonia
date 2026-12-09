@@ -614,8 +614,12 @@ namespace Avalonia.Skia.UnitTests.Media
                     Assert.True(FontManager.Current.TryGetGlyphTypeface(
                         new Typeface("Bahnschrift", FontStyle.Italic, FontWeight.Normal), out var italic));
 
-                    Assert.Equal(SkFontStyle.Slant.Oblique,
-                        ((SkiaTypeface)italic.PlatformTypeface).SKTypeface.FontStyle.GetSlant());
+                    var platformTypeface = (SkiaTypeface)italic.PlatformTypeface;
+
+                    Assert.True(platformTypeface.SKTypeface.IsSyntheticOblique);
+
+                    // The slant DirectWrite applied is not applied a second time.
+                    Assert.Equal(FontSimulations.Oblique, platformTypeface.PlatformSimulations);
                     Assert.Equal(FontSimulations.Oblique, italic.PlatformTypeface.FontSimulations);
                     Assert.Equal(FontSimulations.Oblique, italic.FontSimulations);
                 }

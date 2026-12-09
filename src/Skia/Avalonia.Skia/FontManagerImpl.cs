@@ -232,8 +232,10 @@ namespace Avalonia.Skia
                 fontSimulations |= FontSimulations.Bold;
             }
 
-            // Any slanted face, italic or oblique, satisfies a slanted request.
-            if (style != FontStyle.Normal && faceStyle == FontStyle.Normal)
+            // Any slanted face, italic or oblique, satisfies a slanted request, and so does a face
+            // the platform already slanted.
+            if (style != FontStyle.Normal && faceStyle == FontStyle.Normal &&
+                (platformSimulations & FontSimulations.Oblique) == 0)
             {
                 fontSimulations |= FontSimulations.Oblique;
             }
@@ -262,6 +264,11 @@ namespace Avalonia.Skia
         /// typeface. It takes the slant from the face's traits, which can disagree with the OS/2
         /// table, such as Apple Chancery, designed italic without the italic bit, so the comparison
         /// would report a simulation that is not there.
+        /// <para>
+        /// A DirectWrite face reports the style it was designed with and flags the simulations
+        /// DirectWrite applies to it as synthetic, so those are taken as they are. The tables are
+        /// still compared for a face that reports the simulated style instead.
+        /// </para>
         /// </remarks>
         private static FontSimulations GetPlatformSimulations(SkTypeface skTypeface, SkFontStyle faceStyle,
             bool hasFvar)
@@ -272,6 +279,18 @@ namespace Avalonia.Skia
                 return FontSimulations.None;
             }
 
+            var syntheticSimulations = FontSimulations.None;
+
+            if (skTypeface.IsSyntheticBold)
+            {
+                syntheticSimulations |= FontSimulations.Bold;
+            }
+
+            if (skTypeface.IsSyntheticOblique)
+            {
+                syntheticSimulations |= FontSimulations.Oblique;
+            }
+
             var slant = faceStyle.GetSlant();
             var hasSlantAxis = false;
 
@@ -280,7 +299,7 @@ namespace Avalonia.Skia
                 // A variable face is never reported as emboldened, so only a slant needs the tables.
                 if (slant == SkFontStyle.Slant.Upright)
                 {
-                    return FontSimulations.None;
+                    return syntheticSimulations;
                 }
 
                 hasSlantAxis = SkiaTypeface.TryGetTableData(skTypeface, FvarTable.Tag, out var fvar) &&
@@ -289,18 +308,18 @@ namespace Avalonia.Skia
 
                 if (hasSlantAxis)
                 {
-                    return FontSimulations.None;
+                    return syntheticSimulations;
                 }
             }
 
             if (!SkiaTypeface.TryGetTableData(skTypeface, OS2Table.Tag, out var os2) ||
                 !OS2Table.TryLoad(os2, out var table))
             {
-                return FontSimulations.None;
+                return syntheticSimulations;
             }
 
-            return GetPlatformSimulations(faceStyle.GetWeight(), slant, table.WeightClass, table.Selection,
-                hasFvar, hasSlantAxis);
+            return syntheticSimulations | GetPlatformSimulations(faceStyle.GetWeight(), slant, table.WeightClass,
+                table.Selection, hasFvar, hasSlantAxis);
         }
 
         private static readonly OpenTypeTag s_slantAxisTag = OpenTypeTag.Parse("slnt");
