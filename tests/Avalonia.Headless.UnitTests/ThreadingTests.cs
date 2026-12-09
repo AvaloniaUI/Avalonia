@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 
+#nullable enable
+
 namespace Avalonia.Headless.UnitTests;
 
 public class ThreadingTests
@@ -29,7 +31,40 @@ public class ThreadingTests
     {
         Dispatcher.UIThread.Post(() => throw new InvalidOperationException(), DispatcherPriority.Default);
     }
-    
+
+#if PERTEST
+    // A PerAssembly session keeps its application in the root locator for the whole run:
+    // a PerTest session started next to it would reset the dispatcher that application runs on.
+#if NUNIT
+    [Test]
+#elif XUNIT
+    [Fact]
+#endif
+    public async Task Render_Tick_Outside_The_UI_Thread_Does_Not_Create_A_Dispatcher()
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(TestApplication));
+
+#if NUNIT
+        var cancellationToken = CancellationToken.None;
+#elif XUNIT
+        var cancellationToken = TestContext.Current.CancellationToken;
+#endif
+
+        await session.Dispatch(() => { }, cancellationToken);
+
+        Dispatcher? dispatcher = null;
+        var renderThread = new Thread(() =>
+        {
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            dispatcher = Dispatcher.FromThread(Thread.CurrentThread);
+        });
+        renderThread.Start();
+        renderThread.Join();
+
+        AssertHelper.Null(dispatcher);
+    }
+#endif
+
 #if NUNIT
     [AvaloniaTheory, TestCase(1), TestCase(10), TestCase(100)]
 #elif XUNIT
@@ -62,10 +97,10 @@ public class ThreadingTests
             }
         }, TimeSpan.FromTicks(interval));
 
-        await tcs.Task; 
+        await tcs.Task;
     }
 
-    private void ValidateTestContext([CallerMemberName] string runningMethodName = null)
+    private void ValidateTestContext([CallerMemberName] string? runningMethodName = null)
     {
 #if NUNIT
         var testName = TestContext.CurrentContext.Test.Name;
