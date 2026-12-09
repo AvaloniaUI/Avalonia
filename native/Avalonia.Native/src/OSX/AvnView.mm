@@ -29,6 +29,7 @@
     bool _keyboardInputSourceComposes;
     float _pressure;
     int _pressureStage;
+    bool _isPainting;
 }
 
 - (void)onClosed
@@ -172,7 +173,15 @@
         return;
     }
 
+    auto wasPainting = _isPainting;
+    _isPainting = true;
     parent->TopLevelEvents->Paint();
+    _isPainting = wasPainting;
+}
+
+- (bool)isPainting
+{
+    return _isPainting;
 }
 
 - (void)drawRect:(NSRect)dirtyRect

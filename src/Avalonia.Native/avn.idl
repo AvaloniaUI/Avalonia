@@ -1131,6 +1131,7 @@ interface IAvnMetalDevice : IUnknown
 interface IAvnMetalRenderTarget : IUnknown
 {
     HRESULT BeginDrawing(AvnPixelSize size, double scaling, IAvnMetalRenderingSession** ret);
+    bool IsReady();
 }
 
 [uuid(a1f4fcde-9152-48bd-bf8a-b1b651134a69)]
