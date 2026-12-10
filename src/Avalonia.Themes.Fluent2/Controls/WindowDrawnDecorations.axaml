@@ -72,7 +72,6 @@
               <!-- Titlebar: background, title text, and drag area live in underlay -->
               <Panel x:Name="PART_TitleBar" VerticalAlignment="Top"
                      Height="{TemplateBinding TitleBarHeight}"
-                     Background="{DynamicResource TitleBarBackgroundBrush}"
                      IsVisible="{TemplateBinding HasTitleBar}"
                      WindowDecorationProperties.ElementRole="TitleBar" />
 
@@ -178,6 +177,14 @@
         </WindowDrawnDecorationsContent>
       </WindowDrawnDecorationsTemplate>
     </Setter>
+
+    <!-- Title bar: no fill when the window extends its client area and draws its own title bar -->
+    <Style Selector="^ /template/ Panel#PART_TitleBar">
+      <Setter Property="Background" Value="{DynamicResource TitleBarBackgroundBrush}"/>
+    </Style>
+    <Style Selector="^:extended /template/ Panel#PART_TitleBar">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
 
     <!-- Shadow: inset border and add drop shadow -->
     <Style Selector="^:has-shadow /template/ Panel#PART_UnderlayWrapper">
