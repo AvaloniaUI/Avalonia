@@ -258,7 +258,9 @@ namespace Avalonia.Controls
                 // may be fixed-size headers unrelated to the sizes of the data rows. Any
                 // unrealized row works, so only probe when the slot has no usable sample.
                 var precedingIndex = _realizedElements.FirstIndex - 1;
-                if (precedingIndex >= 0 && !_prefixProbesDeferred && double.IsNaN(_leadingElementSizes[^1].Size))
+                if (precedingIndex >= 0 && !_prefixProbesDeferred &&
+                    (double.IsNaN(_leadingElementSizes[^1].Size) ||
+                     _leadingElementSizes[^1].Index >= _realizedElements.FirstIndex))
                     _leadingElementSizes[^1] = (precedingIndex,
                         MeasurePrefixElement(precedingIndex, orientation, availableSize));
 
@@ -1805,6 +1807,7 @@ namespace Avalonia.Controls
                 element.Parent == ItemsControl && IsOwnContainer(element) &&
                 IndexFromContainer(element) is var index && index >= 0)
             {
+                GetItemAsOwnContainer(element, index);
                 _focusedElement = element;
                 _focusedIndex = index;
                 InvalidateMeasure();
