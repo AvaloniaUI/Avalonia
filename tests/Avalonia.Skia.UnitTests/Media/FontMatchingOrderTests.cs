@@ -12,7 +12,7 @@ using Avalonia.Media;
 using Avalonia.Media.Fonts;
 using Avalonia.Platform;
 using Avalonia.UnitTests;
-using SkiaSharp;
+using Avalonia.NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests.Media
@@ -160,14 +160,14 @@ namespace Avalonia.Skia.UnitTests.Media
         private static FaceDescription DescribeModelFace(DirectWriteLikeFontManagerImpl.Face face) =>
             new(face.Name, face.Style != FontStyle.Normal, face.IsColor);
 
-        private static FaceDescription DescribeInstalledFace(SKTypeface skTypeface)
+        private static FaceDescription DescribeInstalledFace(SkTypeface skTypeface)
         {
             // What the platform answered with, simulations applied inside the typeface included.
             var fontStyle = skTypeface.FontStyle;
 
             return new FaceDescription(
-                $"{skTypeface.FamilyName} {fontStyle.Weight} {fontStyle.Width} {fontStyle.Slant}",
-                fontStyle.Slant != SKFontStyleSlant.Upright, SkiaTypeface.IsColorFont(skTypeface));
+                $"{SkiaTypeface.GetFamilyName(skTypeface)} {fontStyle.GetWeight()} {fontStyle.GetWidth()} {fontStyle.GetSlant()}",
+                fontStyle.GetSlant() != SkFontStyle.Slant.Upright, SkiaTypeface.IsColorFont(skTypeface));
         }
 
         /// <summary>A family match when <paramref name="Codepoint"/> is <c>null</c>, otherwise a character
@@ -207,10 +207,10 @@ namespace Avalonia.Skia.UnitTests.Media
         private sealed class Harness
         {
             private readonly CountingFontManagerImpl _platform;
-            private readonly Func<SKTypeface, FaceDescription> _describe;
+            private readonly Func<SkTypeface, FaceDescription> _describe;
             private readonly Func<string, bool> _hasUprightFace;
 
-            public Harness(CountingFontManagerImpl platform, Func<SKTypeface, FaceDescription> describe,
+            public Harness(CountingFontManagerImpl platform, Func<SkTypeface, FaceDescription> describe,
                 Func<string, bool> hasUprightFace)
             {
                 _platform = platform;
@@ -322,7 +322,7 @@ namespace Avalonia.Skia.UnitTests.Media
                 // releasing a duplicate answer must not release the face an earlier result draws with.
                 foreach (var (request, glyphTypeface) in resolved)
                 {
-                    if (((SkiaTypeface)glyphTypeface.PlatformTypeface).SKTypeface.Handle == IntPtr.Zero)
+                    if (((SkiaTypeface)glyphTypeface.PlatformTypeface).SKTypeface.RawHandle == IntPtr.Zero)
                     {
                         failures.Add("invariant: a resolved face was released while the collection holds it",
                             $"{sequenceName}: {request}");

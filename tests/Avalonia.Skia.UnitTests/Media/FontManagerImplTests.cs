@@ -5,7 +5,7 @@ using System.Collections.Generic;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.UnitTests;
-using SkiaSharp;
+using Avalonia.NSkia;
 using Xunit;
 using static Avalonia.Media.Fonts.Tables.OS2Table;
 
@@ -18,7 +18,7 @@ namespace Avalonia.Skia.UnitTests.Media
         [Fact]
         public void Should_Report_A_Platform_Bold_For_A_Static_Regular_Face_Reported_Bold()
         {
-            Assert.Equal(FontSimulations.Bold, FontManagerImpl.GetPlatformSimulations(700, SKFontStyleSlant.Upright,
+            Assert.Equal(FontSimulations.Bold, FontManagerImpl.GetPlatformSimulations(700, SkFontStyle.Slant.Upright,
                 400, Regular, isVariable: false, hasSlantAxis: false));
         }
 
@@ -26,7 +26,7 @@ namespace Avalonia.Skia.UnitTests.Media
         public void Should_Report_A_Platform_Oblique_For_A_Static_Upright_Face_Reported_Slanted()
         {
             Assert.Equal(FontSimulations.Oblique, FontManagerImpl.GetPlatformSimulations(400,
-                SKFontStyleSlant.Oblique, 400, Regular, isVariable: false, hasSlantAxis: false));
+                SkFontStyle.Slant.Oblique, 400, Regular, isVariable: false, hasSlantAxis: false));
         }
 
         [Theory]
@@ -37,13 +37,13 @@ namespace Avalonia.Skia.UnitTests.Media
             int weightClass, int fsSelection)
         {
             Assert.Equal(FontSimulations.None, FontManagerImpl.GetPlatformSimulations(reportedWeight,
-                SKFontStyleSlant.Upright, weightClass, (FontSelectionFlags)fsSelection, isVariable: false, hasSlantAxis: false));
+                SkFontStyle.Slant.Upright, weightClass, (FontSelectionFlags)fsSelection, isVariable: false, hasSlantAxis: false));
         }
 
         [Theory]
-        [InlineData(SKFontStyleSlant.Italic, (int)FontSelectionFlags.ITALIC)]
-        [InlineData(SKFontStyleSlant.Oblique, (int)FontSelectionFlags.OBLIQUE)]
-        public void Should_Not_Report_A_Platform_Oblique_For_A_Static_Face_Designed_Slanted(SKFontStyleSlant slant,
+        [InlineData(SkFontStyle.Slant.Italic, (int)FontSelectionFlags.ITALIC)]
+        [InlineData(SkFontStyle.Slant.Oblique, (int)FontSelectionFlags.OBLIQUE)]
+        public void Should_Not_Report_A_Platform_Oblique_For_A_Static_Face_Designed_Slanted(SkFontStyle.Slant slant,
             int fsSelection)
         {
             Assert.Equal(FontSimulations.None, FontManagerImpl.GetPlatformSimulations(400, slant, 400, (FontSelectionFlags)fsSelection,
@@ -58,30 +58,30 @@ namespace Avalonia.Skia.UnitTests.Media
         {
             // The OS/2 table of a variable font describes its default instance only.
             Assert.Equal(FontSimulations.None, FontManagerImpl.GetPlatformSimulations(reportedWeight,
-                SKFontStyleSlant.Upright, 400, Regular, isVariable: true, hasSlantAxis: false));
+                SkFontStyle.Slant.Upright, 400, Regular, isVariable: true, hasSlantAxis: false));
         }
 
         [Fact]
         public void Should_Report_A_Platform_Oblique_For_A_Variable_Face_Without_A_Slant_Axis()
         {
             Assert.Equal(FontSimulations.Oblique, FontManagerImpl.GetPlatformSimulations(700,
-                SKFontStyleSlant.Oblique, 400, Regular, isVariable: true, hasSlantAxis: false));
+                SkFontStyle.Slant.Oblique, 400, Regular, isVariable: true, hasSlantAxis: false));
         }
 
         [Theory]
-        [InlineData(SKFontStyleSlant.Italic)]
-        [InlineData(SKFontStyleSlant.Oblique)]
+        [InlineData(SkFontStyle.Slant.Italic)]
+        [InlineData(SkFontStyle.Slant.Oblique)]
         public void Should_Not_Report_A_Platform_Oblique_For_A_Variable_Face_With_A_Slant_Axis(
-            SKFontStyleSlant slant)
+            SkFontStyle.Slant slant)
         {
             Assert.Equal(FontSimulations.None, FontManagerImpl.GetPlatformSimulations(400, slant, 400, Regular,
                 isVariable: true, hasSlantAxis: true));
         }
 
         [Theory]
-        [InlineData(FontSimulations.Bold, (int)SKFontStyleWeight.Normal)]
-        [InlineData(FontSimulations.Oblique, (int)SKFontStyleWeight.Bold)]
-        [InlineData(FontSimulations.Bold | FontSimulations.Oblique, (int)SKFontStyleWeight.Normal)]
+        [InlineData(FontSimulations.Bold, (int)SkFontStyle.Weight.Normal)]
+        [InlineData(FontSimulations.Oblique, (int)SkFontStyle.Weight.Bold)]
+        [InlineData(FontSimulations.Bold | FontSimulations.Oblique, (int)SkFontStyle.Weight.Normal)]
         public void Should_Request_The_Designed_Face_Of_A_Typeface_The_Platform_Simulated(
             FontSimulations platformSimulations, int expectedWeight)
         {
@@ -93,9 +93,9 @@ namespace Avalonia.Skia.UnitTests.Media
                     out var designedStyle));
 
                 // A weight the platform did not simulate is the face's own and is requested again.
-                Assert.Equal(expectedWeight, designedStyle.Weight);
-                Assert.Equal(SKFontStyleSlant.Upright, designedStyle.Slant);
-                Assert.Equal(matched.FontWidth, designedStyle.Width);
+                Assert.Equal(expectedWeight, designedStyle.GetWeight());
+                Assert.Equal(SkFontStyle.Slant.Upright, designedStyle.GetSlant());
+                Assert.Equal(matched.FontStyle.GetWidth(), designedStyle.GetWidth());
             }
         }
 
@@ -177,7 +177,7 @@ namespace Avalonia.Skia.UnitTests.Media
             {
                 var type1 = LoadTypeface(Type1Uri);
 
-                Assert.Equal(0, type1.TableCount);
+                Assert.Equal(0, type1.CountTables());
                 Assert.False(SkiaTypeface.IsColorFont(type1));
 
                 using var typeface = FontManagerImpl.CreatePlatformTypeface(type1, FontStyle.Italic,
@@ -218,14 +218,14 @@ namespace Avalonia.Skia.UnitTests.Media
         private const string NotoMonoUri =
             "resm:Avalonia.Skia.UnitTests.Assets.NotoMono-Regular.ttf?assembly=Avalonia.Skia.UnitTests";
 
-        private static SKTypeface LoadTypeface(string uri)
+        private static SkTypeface LoadTypeface(string uri)
         {
             var assetLoader = AvaloniaLocator.Current.GetRequiredService<IAssetLoader>();
 
             using var stream = assetLoader.Open(new Uri(uri, UriKind.Absolute));
-            using var data = SKData.Create(stream);
+            using var data = SkDataHelper.FromStream(stream);
 
-            return SKTypeface.FromData(data) ??
+            return SkFontMgr.Default.MakeFromData(data) ??
                    throw new InvalidOperationException($"Could not load the test font {uri}.");
         }
     }

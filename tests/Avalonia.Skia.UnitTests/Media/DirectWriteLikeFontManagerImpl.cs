@@ -8,7 +8,7 @@ using System.IO;
 using System.Linq;
 using Avalonia.Media;
 using Avalonia.Platform;
-using SkiaSharp;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia.UnitTests.Media
 {
@@ -48,8 +48,8 @@ namespace Avalonia.Skia.UnitTests.Media
         private const string SkiaFonts = "resm:Avalonia.Skia.UnitTests.Fonts.";
         private const string Assembly = "?assembly=Avalonia.Skia.UnitTests";
 
-        private readonly Dictionary<string, SKData> _fontData = new();
-        private readonly Dictionary<SKTypeface, Face> _faceByTypeface = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<string, SkData> _fontData = new();
+        private readonly Dictionary<SkTypeface, Face> _faceByTypeface = new(ReferenceEqualityComparer.Instance);
 
         public DirectWriteLikeFontManagerImpl()
         {
@@ -99,9 +99,10 @@ namespace Avalonia.Skia.UnitTests.Media
         public int RegularColourFaceMatches { get; private set; }
 
         /// <summary>Gets the face of the model a typeface handed out by this font manager was created from.</summary>
-        public Face GetFace(SKTypeface skTypeface) => _faceByTypeface.TryGetValue(skTypeface, out var face) ?
+        public Face GetFace(SkTypeface skTypeface) => _faceByTypeface.TryGetValue(skTypeface, out var face) ?
             face :
-            throw new InvalidOperationException($"{skTypeface.FamilyName} was not created by this font manager.");
+            throw new InvalidOperationException(
+                $"{SkiaTypeface.GetFamilyName(skTypeface)} was not created by this font manager.");
 
         public Family GetFamily(string familyName) => Families.Single(x =>
             string.Equals(x.Name, familyName, StringComparison.OrdinalIgnoreCase));
@@ -153,7 +154,12 @@ namespace Avalonia.Skia.UnitTests.Media
         public bool TryCreateGlyphTypeface(Stream stream, FontSimulations fontSimulations,
             [NotNullWhen(true)] out IPlatformTypeface? platformTypeface)
         {
-            var skTypeface = SKTypeface.FromStream(stream);
+            SkTypeface? skTypeface;
+
+            using (var data = SkDataHelper.FromStream(stream))
+            {
+                skTypeface = SkFontMgr.Default.MakeFromData(data);
+            }
 
             if (skTypeface is null)
             {
@@ -314,7 +320,7 @@ namespace Avalonia.Skia.UnitTests.Media
         }
 
         /// <summary>Wraps a platform answer the way the Skia backend wraps a typeface its platform matched.</summary>
-        private static SkiaTypeface Wrap(SKTypeface skTypeface, PlatformAnswer answer, FontStyle style,
+        private static SkiaTypeface Wrap(SkTypeface skTypeface, PlatformAnswer answer, FontStyle style,
             FontWeight weight, FontStretch stretch)
         {
             var fontSimulations = FontSimulations.None;
@@ -341,14 +347,18 @@ namespace Avalonia.Skia.UnitTests.Media
 
         private bool Covers(Family family, int codepoint)
         {
-            using var skTypeface = SKTypeface.FromData(GetData(family.Faces[0].Uri));
+            using var skTypeface = SkFontMgr.Default.MakeFromData(GetData(family.Faces[0].Uri));
 
-            return skTypeface?.ContainsGlyph(codepoint) == true;
+            if (skTypeface is null)
+                return false;
+
+            using var font = new SkFont(skTypeface);
+            return font.UnicharToGlyph(codepoint) != 0;
         }
 
-        private SKTypeface Load(Face face)
+        private SkTypeface Load(Face face)
         {
-            var skTypeface = SKTypeface.FromData(GetData(face.Uri)) ??
+            var skTypeface = SkFontMgr.Default.MakeFromData(GetData(face.Uri)) ??
                              throw new InvalidOperationException($"Could not load the test font {face.Uri}.");
 
             _faceByTypeface[skTypeface] = face;
@@ -356,7 +366,7 @@ namespace Avalonia.Skia.UnitTests.Media
             return skTypeface;
         }
 
-        private SKData GetData(string uri)
+        private SkData GetData(string uri)
         {
             if (!_fontData.TryGetValue(uri, out var data))
             {
@@ -364,7 +374,7 @@ namespace Avalonia.Skia.UnitTests.Media
 
                 using var stream = assetLoader.Open(new Uri(uri + Assembly, UriKind.Absolute));
 
-                _fontData[uri] = data = SKData.Create(stream);
+                _fontData[uri] = data = SkDataHelper.FromStream(stream);
             }
 
             return data;

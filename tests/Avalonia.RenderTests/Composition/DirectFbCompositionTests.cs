@@ -14,7 +14,7 @@ using Avalonia.Rendering;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.UnitTests;
-using SkiaSharp;
+using Avalonia.NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.RenderTests;
@@ -80,10 +80,11 @@ public class DirectFbCompositionTests : TestBase
             }
         };
         var root = new TestRenderRoot(1, null!);
-        SKBitmap fb = new SKBitmap(200, 200, SKColorType.Rgba8888, SKAlphaType.Premul);
+        SkBitmap fb = new SkBitmap();
+        Assert.True(fb.TryAllocPixels(new SkImageInfo(200, 200, SkColorType.RGBA_8888, SkAlphaType.Premul)));
 
-        ILockedFramebuffer LockFb() => new LockedFramebuffer(fb.GetAddress(0, 0), new(fb.Width, fb.Height),
-            fb.RowBytes, new Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Premul, null);
+        ILockedFramebuffer LockFb() => new LockedFramebuffer(fb.Pixels, new(fb.Width, fb.Height),
+            (int)fb.RowBytes, new Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Premul, null);
 
         bool previousFrameIsRetained = false;
         IFramebufferRenderTarget rt = new FuncFramebufferRenderTarget((_, out props) =>
@@ -104,7 +105,7 @@ public class DirectFbCompositionTests : TestBase
             $"{nameof(Should_Only_Update_Clipped_Rects_When_Retained_Fb_Is_Advertised)}_advertized-{advertised}_initial";
         SaveFile(fb, image1);
 
-        fb.Erase(SKColor.Empty);
+        fb.EraseColor(SkColors.Transparent);
         
         previousFrameIsRetained = advertised;
         
@@ -120,13 +121,15 @@ public class DirectFbCompositionTests : TestBase
 
     }
 
-    void SaveFile(SKBitmap bmp, string name)
+    void SaveFile(SkBitmap bmp, string name)
     {
         Directory.CreateDirectory(OutputPath);
         var path = System.IO.Path.Combine(OutputPath, name + ".composited.out.png");
-        using var d = bmp.Encode(SKEncodedImageFormat.Png, 100);
+        bmp.PeekPixels(out var pixmap);
+        using var options = new SkPngEncoder.Options();
+        using var d = SkPngEncoder.Encode(in pixmap, options)!;
         using var f = File.Create(path);
-        d.SaveTo(f);
+        f.Write(d.AsReadOnlySpan());
     }
     
 }

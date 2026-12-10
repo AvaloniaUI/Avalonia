@@ -2,14 +2,19 @@ using System;
 using Avalonia.Platform;
 using Avalonia.Skia.Helpers;
 using Avalonia.Vulkan;
-using SkiaSharp;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu;
+using Avalonia.NSkia.Gpu.Ganesh;
+using Avalonia.NSkia.Gpu.Vulkan;
 
 namespace Avalonia.Skia.Vulkan;
 
-class VulkanSkiaRenderTarget : ISkiaGpuRenderTarget
+class VulkanSkiaRenderTarget : INSkiaGpuRenderTarget
 {
     private readonly VulkanSkiaGpu _gpu;
     private readonly IVulkanRenderTarget _target;
+    private readonly GrVkImageInfo _imageInfo = new();
+    private readonly VulkanAlloc _alloc = new();
 
     public VulkanSkiaRenderTarget(VulkanSkiaGpu gpu, IVulkanRenderTarget target)
     {
@@ -20,9 +25,11 @@ class VulkanSkiaRenderTarget : ISkiaGpuRenderTarget
     public void Dispose()
     {
         _target.Dispose();
+        _imageInfo.Dispose();
+        _alloc.Dispose();
     }
 
-    public ISkiaGpuRenderSession BeginRenderingSession(IRenderTarget.RenderTargetSceneInfo sceneInfo)
+    public INSkiaGpuRenderSession BeginRenderingSession(IRenderTarget.RenderTargetSceneInfo sceneInfo)
     {
         // TODO: use expectedPixelSize
         var session = _target.BeginDraw();
@@ -39,27 +46,22 @@ class VulkanSkiaRenderTarget : ISkiaGpuRenderTarget
             }
             _gpu.GrContext.ResetContext();
             var sessionImageInfo = session.ImageInfo;
-            var imageInfo = new GRVkImageInfo
-            {
-                CurrentQueueFamily = _gpu.Vulkan.Device.GraphicsQueueFamilyIndex,
-                Format = sessionImageInfo.Format,
-                Image = (ulong)sessionImageInfo.Handle,
-                ImageLayout = sessionImageInfo.Layout,
-                ImageTiling = sessionImageInfo.Tiling,
-                ImageUsageFlags = sessionImageInfo.UsageFlags,
-                LevelCount = sessionImageInfo.LevelCount,
-                SampleCount = sessionImageInfo.SampleCount,
-                Protected = sessionImageInfo.IsProtected,
-                Alloc = new GRVkAlloc
-                {
-                    Memory = (ulong)sessionImageInfo.MemoryHandle,
-                    Size = sessionImageInfo.MemorySize
-                }
-            };
-            using var renderTarget = new GRBackendRenderTarget(size.Width, size.Height, imageInfo);
-            var surface = SKSurface.Create(_gpu.GrContext, renderTarget,
-                session.IsYFlipped ? GRSurfaceOrigin.TopLeft : GRSurfaceOrigin.BottomLeft,
-                session.IsRgba ? SKColorType.Rgba8888 : SKColorType.Bgra8888, SKColorSpace.CreateSrgb());
+            _alloc.Memory = (nint)sessionImageInfo.MemoryHandle;
+            _alloc.Size = sessionImageInfo.MemorySize;
+            _imageInfo.CurrentQueueFamily = _gpu.Vulkan.Device.GraphicsQueueFamilyIndex;
+            _imageInfo.Format = sessionImageInfo.Format;
+            _imageInfo.Image = (nint)sessionImageInfo.Handle;
+            _imageInfo.ImageLayout = sessionImageInfo.Layout;
+            _imageInfo.ImageTiling = sessionImageInfo.Tiling;
+            _imageInfo.ImageUsageFlags = sessionImageInfo.UsageFlags;
+            _imageInfo.LevelCount = sessionImageInfo.LevelCount;
+            _imageInfo.SampleCount = sessionImageInfo.SampleCount;
+            _imageInfo.Protected = sessionImageInfo.IsProtected ? Protected.Yes : Protected.No;
+            _imageInfo.Alloc = _alloc;
+            using var renderTarget = GrBackendRenderTargets.MakeVk(size.Width, size.Height, _imageInfo);
+            var surface = SkSurfaces.WrapBackendRenderTarget(_gpu.GrContext, renderTarget,
+                session.IsYFlipped ? GrSurfaceOrigin.TopLeft : GrSurfaceOrigin.BottomLeft,
+                session.IsRgba ? SkColorType.RGBA_8888 : SkColorType.BGRA_8888, SkColorSpace.SRGB);
             
             if (surface == null)
                 throw new InvalidOperationException(
@@ -77,31 +79,31 @@ class VulkanSkiaRenderTarget : ISkiaGpuRenderTarget
     public PlatformRenderTargetState State => _target.State;
 
 
-    internal class VulkanSkiaRenderSession : ISkiaGpuRenderSession
+    internal class VulkanSkiaRenderSession : INSkiaGpuRenderSession
     {
         private readonly IVulkanRenderSession _vulkanSession;
 
-        public VulkanSkiaRenderSession(GRContext grContext,
-            SKSurface surface,
+        public VulkanSkiaRenderSession(GrDirectContext grContext,
+            SkSurface surface,
             IVulkanRenderSession vulkanSession)
         {
             GrContext = grContext;
             SkSurface = surface;
             _vulkanSession = vulkanSession;
-            SurfaceOrigin = vulkanSession.IsYFlipped ? GRSurfaceOrigin.TopLeft : GRSurfaceOrigin.BottomLeft;
+            SurfaceOrigin = vulkanSession.IsYFlipped ? GrSurfaceOrigin.TopLeft : GrSurfaceOrigin.BottomLeft;
         }
 
         public void Dispose()
         {
-            SkSurface.Canvas.Flush();
+            GrContext.Flush(SkSurface);
             SkSurface.Dispose();
-            GrContext.Flush();
+            GrContext.FlushAndSubmit();
             _vulkanSession.Dispose();
         }
 
-        public GRContext GrContext { get; }
-        public SKSurface SkSurface { get; }
+        public GrDirectContext GrContext { get; }
+        public SkSurface SkSurface { get; }
         public double ScaleFactor => _vulkanSession.Scaling;
-        public GRSurfaceOrigin SurfaceOrigin { get; }
+        public GrSurfaceOrigin SurfaceOrigin { get; }
     }
 }

@@ -1,10 +1,11 @@
 ﻿using System;
 using System.Buffers;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
-using SkiaSharp;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {
@@ -12,11 +13,11 @@ namespace Avalonia.Skia
     {
         private readonly SkiaTypeface _glyphTypefaceImpl;
         private readonly ushort[] _glyphIndices;
-        private readonly SKPoint[] _glyphPositions;
+        private readonly SkPoint[] _glyphPositions;
 
         // A two level cache optimized for single-entry read. Uses TextOptions as a key.
-        private readonly TwoLevelCache<TextOptions, SKTextBlob> _textBlobCache =
-            new TwoLevelCache<TextOptions, SKTextBlob>(secondarySize: 3, evictionAction: b => b?.Dispose());
+        private readonly TwoLevelCache<TextOptions, SkTextBlob> _textBlobCache =
+            new TwoLevelCache<TextOptions, SkTextBlob>(secondarySize: 3, evictionAction: b => b?.Dispose());
 
         public GlyphRunImpl(GlyphTypeface glyphTypeface, double fontRenderingEmSize,
             IReadOnlyList<GlyphInfo> glyphInfos, Point baselineOrigin)
@@ -36,9 +37,9 @@ namespace Avalonia.Skia
 
             var count = glyphInfos.Count;
             _glyphIndices = new ushort[count];
-            _glyphPositions = new SKPoint[count];
+            _glyphPositions = new SkPoint[count];
 
-            // GetGlyphWidths needs _glyphIndices populated before the per-glyph
+            // GetBounds needs _glyphIndices populated before the per-glyph
             // bounds can be fetched, so this walk has to come first. It does no
             // other work — positions and runBounds are built together in the
             // fused walk below, using a single currentX accumulator.
@@ -73,11 +74,11 @@ namespace Avalonia.Skia
 
             using var font = CreateFont(defaultTextOptions);
 
-            var glyphBounds = ArrayPool<SKRect>.Shared.Rent(count);
+            var glyphBounds = ArrayPool<SkRect>.Shared.Rent(count);
 
             try
             {
-                font.GetGlyphWidths(_glyphIndices, null, glyphBounds.AsSpan(0, count));
+                font.GetBounds(_glyphIndices, glyphBounds.AsSpan(0, count), null);
 
                 // build _glyphPositions and union runBounds in a
                 // single pass. Replaces the previous two separate walks (each
@@ -92,9 +93,10 @@ namespace Avalonia.Skia
                     var offset = glyphInfo.GlyphOffset;
                     var gBounds = glyphBounds[i];
 
-                    _glyphPositions[i] = new SKPoint((float)(currentX + offset.X), (float)offset.Y);
+                    _glyphPositions[i] = new SkPoint { X = (float)(currentX + offset.X), Y = (float)offset.Y };
 
-                    runBounds = runBounds.Union(new Rect(currentX + gBounds.Left, gBounds.Top, gBounds.Width, gBounds.Height));
+                    runBounds = runBounds.Union(new Rect(currentX + gBounds.Left, gBounds.Top,
+                        gBounds.Right - gBounds.Left, gBounds.Bottom - gBounds.Top));
 
                     currentX += glyphInfo.GlyphAdvance;
                 }
@@ -104,9 +106,15 @@ namespace Avalonia.Skia
             }
             finally
             {
-                ArrayPool<SKRect>.Shared.Return(glyphBounds);
+                ArrayPool<SkRect>.Shared.Return(glyphBounds);
             }
         }
+
+        internal SkiaTypeface Typeface => _glyphTypefaceImpl;
+
+        internal ReadOnlySpan<ushort> GlyphIndices => _glyphIndices;
+
+        internal ReadOnlySpan<SkPoint> GlyphPositions => _glyphPositions;
 
         public double FontRenderingEmSize { get; }
 
@@ -114,7 +122,7 @@ namespace Avalonia.Skia
 
         public Rect Bounds { get; }
 
-        public SKTextBlob GetTextBlob(TextOptions textOptions, RenderOptions renderOptions)
+        public SkTextBlob GetTextBlob(TextOptions textOptions, RenderOptions renderOptions)
         {
             if (textOptions.TextRenderingMode == TextRenderingMode.Unspecified)
             {
@@ -127,50 +135,41 @@ namespace Avalonia.Skia
             // A static local function, so that a cache hit allocates neither a closure nor a delegate.
             return _textBlobCache.GetOrAdd(textOptions, Create, this);
 
-            static SKTextBlob Create(TextOptions textOptions, GlyphRunImpl self) => self.CreateTextBlob(textOptions);
+            static SkTextBlob Create(TextOptions textOptions, GlyphRunImpl self) => self.CreateTextBlob(textOptions);
         }
 
-        private SKTextBlob CreateTextBlob(TextOptions textOptions)
+        private SkTextBlob CreateTextBlob(TextOptions textOptions)
         {
             using var font = CreateFont(textOptions);
 
-            var builder = SKTextBlobBuilderCache.Shared.Get();
-
-            var runBuffer = builder.AllocatePositionedRun(font, _glyphIndices.Length);
-
-            runBuffer.SetPositions(_glyphPositions);
-            runBuffer.SetGlyphs(_glyphIndices);
-
-            var textBlob = builder.Build()!;
-            SKTextBlobBuilderCache.Shared.Return(builder);
-            return textBlob;
+            return SkTextBlob.MakeFromPosGlyphs(_glyphIndices, _glyphPositions, font)!;
         }
 
-        private SKFont CreateFont(TextOptions textOptions)
+        private SkFont CreateFont(TextOptions textOptions)
         {
             // Determine edging from TextRenderingMode
             var edging = textOptions.TextRenderingMode switch
             {
-                TextRenderingMode.Alias => SKFontEdging.Alias,
-                TextRenderingMode.Antialias => SKFontEdging.Antialias,
-                TextRenderingMode.SubpixelAntialias => SKFontEdging.SubpixelAntialias,
-                _ => SKFontEdging.SubpixelAntialias
+                TextRenderingMode.Alias => SkFont.Edging.Alias,
+                TextRenderingMode.Antialias => SkFont.Edging.AntiAlias,
+                TextRenderingMode.SubpixelAntialias => SkFont.Edging.SubpixelAntiAlias,
+                _ => SkFont.Edging.SubpixelAntiAlias
             };
 
             // Determine hinting
             var hinting = textOptions.TextHintingMode switch
             {
-                TextHintingMode.None => SKFontHinting.None,
-                TextHintingMode.Light => SKFontHinting.Slight,
-                TextHintingMode.Strong => SKFontHinting.Full,
-                _ => SKFontHinting.Full,
+                TextHintingMode.None => SkFontHinting.None,
+                TextHintingMode.Light => SkFontHinting.Slight,
+                TextHintingMode.Strong => SkFontHinting.Full,
+                _ => SkFontHinting.Full,
             };
 
             // Force auto-hinting for "Slight" mode (prefer autohinter over bytecode hints), otherwise default.
             var forceAutoHinting = textOptions.TextHintingMode == TextHintingMode.Light;
 
             // Subpixel rendering enabled when edging is not alias.
-            var subpixel = edging != SKFontEdging.Alias;
+            var subpixel = edging != SkFont.Edging.Alias;
 
             // Baseline snap defaults to true unless explicitly disabled.
             var baselineSnap = textOptions.BaselinePixelAlignment != BaselinePixelAlignment.Unaligned;
@@ -180,7 +179,7 @@ namespace Avalonia.Skia
             font.ForceAutoHinting = forceAutoHinting;
             font.Hinting = hinting;
             font.Subpixel = subpixel;
-            font.Edging = edging;
+            font.SetEdging(edging);
             font.BaselineSnap = baselineSnap;
 
             return font;
@@ -195,7 +194,21 @@ namespace Avalonia.Skia
         {
             var textBlob = GetTextBlob(default, default);
 
-            return textBlob.GetIntercepts(lowerLimit, upperLimit);
+            ReadOnlySpan<float> bounds = stackalloc float[] { lowerLimit, upperLimit };
+
+            // A null destination only counts the intercepts.
+            var count = textBlob.GetIntercepts(bounds, ref Unsafe.NullRef<float>());
+
+            if (count == 0)
+            {
+                return Array.Empty<float>();
+            }
+
+            var intercepts = new float[count];
+
+            textBlob.GetIntercepts(bounds, ref intercepts[0]);
+
+            return intercepts;
         }
     }
 }

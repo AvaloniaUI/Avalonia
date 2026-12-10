@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
 using Avalonia.Vulkan;
-using SkiaSharp;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu;
+using Avalonia.NSkia.Gpu.Ganesh;
+using Avalonia.NSkia.Gpu.Vulkan;
 
 namespace Avalonia.Skia.Vulkan;
 
@@ -76,32 +79,29 @@ internal class VulkanSkiaExternalObjectsFeature : IExternalObjectsRenderInterfac
             
             _gpu.GrContext.ResetContext();
             ((Semaphore)waitForSemaphore).Inner.SubmitWaitSemaphore();
-            var imageInfo = new GRVkImageInfo
+            using var alloc = new VulkanAlloc { Memory = (nint)info.MemoryHandle, Size = info.MemorySize };
+            using var imageInfo = new GrVkImageInfo
             {
                 CurrentQueueFamily = _gpu.Vulkan.Device.GraphicsQueueFamilyIndex,
                 Format = info.Format,
-                Image = (ulong)info.Handle,
+                Image = (nint)info.Handle,
                 ImageLayout = info.Layout,
                 ImageTiling = info.Tiling,
                 ImageUsageFlags = info.UsageFlags,
                 LevelCount = info.LevelCount,
                 SampleCount = info.SampleCount,
-                Protected = info.IsProtected,
-                Alloc = new GRVkAlloc
-                {
-                    Memory = (ulong)info.MemoryHandle,
-                    Size = info.MemorySize
-                }
+                Protected = info.IsProtected ? Protected.Yes : Protected.No,
+                Alloc = alloc
             };
-            using var renderTarget = new GRBackendRenderTarget(_properties.Width, _properties.Height, imageInfo);
-            using var surface = SKSurface.Create(_gpu.GrContext, renderTarget,
-                _properties.TopLeftOrigin ? GRSurfaceOrigin.TopLeft : GRSurfaceOrigin.BottomLeft,
+            using var renderTarget = GrBackendRenderTargets.MakeVk(_properties.Width, _properties.Height, imageInfo);
+            using var surface = SkSurfaces.WrapBackendRenderTarget(_gpu.GrContext, renderTarget,
+                _properties.TopLeftOrigin ? GrSurfaceOrigin.TopLeft : GrSurfaceOrigin.BottomLeft,
                 _properties.Format == PlatformGraphicsExternalImageFormat.R8G8B8A8UNorm
-                    ? SKColorType.Rgba8888
-                    : SKColorType.Bgra8888, SKColorSpace.CreateSrgb());
-            var image = surface.Snapshot();
-            _gpu.GrContext.Flush();
-            //surface.Canvas.Flush();
+                    ? SkColorType.RGBA_8888
+                    : SkColorType.BGRA_8888, SkColorSpace.SRGB)
+                ?? throw new InvalidOperationException("Unable to wrap the imported image");
+            var image = surface.MakeImageSnapshot()!;
+            _gpu.GrContext.FlushAndSubmit();
             
             ((Semaphore)signalSemaphore).Inner.SubmitSignalSemaphore();
             

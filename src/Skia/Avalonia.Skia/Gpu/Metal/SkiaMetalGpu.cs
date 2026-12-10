@@ -3,34 +3,39 @@ using System.Collections.Generic;
 using Avalonia.Metal;
 using Avalonia.Platform;
 using Avalonia.Platform.Surfaces;
-using SkiaSharp;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu.Ganesh;
 
 namespace Avalonia.Skia.Metal;
 
 internal class SkiaMetalGpu : ISkiaGpu
 {
-    private GRContext? _context;
+    private GrDirectContext? _context;
     private readonly IMetalDevice _device;
+    private MetalSkiaSharpGpuInterop? _skiaSharpInterop;
     private readonly SkiaMetalExternalObjectsFeature? _externalObjects;
 
-    internal GRContext GrContext => _context ?? throw new ObjectDisposedException(nameof(SkiaMetalGpu));
+    internal GrDirectContext GrContext => _context ?? throw new ObjectDisposedException(nameof(SkiaMetalGpu));
 
     public SkiaMetalGpu(IMetalDevice device, long? maxResourceBytes, bool? useStencilBuffers = null)
     {
-        var avoidStencilBuffers = SkiaOptions.ShouldAvoidStencilBuffers(useStencilBuffers);
-        _context = GRContext.CreateMetal(
-                       new GRMtlBackendContext { DeviceHandle = device.Device, QueueHandle = device.CommandQueue, },
-                       new GRContextOptions { AvoidStencilBuffers = avoidStencilBuffers })
-                   ?? throw new InvalidOperationException("Unable to create GRContext from Metal device.");
+        using var options = new GrContextOptions
+        {
+            AvoidStencilBuffers = SkiaOptions.ShouldAvoidStencilBuffers(useStencilBuffers)
+        };
+        _context = GrDirectContexts.MakeMetal(device.Device, device.CommandQueue, options)
+                   ?? throw new InvalidOperationException("Unable to create GrDirectContext from Metal device.");
         _device = device;
         if (device.TryGetFeature<IMetalExternalObjectsFeature>() is { } externalObjects)
             _externalObjects = new SkiaMetalExternalObjectsFeature(this, externalObjects);
         if (maxResourceBytes.HasValue)
-            _context.SetResourceCacheLimit(maxResourceBytes.Value);
+            _context.ResourceCacheLimit = (nuint)maxResourceBytes.Value;
     }
 
     public void Dispose()
     {
+        _skiaSharpInterop?.Dispose();
+        _skiaSharpInterop = null;
         _context?.Dispose();
         _context = null;
     }
@@ -48,10 +53,12 @@ internal class SkiaMetalGpu : ISkiaGpu
     public IDisposable EnsureCurrent() => _device.EnsureCurrent();
     public IPlatformGraphicsContext? PlatformGraphicsContext => _device;
 
-    public IScopedResource<GRContext> TryGetGrContext() =>
-        ScopedResource<GRContext>.Create(GrContext, EnsureCurrent().Dispose);
+    public SkiaSharpGpuInterop? SkiaSharpInterop => _skiaSharpInterop ??= new MetalSkiaSharpGpuInterop(_device);
 
-    public ISkiaGpuRenderTarget? TryCreateRenderTarget(IEnumerable<IPlatformRenderSurface> surfaces)
+    public IScopedResource<GrDirectContext> TryGetGrContext() =>
+        ScopedResource<GrDirectContext>.Create(GrContext, EnsureCurrent().Dispose);
+
+    public INSkiaGpuRenderTarget? TryCreateRenderTarget(IEnumerable<IPlatformRenderSurface> surfaces)
     {
         foreach (var surface in surfaces)
         {
@@ -78,7 +85,7 @@ internal class SkiaMetalGpu : ISkiaGpu
         return false;
     }
 
-    public class SkiaMetalRenderTarget : ISkiaGpuRenderTarget
+    public class SkiaMetalRenderTarget : INSkiaGpuRenderTarget
     {
         private readonly SkiaMetalGpu _gpu;
         private IMetalPlatformSurfaceRenderTarget? _target;
@@ -95,21 +102,22 @@ internal class SkiaMetalGpu : ISkiaGpu
             _target = null;
         }
 
-        public ISkiaGpuRenderSession BeginRenderingSession(IRenderTarget.RenderTargetSceneInfo sceneInfo)
+        public INSkiaGpuRenderSession BeginRenderingSession(IRenderTarget.RenderTargetSceneInfo sceneInfo)
         {
             IMetalPlatformSurfaceRenderingSession? session = null;
-            GRBackendRenderTarget? backendTarget = null;
-            SKSurface? surface = null;
+            GrBackendRenderTarget? backendTarget = null;
+            SkSurface? surface = null;
             var success = false;
             try
             {
                 session = (_target ?? throw new ObjectDisposedException(nameof(SkiaMetalRenderTarget))).BeginRendering(sceneInfo);
-                backendTarget = new GRBackendRenderTarget(session.Size.Width, session.Size.Height,
-                    new GRMtlTextureInfo(session.Texture));
+                backendTarget = GrBackendRenderTargets.MakeMtl(session.Size.Width, session.Size.Height,
+                    session.Texture);
 
-                surface = SKSurface.Create(_gpu._context!, backendTarget,
-                    session.IsYFlipped ? GRSurfaceOrigin.BottomLeft : GRSurfaceOrigin.TopLeft,
-                    SKColorType.Bgra8888);
+                surface = SkSurfaces.WrapBackendRenderTarget(_gpu._context!, backendTarget,
+                    session.IsYFlipped ? GrSurfaceOrigin.BottomLeft : GrSurfaceOrigin.TopLeft,
+                    SkColorType.BGRA_8888, null)
+                          ?? throw new InvalidOperationException("Unable to wrap the Metal texture");
 
                 var result = new SkiaMetalRenderSession(_gpu, surface, session, backendTarget);
                 success = true;
@@ -129,18 +137,18 @@ internal class SkiaMetalGpu : ISkiaGpu
         public PlatformRenderTargetState State => _target?.State ?? PlatformRenderTargetState.Disposed;
     }
     
-    internal class SkiaMetalRenderSession : ISkiaGpuRenderSession
+    internal class SkiaMetalRenderSession : INSkiaGpuRenderSession
     {
         private readonly SkiaMetalGpu _gpu;
-        private SKSurface? _surface;
+        private SkSurface? _surface;
         private IMetalPlatformSurfaceRenderingSession? _session;
-        private GRBackendRenderTarget? _backendTarget;
+        private GrBackendRenderTarget? _backendTarget;
         private readonly AutoReleasePool _autoReleasePool;
 
         public SkiaMetalRenderSession(SkiaMetalGpu gpu,
-            SKSurface surface,
+            SkSurface surface,
             IMetalPlatformSurfaceRenderingSession session,
-            GRBackendRenderTarget backendTarget)
+            GrBackendRenderTarget backendTarget)
         {
             _autoReleasePool = new AutoReleasePool();
             _gpu = gpu;
@@ -151,9 +159,9 @@ internal class SkiaMetalGpu : ISkiaGpu
 
         public void Dispose()
         {
-            _surface?.Canvas.Flush();
-            _surface?.Flush();
-            _gpu._context?.Flush();
+            if (_surface != null)
+                _gpu._context?.Flush(_surface);
+            _gpu._context?.FlushAndSubmit();
 
             _surface?.Dispose();
             _surface = null;
@@ -165,14 +173,14 @@ internal class SkiaMetalGpu : ISkiaGpu
             _autoReleasePool.Dispose();
         }
 
-        public GRContext GrContext => _gpu._context!;
-        public SKSurface SkSurface => _surface!;
+        public GrDirectContext GrContext => _gpu._context!;
+        public SkSurface SkSurface => _surface!;
         public double ScaleFactor => _session!.Scaling;
 
-        public GRSurfaceOrigin SurfaceOrigin =>
-            _session!.IsYFlipped ? GRSurfaceOrigin.BottomLeft : GRSurfaceOrigin.TopLeft;
+        public GrSurfaceOrigin SurfaceOrigin =>
+            _session!.IsYFlipped ? GrSurfaceOrigin.BottomLeft : GrSurfaceOrigin.TopLeft;
     }
 
 
-    public ISkiaSurface? TryCreateSurface(PixelSize size, ISkiaGpuRenderSession? session) => null;
+    public INSkiaSurface? TryCreateSurface(PixelSize size, INSkiaGpuRenderSession? session) => null;
 }

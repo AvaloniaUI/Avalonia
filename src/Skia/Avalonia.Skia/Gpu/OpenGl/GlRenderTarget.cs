@@ -2,17 +2,18 @@ using System;
 using Avalonia.OpenGL;
 using Avalonia.OpenGL.Surfaces;
 using Avalonia.Platform;
-using SkiaSharp;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu.Ganesh;
 using static Avalonia.OpenGL.GlConsts;
 
 namespace Avalonia.Skia
 {
-    internal class GlRenderTarget : ISkiaGpuRenderTarget
+    internal class GlRenderTarget : INSkiaGpuRenderTarget
     {
-        private readonly GRContext _grContext;
+        private readonly GrDirectContext _grContext;
         private IGlPlatformSurfaceRenderTarget _surface;
-        private static readonly SKSurfaceProperties _surfaceProperties = new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal);
-        public GlRenderTarget(GRContext grContext, IGlContext glContext, IGlPlatformSurface glSurface)
+        private static readonly SkSurfaceProps s_surfaceProperties = new(0, SkPixelGeometry.RGB_H);
+        public GlRenderTarget(GrDirectContext grContext, IGlContext glContext, IGlPlatformSurface glSurface)
         {
             _grContext = grContext;
             using (glContext.EnsureCurrent())
@@ -24,17 +25,17 @@ namespace Avalonia.Skia
         public PlatformRenderTargetState State => _surface.State;
         public RenderTargetProperties Properties => _surface.Properties;
 
-        class GlGpuSession : ISkiaGpuRenderSessionWithPartialPresentation, IPartialPresentationFeature
+        class GlGpuSession : INSkiaGpuRenderSessionWithPartialPresentation, IPartialPresentationFeature
         {
-            private readonly GRBackendRenderTarget _backendRenderTarget;
-            private readonly SKSurface _surface;
+            private readonly GrBackendRenderTarget _backendRenderTarget;
+            private readonly SkSurface _surface;
             private readonly IGlPlatformSurfaceRenderingSession _glSession;
             private readonly IPartialPresentationFeature? _partialPresentation;
             private bool _succeeded;
 
-            public GlGpuSession(GRContext grContext,
-                GRBackendRenderTarget backendRenderTarget,
-                SKSurface surface,
+            public GlGpuSession(GrDirectContext grContext,
+                GrBackendRenderTarget backendRenderTarget,
+                SkSurface surface,
                 IGlPlatformSurfaceRenderingSession glSession)
             {
                 GrContext = grContext;
@@ -44,7 +45,7 @@ namespace Avalonia.Skia
                 _partialPresentation =
                     (glSession as IGlPlatformSurfaceRenderingSessionWithPartialPresentation)?.PartialPresentation;
                 
-                SurfaceOrigin = glSession.IsYFlipped ? GRSurfaceOrigin.TopLeft : GRSurfaceOrigin.BottomLeft;
+                SurfaceOrigin = glSession.IsYFlipped ? GrSurfaceOrigin.TopLeft : GrSurfaceOrigin.BottomLeft;
             }
             public void Dispose()
             {
@@ -52,8 +53,8 @@ namespace Avalonia.Skia
                 {
                     using (_backendRenderTarget)
                     using (_surface)
-                        _surface.Canvas.Flush();
-                    GrContext.Flush();
+                        GrContext.Flush(_surface);
+                    GrContext.FlushAndSubmit();
                     // Flush can fail during disposal, after the caller finished drawing.
                     if (_succeeded)
                         _partialPresentation?.Succeeded();
@@ -73,14 +74,14 @@ namespace Avalonia.Skia
 
             public void Succeeded() => _succeeded = true;
             
-            public GRSurfaceOrigin SurfaceOrigin { get; }
+            public GrSurfaceOrigin SurfaceOrigin { get; }
 
-            public GRContext GrContext { get; }
-            public SKSurface SkSurface => _surface;
+            public GrDirectContext GrContext { get; }
+            public SkSurface SkSurface => _surface;
             public double ScaleFactor => _glSession.Scaling;
         }
         
-        public ISkiaGpuRenderSession BeginRenderingSession(IRenderTarget.RenderTargetSceneInfo sceneInfo)
+        public INSkiaGpuRenderSession BeginRenderingSession(IRenderTarget.RenderTargetSceneInfo sceneInfo)
         {
             var glSession = _surface.BeginDraw(sceneInfo);
             
@@ -92,7 +93,7 @@ namespace Avalonia.Skia
                 gl.GetIntegerv(GL_FRAMEBUFFER_BINDING, out var fb);
 
                 var size = glSession.Size;
-                var colorType = SKColorType.Rgba8888;
+                var colorType = SkColorType.RGBA_8888;
                 var scaling = glSession.Scaling;
                 if (size.Width <= 0 || size.Height <= 0 || scaling < 0)
                 {
@@ -105,15 +106,16 @@ namespace Avalonia.Skia
                     _grContext.ResetContext();
 
                     var samples = disp.SampleCount;
-                    var maxSamples = _grContext.GetMaxSurfaceSampleCount(colorType);
+                    var maxSamples = _grContext.MaxSurfaceSampleCountForColorType(colorType);
                     if (samples > maxSamples)
                         samples = maxSamples;
 
-                    var glInfo = new GRGlFramebufferInfo((uint)fb, colorType.ToGlSizedFormat());
-                    var renderTarget = new GRBackendRenderTarget(size.Width, size.Height, samples, disp.StencilSize, glInfo);
-                    var surface = SKSurface.Create(_grContext, renderTarget,
-                        glSession.IsYFlipped ? GRSurfaceOrigin.TopLeft : GRSurfaceOrigin.BottomLeft,
-                        colorType, _surfaceProperties);
+                    var glInfo = new GrGLFramebufferInfo { FBOID = (uint)fb, Format = GL_RGBA8 };
+                    var renderTarget = GrBackendRenderTargets.MakeGL(size.Width, size.Height, samples, disp.StencilSize,
+                        glInfo);
+                    var surface = SkSurfaces.WrapBackendRenderTarget(_grContext, renderTarget,
+                        glSession.IsYFlipped ? GrSurfaceOrigin.TopLeft : GrSurfaceOrigin.BottomLeft,
+                        colorType, null, s_surfaceProperties);
                     if (surface == null)
                     {
                         renderTarget.Dispose();

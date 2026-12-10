@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using Avalonia.Reactive;
 using Avalonia.Platform;
 using Avalonia.Platform.Surfaces;
-using SkiaSharp;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {
@@ -12,10 +12,12 @@ namespace Avalonia.Skia
     /// </summary>
     internal class FramebufferRenderTarget : IRenderTarget
     {
+        private static readonly SkSurfaceProps s_surfaceProps = new(0, SkPixelGeometry.RGB_H);
+
         private readonly bool _useScaledDrawing;
-        private SKImageInfo _currentImageInfo;
+        private SkImageInfo _currentImageInfo;
         private IntPtr _currentFramebufferAddress;
-        private SKSurface? _framebufferSurface;
+        private SkSurface? _framebufferSurface;
         private PixelFormatConversionShim? _conversionShim;
         private IDisposable? _preFramebufferCopyHandler;
         private IFramebufferRenderTarget? _renderTarget;
@@ -59,9 +61,9 @@ namespace Avalonia.Skia
             
             var framebuffer = _renderTarget.Lock(sceneInfo, out var lockProperties);
             
-            var framebufferImageInfo = new SKImageInfo(framebuffer.Size.Width, framebuffer.Size.Height,
-                framebuffer.Format.ToSkColorType(),
-                framebuffer.AlphaFormat.ToSkAlphaType());
+            var framebufferImageInfo = new SkImageInfo(framebuffer.Size.Width, framebuffer.Size.Height,
+                framebuffer.Format.ToNSkiaColorType(),
+                framebuffer.AlphaFormat.ToNSkiaAlphaType());
 
             CreateSurface(framebufferImageInfo, framebuffer);
             _hadConversionShim |= _conversionShim != null;
@@ -94,7 +96,7 @@ namespace Avalonia.Skia
         /// <param name="currentImageInfo">Current.</param>
         /// <param name="desiredImageInfo">Desired.</param>
         /// <returns>True, if images are compatible.</returns>
-        private static bool AreImageInfosCompatible(SKImageInfo currentImageInfo, SKImageInfo desiredImageInfo)
+        private static bool AreImageInfosCompatible(SkImageInfo currentImageInfo, SkImageInfo desiredImageInfo)
         {
             return currentImageInfo.Width == desiredImageInfo.Width &&
                    currentImageInfo.Height == desiredImageInfo.Height &&
@@ -107,7 +109,7 @@ namespace Avalonia.Skia
         /// <param name="desiredImageInfo">Desired image info.</param>
         /// <param name="framebuffer">Backing framebuffer.</param>
         [MemberNotNull(nameof(_framebufferSurface))]
-        private void CreateSurface(SKImageInfo desiredImageInfo, ILockedFramebuffer framebuffer)
+        private void CreateSurface(SkImageInfo desiredImageInfo, ILockedFramebuffer framebuffer)
         {
             if (_framebufferSurface != null && AreImageInfosCompatible(_currentImageInfo, desiredImageInfo) && _currentFramebufferAddress == framebuffer.Address)
             {
@@ -126,8 +128,8 @@ namespace Avalonia.Skia
                     nameof(desiredImageInfo));
             }
 
-            var surface = SKSurface.Create(desiredImageInfo, _currentFramebufferAddress, 
-                framebuffer.RowBytes, new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal));
+            var surface = SkSurfaces.WrapPixels(desiredImageInfo, _currentFramebufferAddress, 
+                (nuint)framebuffer.RowBytes, s_surfaceProps);
 
             // If surface cannot be created - try to create a compatibility shim first
             if (surface == null)
@@ -163,20 +165,26 @@ namespace Avalonia.Skia
         /// </summary>
         private class PixelFormatConversionShim : IDisposable
         {
-            private readonly SKBitmap _bitmap;
-            private readonly SKImageInfo _destinationInfo;
+            private readonly SkBitmap _bitmap;
+            private readonly SkImageInfo _destinationInfo;
             private readonly IntPtr _framebufferAddress;
 
-            public PixelFormatConversionShim(SKImageInfo destinationInfo, IntPtr framebufferAddress)
+            public PixelFormatConversionShim(SkImageInfo destinationInfo, IntPtr framebufferAddress)
             {
                 _destinationInfo = destinationInfo;
                 _framebufferAddress = framebufferAddress;
 
                 // Create bitmap using default platform settings
-                _bitmap = new SKBitmap(destinationInfo.Width, destinationInfo.Height);
-                SKColorType bitmapColorType;
+                _bitmap = new SkBitmap();
+                if (!_bitmap.TryAllocN32Pixels(destinationInfo.Width, destinationInfo.Height))
+                {
+                    _bitmap.Dispose();
+                    throw new Exception("Unable to allocate pixels for the bitmap.");
+                }
 
-                if (!_bitmap.CanCopyTo(destinationInfo.ColorType))
+                SkColorType bitmapColorType;
+
+                if (!CanCopyTo(_bitmap.Info, destinationInfo.ColorType))
                 {
                     bitmapColorType = _bitmap.ColorType;
                     _bitmap.Dispose();
@@ -185,9 +193,9 @@ namespace Avalonia.Skia
                         $"Unable to create pixel format shim for conversion from {bitmapColorType} to {destinationInfo.ColorType}");
                 }
 
-                Surface = SKSurface.Create(_bitmap.Info, _bitmap.GetPixels(), _bitmap.RowBytes, new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal));
+                var surface = SkSurfaces.WrapPixels(_bitmap.Info, _bitmap.Pixels, _bitmap.RowBytes, s_surfaceProps);
 
-                if (Surface == null)
+                if (surface == null)
                 {
                     bitmapColorType = _bitmap.ColorType;
                     _bitmap.Dispose();
@@ -196,13 +204,15 @@ namespace Avalonia.Skia
                         $"Unable to create pixel format shim surface for conversion from {bitmapColorType} to {destinationInfo.ColorType}");
                 }
 
+                Surface = surface;
+
                 SurfaceCopyHandler = Disposable.Create(CopySurface);
             }
 
             /// <summary>
             /// Skia surface.
             /// </summary>
-            public SKSurface Surface { get; }
+            public SkSurface Surface { get; }
 
             /// <summary>
             /// Handler to start conversion via surface copy.
@@ -221,11 +231,23 @@ namespace Avalonia.Skia
             /// </summary>
             private void CopySurface()
             {
-                using (var snapshot = Surface.Snapshot())
+                using (var snapshot = Surface.MakeImageSnapshot())
                 {
-                    snapshot.ReadPixels(_destinationInfo, _framebufferAddress, _destinationInfo.RowBytes, 0, 0,
-                        SKImageCachingHint.Disallow);
+                    snapshot?.ReadPixels(_destinationInfo, _framebufferAddress, _destinationInfo.MinRowBytes, 0, 0,
+                        SkImage.CachingHint.Disallow);
                 }
+            }
+
+            /// <summary>
+            /// Checks whether pixels of the given info can be converted to a color type.
+            /// </summary>
+            private static bool CanCopyTo(SkImageInfo info, SkColorType colorType)
+            {
+                if (colorType == SkColorType.Unknown)
+                    return false;
+
+                using var bitmap = new SkBitmap();
+                return bitmap.TryAllocPixels(info.WithColorType(colorType).WithDimensions(1, 1));
             }
         }
     }

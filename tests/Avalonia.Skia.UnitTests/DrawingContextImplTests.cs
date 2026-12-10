@@ -1,6 +1,6 @@
 ﻿using Avalonia.Media;
 using Avalonia.Skia.Helpers;
-using SkiaSharp;
+using Avalonia.NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests
@@ -37,8 +37,8 @@ namespace Avalonia.Skia.UnitTests
         [MemberData(nameof(RoundedClips))]
         public void PushClip_RoundedRect_Clips_Like_The_Radii_Array_Reference(RoundedRect clip)
         {
-            using var actual = new SKBitmap(100, 100);
-            using (var canvas = new SKCanvas(actual))
+            using var actual = CreateBitmap();
+            using (var canvas = new SkCanvas(actual))
             {
                 var target = (DrawingContextImpl)DrawingContextHelper.WrapSkiaCanvas(canvas, new Vector(96, 96));
                 target.PushClip(clip);
@@ -46,34 +46,50 @@ namespace Avalonia.Skia.UnitTests
                 target.PopClip();
             }
 
-            using var expected = new SKBitmap(100, 100);
-            using (var canvas = new SKCanvas(expected))
-            using (var roundRect = new SKRoundRect())
-            using (var paint = new SKPaint { Color = SKColors.Black })
+            using var expected = CreateBitmap();
+            using (var canvas = new SkCanvas(expected))
+            using (var paint = new SkPaint { Color = SkColors.Black })
             {
+                var roundRect = default(SkRRect);
                 roundRect.SetRectRadii(
-                    new SKRect((float)clip.Rect.Left, (float)clip.Rect.Top,
-                        (float)clip.Rect.Right, (float)clip.Rect.Bottom),
+                    new SkRect
+                    {
+                        Left = (float)clip.Rect.Left, Top = (float)clip.Rect.Top,
+                        Right = (float)clip.Rect.Right, Bottom = (float)clip.Rect.Bottom
+                    },
                     new[]
                     {
-                        new SKPoint((float)clip.RadiiTopLeft.X, (float)clip.RadiiTopLeft.Y),
-                        new SKPoint((float)clip.RadiiTopRight.X, (float)clip.RadiiTopRight.Y),
-                        new SKPoint((float)clip.RadiiBottomRight.X, (float)clip.RadiiBottomRight.Y),
-                        new SKPoint((float)clip.RadiiBottomLeft.X, (float)clip.RadiiBottomLeft.Y),
+                        new SkPoint { X = (float)clip.RadiiTopLeft.X, Y = (float)clip.RadiiTopLeft.Y },
+                        new SkPoint { X = (float)clip.RadiiTopRight.X, Y = (float)clip.RadiiTopRight.Y },
+                        new SkPoint { X = (float)clip.RadiiBottomRight.X, Y = (float)clip.RadiiBottomRight.Y },
+                        new SkPoint { X = (float)clip.RadiiBottomLeft.X, Y = (float)clip.RadiiBottomLeft.Y },
                     });
-                canvas.ClipRoundRect(roundRect, antialias: true);
-                canvas.DrawRect(0, 0, 100, 100, paint);
+                canvas.ClipRRect(roundRect, doAntiAlias: true);
+                canvas.DrawRect(new SkRect { Left = 0, Top = 0, Right = 100, Bottom = 100 }, paint);
             }
 
             // The clip must cut something, or the comparison proves nothing.
-            Assert.Contains(actual.Bytes, b => b == 0);
-            Assert.Equal(expected.Bytes, actual.Bytes);
+            Assert.Contains(Bytes(actual), b => b == 0);
+            Assert.Equal(Bytes(expected), Bytes(actual));
         }
 
         private static DrawingContextImpl CreateTarget()
         {
-            var canvas = new SKCanvas(new SKBitmap(100, 100));
+            var canvas = new SkCanvas(CreateBitmap());
             return (DrawingContextImpl)DrawingContextHelper.WrapSkiaCanvas(canvas, new Vector(96, 96));
+        }
+
+        private static SkBitmap CreateBitmap()
+        {
+            var bitmap = new SkBitmap();
+            Assert.True(bitmap.TryAllocN32Pixels(100, 100));
+            return bitmap;
+        }
+
+        private static byte[] Bytes(SkBitmap bitmap)
+        {
+            Assert.True(bitmap.PeekPixels(out var pixmap));
+            return pixmap.GetPixelBytes().ToArray();
         }
     }
 }

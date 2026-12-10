@@ -1,24 +1,25 @@
 using System;
 using Avalonia.OpenGL;
 using Avalonia.Platform;
-using SkiaSharp;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu.Ganesh;
 using static Avalonia.OpenGL.GlConsts;
 
 namespace Avalonia.Skia
 {
-    internal class FboSkiaSurface : ISkiaSurface
+    internal class FboSkiaSurface : INSkiaSurface
     {
         private readonly GlSkiaGpu _gpu;
-        private readonly GRContext _grContext;
+        private readonly GrDirectContext _grContext;
         private readonly IGlContext _glContext;
         private readonly PixelSize _pixelSize;
         private int _fbo;
         private int _depthStencil;
         private int _texture;
-        private SKSurface? _surface;
+        private SkSurface? _surface;
 
         private static readonly bool[] TrueFalse = new[] { true, false };
-        public FboSkiaSurface(GlSkiaGpu gpu, GRContext grContext, IGlContext glContext, PixelSize pixelSize, GRSurfaceOrigin surfaceOrigin)
+        public FboSkiaSurface(GlSkiaGpu gpu, GrDirectContext grContext, IGlContext glContext, PixelSize pixelSize, GrSurfaceOrigin surfaceOrigin)
         {
             _gpu = gpu;
             _grContext = grContext;
@@ -89,10 +90,10 @@ namespace Avalonia.Skia
                 throw new OpenGlException("Unable to create FBO with stencil");
             }
 
-            using var target = new GRBackendRenderTarget(pixelSize.Width, pixelSize.Height, 0, 8,
-                new GRGlFramebufferInfo((uint)_fbo, SKColorType.Rgba8888.ToGlSizedFormat()));
-            using var properties = new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal);
-            _surface = SKSurface.Create(_grContext, target, surfaceOrigin, SKColorType.Rgba8888, properties);
+            using var target = GrBackendRenderTargets.MakeGL(pixelSize.Width, pixelSize.Height, 0, 8,
+                new GrGLFramebufferInfo { FBOID = (uint)_fbo, Format = GL_RGBA8 });
+            _surface = SkSurfaces.WrapBackendRenderTarget(_grContext, target, surfaceOrigin, SkColorType.RGBA_8888, null,
+                new SkSurfaceProps(0, SkPixelGeometry.RGB_H));
             CanBlit = gl.IsBlitFramebufferAvailable;
         }
         
@@ -116,7 +117,7 @@ namespace Avalonia.Skia
             catch (PlatformGraphicsContextLostException)
             {
                 if (_surface != null)
-                    // We need to dispose SKSurface _after_ GRContext.Abandon was called,
+                    // We need to dispose SkSurface _after_ GrDirectContext.Abandon was called,
                     // otherwise it will try to do OpenGL calls without a proper context 
                     _gpu.AddPostDispose(_surface.Dispose);
                 _surface = null;
@@ -127,16 +128,16 @@ namespace Avalonia.Skia
             }
         }
 
-        public SKSurface Surface => _surface ?? throw new ObjectDisposedException(nameof(FboSkiaSurface));
+        public SkSurface Surface => _surface ?? throw new ObjectDisposedException(nameof(FboSkiaSurface));
 
         public bool CanBlit { get; }
 
-        public void Blit(SKCanvas canvas)
+        public void Blit(SkCanvas canvas)
         {
             // This should set the render target as the current FBO
             // which is definitely not the best method, but it works
-            canvas.Clear();
-            canvas.Flush();
+            canvas.Clear(SkColors.Transparent);
+            _grContext.FlushAndSubmit();
             
             var gl = _glContext.GlInterface;
             gl.GetIntegerv(GL_READ_FRAMEBUFFER_BINDING, out var oldRead);

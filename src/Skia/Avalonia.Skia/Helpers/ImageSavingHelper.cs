@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using Avalonia.Media.Imaging;
+using Avalonia.NSkia;
 using SkiaSharp;
 
 namespace Avalonia.Skia.Helpers
@@ -122,14 +123,94 @@ namespace Avalonia.Skia.Helpers
             return new SKJpegEncoderOptions(options.Quality);
         }
 
-        // This method is here mostly for debugging purposes
-        internal static void SavePicture(SKPicture picture, float scale, string path)
+        /// <summary>
+        /// Saves a Skia image to a stream in the specified format.
+        /// </summary>
+        /// <param name="image">The image to save</param>
+        /// <param name="stream">The output stream to save the image to.</param>
+        /// <param name="options">
+        /// The options specifying the format and settings to use.
+        /// Typical usages include <see cref="PngBitmapEncoderOptions"/> and <see cref="JpegBitmapEncoderOptions"/>.
+        /// </param>
+        internal static void SaveImage(SkImage image, Stream stream, BitmapEncoderOptions options)
         {
-            var snapshotSize = new SKSizeI((int)Math.Ceiling(picture.CullRect.Width * scale),
-                (int)Math.Ceiling(picture.CullRect.Height * scale));
-            using var snap =
-                SKImage.FromPicture(picture, snapshotSize, SKMatrix.CreateScale(scale, scale));
-            SaveImage(snap, path, PngBitmapEncoderOptions.Default);
+            ArgumentNullException.ThrowIfNull(image);
+            ArgumentNullException.ThrowIfNull(stream);
+            ArgumentNullException.ThrowIfNull(options);
+            
+            var raster = image.MakeRasterImage() ?? throw new InvalidOperationException("Could not get image pixels");
+            
+            try
+            {
+                if (!raster.PeekPixels(out var pixmap))
+                    throw new InvalidOperationException("Could not get image pixels");
+
+                using var data = options switch
+                {
+                    PngBitmapEncoderOptions pngOptions => Encode(pixmap, pngOptions),
+                    JpegBitmapEncoderOptions jpegOptions => Encode(pixmap, jpegOptions),
+                    _ => throw new ArgumentOutOfRangeException(nameof(options), options, "Unknown encoder options type")
+                };
+
+                if (data is null)
+                    throw new InvalidOperationException("Could not encode image");
+                
+                stream.Write(data.AsReadOnlySpan());
+            }
+            finally
+            {
+                if (image != raster)
+                    raster.Dispose();
+            }
+        }
+
+        private static SkData? Encode(in SkPixmap pixmap, PngBitmapEncoderOptions options)
+        {
+            using var skiaOptions = ToNSkia(options);
+            return SkPngEncoder.Encode(pixmap, skiaOptions);
+        }
+
+        private static SkData? Encode(in SkPixmap pixmap, JpegBitmapEncoderOptions options)
+        {
+            using var skiaOptions = ToNSkia(options);
+            return SkJpegEncoder.Encode(pixmap, skiaOptions);
+        }
+
+        private static SkPngEncoder.Options ToNSkia(PngBitmapEncoderOptions options)
+        {
+            var zLibLevel = options.CompressionLevel switch
+            {
+                CompressionLevel.Optimal => 6,
+                CompressionLevel.Fastest => 1,
+                CompressionLevel.NoCompression => 0,
+                CompressionLevel.SmallestSize => 9,
+                _ => throw new ArgumentOutOfRangeException(nameof(options), "Unknown compression level")
+            };
+
+            return new SkPngEncoder.Options { FilterFlags = SkPngEncoder.FilterFlag.All, ZLibLevel = zLibLevel };
+        }
+
+        private static SkJpegEncoder.Options ToNSkia(JpegBitmapEncoderOptions options)
+        {
+            if (options.Quality is < 0 or > 100)
+                throw new ArgumentOutOfRangeException(nameof(options), "Unknown quality");
+            
+            return new SkJpegEncoder.Options { Quality = options.Quality };
+        }
+
+        // This method is here mostly for debugging purposes
+        internal static void SavePicture(SkPicture picture, float scale, string path)
+        {
+            var cullRect = picture.CullRect;
+            var snapshotSize = new SkISize
+            {
+                Width = (int)Math.Ceiling((cullRect.Right - cullRect.Left) * scale),
+                Height = (int)Math.Ceiling((cullRect.Bottom - cullRect.Top) * scale)
+            };
+            using var snap = SkImages.DeferredFromPicture(picture, snapshotSize, SkMatrix.Scale(scale, scale), null,
+                SkImages.BitDepth.U8, SkColorSpace.SRGB) ?? throw new InvalidOperationException("Could not render picture");
+            using var stream = File.Create(path);
+            SaveImage(snap, stream, PngBitmapEncoderOptions.Default);
         }
     }
 }

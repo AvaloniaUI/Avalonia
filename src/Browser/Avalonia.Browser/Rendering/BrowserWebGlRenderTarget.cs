@@ -98,7 +98,7 @@ partial class WebGlContext : IGlContext, Avalonia.Skia.IGlSkiaSpecificOptionsFea
     [JSImport("WebGlRenderTarget.makeContextCurrent", AvaloniaModule.MainModuleName)]
     private static partial bool MakeContextCurrent(int context);
 
-    [LibraryImport("libSkiaSharp", EntryPoint = "eglGetProcAddress", StringMarshalling = StringMarshalling.Utf8)]
+    [LibraryImport("nskia", EntryPoint = "eglGetProcAddress", StringMarshalling = StringMarshalling.Utf8)]
     private static partial IntPtr eglGetProcAddress(string name);
 
     private int _contextId;

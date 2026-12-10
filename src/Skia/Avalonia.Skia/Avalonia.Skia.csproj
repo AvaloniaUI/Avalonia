@@ -12,9 +12,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="SkiaSharp" />
-    <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
-    <PackageReference Include="SkiaSharp.NativeAssets.WebAssembly" />
+    <PackageReference Include="Avalonia.NSkia" />
+    <PackageReference Include="SkiaSharp" ExcludeAssets="native" />
   </ItemGroup>
 
   <Import Project="..\..\..\build\DevAnalyzers.props" />

@@ -1,18 +1,21 @@
 using System;
 using System.Collections.Generic;
 using Avalonia.Platform;
-using SkiaSharp;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia;
 
 internal class SkiaRegionImpl : IPlatformRenderInterfaceRegion
 {
-    private SKRegion? _region = new();
-    public SKRegion Region => _region ?? throw new ObjectDisposedException(nameof(SkiaRegionImpl));
+    private SkRegion? _region = new();
+    public SkRegion Region => _region ?? throw new ObjectDisposedException(nameof(SkiaRegionImpl));
     private bool _rectsValid;
     private List<LtrbPixelRect>? _rects;
+    private SkRegion.Iterator? _rectIterator;
     public void Dispose()
     {
+        _rectIterator?.Dispose();
+        _rectIterator = null;
         _region?.Dispose();
         _region = null;
     }
@@ -20,7 +23,8 @@ internal class SkiaRegionImpl : IPlatformRenderInterfaceRegion
     public void AddRect(LtrbPixelRect rect)
     {
         _rectsValid = false;
-        Region.Op(rect.Left, rect.Top, rect.Right, rect.Bottom, SKRegionOperation.Union);
+        Region.ApplyOp(new SkIRect { Left = rect.Left, Top = rect.Top, Right = rect.Right, Bottom = rect.Bottom },
+            SkRegion.Op.Union);
     }
 
     public void Reset()
@@ -40,17 +44,20 @@ internal class SkiaRegionImpl : IPlatformRenderInterfaceRegion
             if (!_rectsValid)
             {
                 _rects.Clear();
-                using var iter = Region.CreateRectIterator();
-                while (iter.Next(out var rc))
-                    _rects.Add(rc.ToAvaloniaLtrbPixelRect());
+                var iter = _rectIterator ??= new SkRegion.Iterator();
+                for (iter.Reset(Region); !iter.Done(); iter.Next())
+                    _rects.Add(iter.Rect.ToAvaloniaLtrbPixelRect());
             }
             return _rects;
         }
     }
 
     public bool Intersects(LtrbRect rect) => Region.Intersects(
-        new SKRectI((int)rect.Left, (int)rect.Top,
-            (int)Math.Ceiling(rect.Right), (int)Math.Ceiling(rect.Bottom)));
-    
+        new SkIRect
+        {
+            Left = (int)rect.Left, Top = (int)rect.Top,
+            Right = (int)Math.Ceiling(rect.Right), Bottom = (int)Math.Ceiling(rect.Bottom)
+        });
+
     public bool Contains(Point pt) => Region.Contains((int)pt.X, (int)pt.Y);
 }

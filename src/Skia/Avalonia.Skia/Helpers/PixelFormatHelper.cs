@@ -1,4 +1,5 @@
 ﻿using Avalonia.Platform;
+using Avalonia.NSkia;
 using SkiaSharp;
 
 namespace Avalonia.Skia.Helpers
@@ -20,5 +21,13 @@ namespace Avalonia.Skia.Helpers
 
             return colorType;
         }
+
+        /// <summary>
+        /// Resolve given format to an NSkia color type.
+        /// </summary>
+        /// <param name="format">Format to resolve.</param>
+        /// <returns>Resolved color type.</returns>
+        internal static SkColorType ResolveSkColorType(PixelFormat? format) =>
+            format?.ToNSkiaColorType() ?? SkImageInfo.N32ColorType;
     }
 }

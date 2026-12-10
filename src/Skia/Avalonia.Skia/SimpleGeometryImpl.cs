@@ -1,19 +1,20 @@
-using SkiaSharp;
+using Avalonia.Skia.Helpers;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia;
 
 /// <summary>
 /// A Skia geometry defined by stroke and fill paths.
 /// </summary>
-internal sealed class SimpleGeometryImpl(SKPath strokePath, SKPath? fillPath, Rect? bounds = null)
+internal sealed class SimpleGeometryImpl(SkPath strokePath, SkPath? fillPath, Rect? bounds = null)
     : GeometryImpl
 {
     /// <inheritdoc />
-    public override SKPath StrokePath { get; } = CachePathBounds(strokePath);
+    public override SkPath StrokePath { get; } = CachePathBounds(strokePath);
 
     /// <inheritdoc />
-    public override SKPath? FillPath { get; } = CachePathBounds(fillPath);
+    public override SkPath? FillPath { get; } = CachePathBounds(fillPath);
 
     /// <inheritdoc />
-    public override Rect Bounds { get; } = bounds ?? strokePath.TightBounds.ToAvaloniaRect();
+    public override Rect Bounds { get; } = bounds ?? SKPathHelper.GetTightBounds(strokePath).ToAvaloniaRect();
 }

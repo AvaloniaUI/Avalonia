@@ -11,6 +11,8 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Reactive.Testing" />
     <PackageReference Include="Moq" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
     <PackageReference Include="System.Reactive" />
   </ItemGroup>
   <ItemGroup>

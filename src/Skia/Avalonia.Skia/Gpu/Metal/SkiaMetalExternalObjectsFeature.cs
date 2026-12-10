@@ -3,7 +3,8 @@ using System.Collections.Generic;
 using Avalonia.Metal;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
-using SkiaSharp;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu.Ganesh;
 
 namespace Avalonia.Skia.Metal;
 
@@ -20,7 +21,7 @@ class SkiaMetalExternalObjectsFeature(SkiaMetalGpu gpu, IMetalExternalObjectsFea
     }
     
     class ImportedImage(SkiaMetalGpu gpu, IMetalExternalObjectsFeature feature, IMetalExternalTexture texture,
-        SKColorType colorType, bool topLeftOrigin) : IPlatformRenderInterfaceImportedImage
+        SkColorType colorType, bool topLeftOrigin) : IPlatformRenderInterfaceImportedImage
     {
         public void Dispose() => texture.Dispose();
 
@@ -33,15 +34,15 @@ class SkiaMetalExternalObjectsFeature(SkiaMetalGpu gpu, IMetalExternalObjectsFea
         public IBitmapImpl SnapshotWithTimelineSemaphores(IPlatformRenderInterfaceImportedSemaphore waitForSemaphore,
             ulong waitForValue, IPlatformRenderInterfaceImportedSemaphore signalSemaphore, ulong signalValue)
         {
-            gpu.GrContext.Flush(true, false);
+            gpu.GrContext.FlushAndSubmit();
             feature.SubmitWait(((ImportedSemaphore)waitForSemaphore).Event, waitForValue);
-            using var backendTarget = new GRBackendRenderTarget(texture.Width, texture.Height, new GRMtlTextureInfo(texture.Handle));
+            using var backendTarget = GrBackendRenderTargets.MakeMtl(texture.Width, texture.Height, texture.Handle);
             
-            using var surface = SKSurface.Create(gpu.GrContext, backendTarget,
-                topLeftOrigin ? GRSurfaceOrigin.TopLeft : GRSurfaceOrigin.BottomLeft,
-                colorType);
-            var rv = new ImmutableBitmap(surface.Snapshot());
-            gpu.GrContext.Flush();
+            using var surface = SkSurfaces.WrapBackendRenderTarget(gpu.GrContext, backendTarget,
+                topLeftOrigin ? GrSurfaceOrigin.TopLeft : GrSurfaceOrigin.BottomLeft,
+                colorType, null) ?? throw new InvalidOperationException("Unable to wrap the imported texture");
+            var rv = new ImmutableBitmap(surface.MakeImageSnapshot()!);
+            gpu.GrContext.FlushAndSubmit();
             feature.SubmitSignal(((ImportedSemaphore)signalSemaphore).Event, signalValue);
             return rv;
         }
@@ -54,8 +55,8 @@ class SkiaMetalExternalObjectsFeature(SkiaMetalGpu gpu, IMetalExternalObjectsFea
     {
         var format = properties.Format switch
         {
-            PlatformGraphicsExternalImageFormat.R8G8B8A8UNorm => SKColorType.Rgba8888,
-            PlatformGraphicsExternalImageFormat.B8G8R8A8UNorm => SKColorType.Bgra8888,
+            PlatformGraphicsExternalImageFormat.R8G8B8A8UNorm => SkColorType.RGBA_8888,
+            PlatformGraphicsExternalImageFormat.B8G8R8A8UNorm => SkColorType.BGRA_8888,
             _ => throw new NotSupportedException("Pixel format is not supported")
         };
 
