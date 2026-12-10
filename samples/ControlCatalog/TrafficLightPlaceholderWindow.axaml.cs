@@ -13,6 +13,8 @@ namespace ControlCatalog
                 slider.ValueChanged += (_, _) => UpdatePlaceholder();
 
             CustomSize.IsCheckedChanged += (_, _) => UpdatePlaceholder();
+            LayoutUpdated += (_, _) =>
+                TrafficLightsSizeText.Text = $"Traffic lights size: {MacOSTrafficLightsHost.GetTrafficLightsSize(this)}";
 
             UpdatePlaceholder();
         }
@@ -20,9 +22,9 @@ namespace ControlCatalog
         private void UpdatePlaceholder()
         {
             var isCustomSize = CustomSize.IsChecked == true;
-            TrafficLightHost.Width = isCustomSize ? PlaceholderWidth.Value : double.NaN;
-            TrafficLightHost.Height = isCustomSize ? PlaceholderHeight.Value : double.NaN;
-            TrafficLightHost.Margin = new Thickness(HorizontalOffset.Value, VerticalOffset.Value, 0, 0);
+            TrafficLightsHost.Width = isCustomSize ? PlaceholderWidth.Value : double.NaN;
+            TrafficLightsHost.Height = isCustomSize ? PlaceholderHeight.Value : double.NaN;
+            HostHighlight.Margin = new Thickness(HorizontalOffset.Value, VerticalOffset.Value, 0, 0);
         }
     }
 }

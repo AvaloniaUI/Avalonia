@@ -14,13 +14,15 @@
           Background="#20808080"
           WindowDecorationProperties.ElementRole="TitleBar">
 
-      <!-- Without an explicit size, the placeholder fits the native buttons and reserves their space,
-           so the title follows it. -->
-      <Border x:Name="TrafficLightHost"
+      <!-- Without an explicit size, MacOSTrafficLightsHost measures to the native buttons and reserves their space,
+           so the title follows it. The surrounding Border highlights its bounds for the demo. -->
+      <Border x:Name="HostHighlight"
+              HorizontalAlignment="Left"
               VerticalAlignment="Top"
               Background="#33007AFF"
-              MacOSProperties.IsTrafficLightHost="True"
-              IsVisible="{Binding #ShowPlaceholder.IsChecked}" />
+              IsVisible="{Binding #ShowPlaceholder.IsChecked}">
+        <MacOSTrafficLightsHost x:Name="TrafficLightsHost" />
+      </Border>
 
       <TextBlock Grid.Column="1"
                  Text="Traffic Light Placeholder"
@@ -32,7 +34,7 @@
     <StackPanel Margin="16" Spacing="16">
 
       <TextBlock TextWrapping="Wrap"
-                 Text="The window buttons are placed in the blue placeholder, a control marked with MacOSProperties.IsTrafficLightHost. The placeholder takes part in layout, so the title follows it." />
+                 Text="The window buttons are placed in the blue MacOSTrafficLightsHost control. It measures to the native button group size, so it takes part in layout naturally and the title follows it." />
 
       <Grid ColumnDefinitions="Auto,*,48"
             RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto"
@@ -116,8 +118,8 @@
                 IsChecked="True" />
 
       <StackPanel Spacing="4">
-        <TextBlock Text="{Binding $parent[Window].(MacOSProperties.TrafficLightSize), StringFormat='Traffic light size: {0}'}" />
-        <TextBlock Text="{Binding #TrafficLightHost.Bounds, StringFormat='Placeholder bounds: {0}'}" />
+        <TextBlock x:Name="TrafficLightsSizeText" />
+        <TextBlock Text="{Binding #HostHighlight.Bounds, StringFormat='Placeholder bounds: {0}'}" />
       </StackPanel>
 
     </StackPanel>
