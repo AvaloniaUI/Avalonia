@@ -477,6 +477,16 @@ namespace Avalonia
             Environment.GetEnvironmentVariable("AVALONIA_X11_USE_SESSION_MANAGEMENT") != "0";
 
         /// <summary>
+        /// Gets or sets the program name reported to the X session manager.
+        /// Only used when <see cref="EnableSessionManagement"/> is true.
+        /// </summary>
+        /// <remarks>
+        /// Session managers may use this name to identify the application, for example if it's blocking a logout.
+        /// When <c>null</c> or empty, the name of the entry assembly is used, or the process' name if unavailable.
+        /// </remarks>
+        public string? SessionManagementProgramName { get; set; }
+
+        /// <summary>
         /// Render directly on the UI thread instead of using a dedicated render thread.
         /// This can be usable if your device don't have multiple cores to begin with.
         /// This setting is false by default.
