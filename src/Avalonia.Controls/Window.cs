@@ -262,7 +262,10 @@ namespace Avalonia.Controls
             _allowedWindowActions = impl.AllowedWindowActions;
 
             if (impl is IMacOSOptionsTopLevelImpl macOSImpl)
+            {
                 MacOSTrafficLightLayout.Attach(this, macOSImpl);
+                MacOSTrafficLightsHost.Attach(this, macOSImpl);
+            }
 
             this.GetObservable(ClientSizeProperty).Skip(1).Subscribe(x =>
             {
