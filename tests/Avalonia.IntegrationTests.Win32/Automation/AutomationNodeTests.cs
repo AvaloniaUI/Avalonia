@@ -125,6 +125,25 @@ public class AutomationNodeTests
         Assert.Equal(expected, value);
     }
 
+    [Theory]
+    [InlineData('\0', false, "secret")]
+    [InlineData('*', false, "")]
+    [InlineData('*', true, "secret")]
+    public async Task Value_Of_TextBox_Is_Empty_While_Masked(char passwordChar, bool revealPassword, string expected)
+    {
+        var node = await Dispatcher.UIThread.InvokeAsync(
+            () => new AutomationNode(new TextBoxAutomationPeer(
+                new TextBox { PasswordChar = passwordChar, RevealPassword = revealPassword, Text = "secret" })),
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        var value = await Task.Run(
+            () => ((UIA.IValueProvider)node).GetValue(),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, value);
+    }
+
     [Fact]
     public async Task GetPropertyValue_LabeledBy_Returns_Label_AutomationNode()
     {
