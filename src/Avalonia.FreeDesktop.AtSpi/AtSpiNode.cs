@@ -475,6 +475,12 @@ namespace Avalonia.FreeDesktop.AtSpi
                     "accessible-name",
                     new DBusVariant(GetAccessibleName(Peer)));
             }
+            else if (e.Property == AutomationElementIdentifiers.IsPasswordProperty)
+            {
+                eventHandler.EmitPropertyChangeSignal(
+                    "accessible-role",
+                    new DBusVariant((uint)ToAtSpiRole(Peer.GetAutomationControlType(), Peer)));
+            }
             else if (e.Property == AutomationElementIdentifiers.HelpTextProperty)
             {
                 eventHandler.EmitPropertyChangeSignal(
