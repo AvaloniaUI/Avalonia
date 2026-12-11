@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
+using Avalonia.Controls.Primitives;
 using Avalonia.DBus;
 using Avalonia.FreeDesktop.AtSpi.DBusXml;
 using Avalonia.FreeDesktop.AtSpi.Handlers;
@@ -94,6 +96,11 @@ namespace Avalonia.FreeDesktop.AtSpi
             if (TryGetAttachedNode(windowPeer) is RootAtSpiNode)
                 return;
 
+            // The container (e.g. ComboBox) presents it items as its own children already,
+            // so the popup can't also be a window or the items would have two parents.
+            if (IsSelectionContainerPopup(windowPeer))
+                return;
+
             if (GetOrCreateNode(windowPeer) is not RootAtSpiNode windowNode)
                 return;
 
@@ -120,6 +127,28 @@ namespace Avalonia.FreeDesktop.AtSpi
                 // emits children-changed for all currently tracked windows.
                 _ = EnsureEmbeddedAndAnnounceAsync();
             }
+        }
+
+        /// <summary>
+        /// Checks whether a root peer is the popup of a selection container, such as a ComboBox's dropdown.
+        /// </summary>
+        internal static bool IsSelectionContainerPopup(AutomationPeer rootPeer)
+        {
+            if (rootPeer is not ControlAutomationPeer { Owner: PopupRoot { Parent: Popup popup } })
+                return false;
+
+            for (var peer = ControlAutomationPeer.CreatePeerForElement(popup).GetParent();
+                 peer is not null;
+                 peer = peer.GetParent())
+            {
+                if (peer.GetProvider<ISelectionItemProvider>() is not null || peer.GetProvider<IRootProvider>() is not null)
+                    return false;
+
+                if (peer.GetProvider<ISelectionProvider>() is not null)
+                    return true;
+            }
+
+            return false;
         }
 
         private Task EnsureEmbeddedAndAnnounceAsync()

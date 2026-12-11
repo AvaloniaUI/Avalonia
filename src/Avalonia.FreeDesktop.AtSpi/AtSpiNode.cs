@@ -228,12 +228,20 @@ namespace Avalonia.FreeDesktop.AtSpi
             return items.Count > 0 ? items : Peer.GetChildren();
         }
 
-        private static void CollectSelectionItemPeers(
-            IReadOnlyList<AutomationPeer> peers, List<AutomationPeer> result, HashSet<AutomationPeer>? hosts)
+        private void CollectSelectionItemPeers(
+            IReadOnlyList<AutomationPeer> peers,
+            List<AutomationPeer> result,
+            HashSet<AutomationPeer> hosts)
         {
             foreach (var peer in peers)
             {
                 if (peer is InteropAutomationPeer)
+                    continue;
+
+                // Popup on the way: ignore it, it manages its own children.
+                // Note that it's NOT the items container (e.g. a ComboBox's dropdown),
+                // as it isn't registered (see AtSpiServer.IsSelectionContainerPopup).
+                if (Server.TryGetAttachedNode(peer) is RootAtSpiNode)
                     continue;
 
                 if (peer.GetProvider<ISelectionItemProvider>() is not null)
@@ -242,10 +250,8 @@ namespace Avalonia.FreeDesktop.AtSpi
                 }
                 else
                 {
-                    // A popup is its own window, whose node already follows the peers inside it.
-                    var hostsToWatch = peer.GetProvider<IRootProvider>() is null ? hosts : null;
-                    hostsToWatch?.Add(peer);
-                    CollectSelectionItemPeers(peer.GetChildren(), result, hostsToWatch);
+                    hosts.Add(peer);
+                    CollectSelectionItemPeers(peer.GetChildren(), result, hosts);
                 }
             }
         }
@@ -493,12 +499,20 @@ namespace Avalonia.FreeDesktop.AtSpi
 
             // Scrolling realizes and recycles many items at once; one update afterwards reports only the net change.
             _childrenUpdatePosted = true;
-            Dispatcher.UIThread.Post(() =>
-            {
-                _childrenUpdatePosted = false;
-                if (IsAttached && !_childrenDirty)
-                    UpdateChildren(Server.HasEventListeners ? EventObjectHandler : null);
-            });
+            Dispatcher.UIThread.Post(FlushChildrenUpdate);
+        }
+
+        /// <summary>
+        /// Runs the posted children update, if there is one, without waiting for the dispatcher.
+        /// </summary>
+        internal void FlushChildrenUpdate()
+        {
+            if (!_childrenUpdatePosted)
+                return;
+
+            _childrenUpdatePosted = false;
+            if (IsAttached && !_childrenDirty)
+                UpdateChildren(Server.HasEventListeners ? EventObjectHandler : null);
         }
 
         private void OnPeerPropertyChanged(object? sender, AutomationPropertyChangedEventArgs e)

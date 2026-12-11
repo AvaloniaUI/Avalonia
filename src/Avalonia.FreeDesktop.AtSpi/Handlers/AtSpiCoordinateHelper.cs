@@ -19,7 +19,7 @@ namespace Avalonia.FreeDesktop.AtSpi.Handlers
             if (node.Server.TryGetAttachedNode(root) is RootAtSpiNode rootNode2)
                 return rootNode2.ToScreen(bounds);
 
-            return bounds;
+            return node.Peer.ToScreen(bounds) ?? bounds;
         }
 
         public static Rect TranslateRect(AtSpiNode node, Rect screenRect, uint coordType)
@@ -61,6 +61,13 @@ namespace Avalonia.FreeDesktop.AtSpi.Handlers
             if (node.Server.TryGetAttachedNode(root) is RootAtSpiNode rootNode)
                 return rootNode.ToScreen(root.GetBoundingRectangle());
 
+            // The root has no node itself (e.g. a ComboBox's popup), use the next root.
+            for (var ancestor = node.Parent; ancestor is not null; ancestor = ancestor.Parent)
+            {
+                if (ancestor is RootAtSpiNode windowNode)
+                    return windowNode.ToScreen(windowNode.Peer.GetBoundingRectangle());
+            }
+
             return default;
         }
 
@@ -74,7 +81,7 @@ namespace Avalonia.FreeDesktop.AtSpi.Handlers
             if (root is null)
                 return bounds;
             var rootNode = node.Server.TryGetAttachedNode(root) as RootAtSpiNode;
-            return rootNode?.ToScreen(bounds) ?? bounds;
+            return rootNode?.ToScreen(bounds) ?? parent.ToScreen(bounds) ?? bounds;
         }
     }
 }
