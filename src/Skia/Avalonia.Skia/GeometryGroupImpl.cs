@@ -32,7 +32,7 @@ namespace Avalonia.Skia
                 }
             }
             
-            StrokePath = stroke;
+            StrokePath = CachePathBounds(stroke);
             
             if (requiresFillPass)
             {
@@ -47,7 +47,7 @@ namespace Avalonia.Skia
                         fill.AddPath(fillPath);
                 }
 
-                FillPath = fill;
+                FillPath = CachePathBounds(fill);
             }
             else
                 FillPath = stroke;

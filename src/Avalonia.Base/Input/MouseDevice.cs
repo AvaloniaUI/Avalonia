@@ -5,7 +5,6 @@ using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Metadata;
 using Avalonia.VisualTree;
-#pragma warning disable CS0618
 
 namespace Avalonia.Input
 {
@@ -13,7 +12,7 @@ namespace Avalonia.Input
     /// Represents a mouse device.
     /// </summary>
     [PrivateApi]
-    public class MouseDevice : IMouseDevice, IDisposable
+    public partial class MouseDevice : IMouseDevice, IDisposable
     {
         private static MouseDevice? _primary;
         internal static MouseDevice Primary => _primary ??= new MouseDevice();
@@ -23,6 +22,7 @@ namespace Avalonia.Input
         private int _clickCount;
         private Rect _lastClickRect;
         private ulong _lastClickTime;
+        private MouseButton _lastClickButton;
 
         private readonly Pointer _pointer;
         private bool _disposed;
@@ -34,6 +34,12 @@ namespace Avalonia.Input
         }
 
         internal Pointer Pointer => _pointer;
+
+        /// <summary>
+        /// Gets or sets whether the pressure and pressure stage of the raw events are reported.
+        /// When false (the default), the default pressure is reported.
+        /// </summary>
+        internal bool ReportsRawPressure { get; set; }
 
         internal static TMouseDevice GetOrCreatePrimary<TMouseDevice>() where TMouseDevice : MouseDevice, new()
         {
@@ -107,16 +113,40 @@ namespace Avalonia.Input
                     e.Handled = MouseMove(mouse, e.Timestamp, e.Root, e.Position, props, keyModifiers, e.IntermediatePoints, e.InputHitTestResult.firstEnabledAncestor);
                     break;
                 case RawPointerEventType.Wheel:
-                    e.Handled = MouseWheel(mouse, e.Timestamp, e.Root, e.Position, props, ((RawMouseWheelEventArgs)e).Delta, keyModifiers, e.InputHitTestResult.firstEnabledAncestor);
+                {
+                    var wheelArgs = (RawMouseWheelEventArgs)e;
+                    e.Handled = ProcessGesture(_wheelTracker, e, props, keyModifiers, wheelArgs.Delta, wheelArgs.Phase,
+                        wheelArgs.IsInertial);
                     break;
+                }
                 case RawPointerEventType.Magnify:
-                    e.Handled = GestureMagnify(mouse, e.Timestamp, e.Root, e.Position, props, ((RawPointerGestureEventArgs)e).Delta, keyModifiers, e.InputHitTestResult.firstEnabledAncestor);
+                {
+                    var gestureArgs = (RawPointerGestureEventArgs)e;
+                    e.Handled = ProcessGesture(_magnifyTracker, e, props, keyModifiers, gestureArgs.Delta, gestureArgs.Phase,
+                        false);
                     break;
+                }
                 case RawPointerEventType.Rotate:
-                    e.Handled = GestureRotate(mouse, e.Timestamp, e.Root, e.Position, props, ((RawPointerGestureEventArgs)e).Delta, keyModifiers, e.InputHitTestResult.firstEnabledAncestor);
+                {
+                    var gestureArgs = (RawPointerGestureEventArgs)e;
+                    e.Handled = ProcessGesture(_rotateTracker, e, props, keyModifiers, gestureArgs.Delta, gestureArgs.Phase,
+                        false);
                     break;
+                }
                 case RawPointerEventType.Swipe:
-                    e.Handled = GestureSwipe(mouse, e.Timestamp, e.Root, e.Position, props, ((RawPointerGestureEventArgs)e).Delta, keyModifiers, e.InputHitTestResult.firstEnabledAncestor);
+                {
+                    var gestureArgs = (RawPointerGestureEventArgs)e;
+                    e.Handled = ProcessGesture(_swipeTracker, e, props, keyModifiers, gestureArgs.Delta, gestureArgs.Phase,
+                        false);
+                    break;
+                }
+                case RawPointerEventType.SmartMagnify:
+                    e.Handled = RaiseDiscreteGesture(MacOSEvents.SmartMagnifyEvent, e, props,
+                        keyModifiers);
+                    break;
+                case RawPointerEventType.QuickLook:
+                    e.Handled = RaiseDiscreteGesture(MacOSEvents.QuickLookEvent, e, props,
+                        keyModifiers);
                     break;
                 case RawPointerEventType.CancelCapture:
                     PlatformCaptureLost();
@@ -129,9 +159,13 @@ namespace Avalonia.Input
 
         }
 
-        static PointerPointProperties CreateProperties(RawPointerEventArgs args)
+        private PointerPointProperties CreateProperties(RawPointerEventArgs args)
         {
-            return new PointerPointProperties(args.InputModifiers, args.Type.ToUpdateKind());
+            var kind = args.Type.ToUpdateKind();
+
+            return ReportsRawPressure ?
+                new PointerPointProperties(args.InputModifiers, kind, args.Point) :
+                new PointerPointProperties(args.InputModifiers, kind);
         }
 
         private bool MouseDown(IMouseDevice device, ulong timestamp, IInputRoot root, Point p,
@@ -141,11 +175,12 @@ namespace Avalonia.Input
             device = device ?? throw new ArgumentNullException(nameof(device));
             root = root ?? throw new ArgumentNullException(nameof(root));
 
-            var source = _pointer.Captured ?? root.RootElement.InputHitTest(p);
+            var source = _pointer.Captured ?? root.RootElement?.InputHitTest(p);
 
             if (source != null)
             {
                 _pointer.Capture(source, CaptureSource.Implicit);
+                var button = properties.PointerUpdateKind.GetMouseButton();
 
                 var settings = (source as Interactive)?.GetPlatformSettings();
                 if (settings is not null)
@@ -153,18 +188,20 @@ namespace Avalonia.Input
                     var doubleClickTime = settings.GetDoubleTapTime(PointerType.Mouse).TotalMilliseconds;
                     var doubleClickSize = settings.GetDoubleTapSize(PointerType.Mouse);
 
-                    if (!_lastClickRect.Contains(p) || timestamp - _lastClickTime > doubleClickTime)
+                    if (!_lastClickRect.Contains(p) || timestamp - _lastClickTime > doubleClickTime
+                        || button != _lastClickButton)
                     {
                         _clickCount = 0;
                     }
 
                     ++_clickCount;
+                    _lastClickButton = button;
                     _lastClickTime = timestamp;
                     _lastClickRect = new Rect(p, new Size())
                         .Inflate(new Thickness(doubleClickSize.Width / 2, doubleClickSize.Height / 2));
                 }
 
-                _lastMouseDownButton = properties.PointerUpdateKind.GetMouseButton();
+                _lastMouseDownButton = button;
                 var e = new PointerPressedEventArgs(source, _pointer, root.RootElement, p, timestamp, properties, inputModifiers, _clickCount, platformInputEventCookie);
                 source.RaiseEvent(e);
                 return e.Handled;
@@ -229,87 +266,6 @@ namespace Avalonia.Input
             return false;
         }
 
-        private bool MouseWheel(IMouseDevice device, ulong timestamp, IInputRoot root, Point p,
-            PointerPointProperties props,
-            Vector delta, KeyModifiers inputModifiers, IInputElement? hitTest)
-        {
-            var rawDelta = delta;
-            device = device ?? throw new ArgumentNullException(nameof(device));
-            root = root ?? throw new ArgumentNullException(nameof(root));
-
-            var source = _pointer.Captured ?? hitTest;
-
-            if (source is not null)
-            {
-                var e = new PointerWheelEventArgs(source, _pointer, root.RootElement, p, timestamp, props, inputModifiers, delta);
-
-                source?.RaiseEvent(e);
-                return e.Handled;
-            }
-
-            return false;
-        }
-        
-        private bool GestureMagnify(IMouseDevice device, ulong timestamp, IInputRoot root, Point p,
-            PointerPointProperties props, Vector delta, KeyModifiers inputModifiers, IInputElement? hitTest)
-        {
-            device = device ?? throw new ArgumentNullException(nameof(device));
-            root = root ?? throw new ArgumentNullException(nameof(root));
-
-            var source = _pointer.Captured ?? hitTest;
-
-            if (source != null)
-            {
-                var e = new PointerDeltaEventArgs(InputElement.PointerTouchPadGestureMagnifyEvent, source,
-                    _pointer, root.RootElement, p, timestamp, props, inputModifiers, delta);
-
-                source?.RaiseEvent(e);
-                return e.Handled;
-            }
-
-            return false;
-        }
-        
-        private bool GestureRotate(IMouseDevice device, ulong timestamp, IInputRoot root, Point p,
-            PointerPointProperties props, Vector delta, KeyModifiers inputModifiers, IInputElement? hitTest)
-        {
-            device = device ?? throw new ArgumentNullException(nameof(device));
-            root = root ?? throw new ArgumentNullException(nameof(root));
-
-            var source = _pointer.Captured ?? hitTest;
-
-            if (source != null)
-            {
-                var e = new PointerDeltaEventArgs(InputElement.PointerTouchPadGestureRotateEvent, source,
-                    _pointer, root.RootElement, p, timestamp, props, inputModifiers, delta);
-
-                source?.RaiseEvent(e);
-                return e.Handled;
-            }
-
-            return false;
-        }
-        
-        private bool GestureSwipe(IMouseDevice device, ulong timestamp, IInputRoot root, Point p,
-            PointerPointProperties props, Vector delta, KeyModifiers inputModifiers, IInputElement? hitTest)
-        {
-            device = device ?? throw new ArgumentNullException(nameof(device));
-            root = root ?? throw new ArgumentNullException(nameof(root));
-
-            var source = _pointer.Captured ?? hitTest;
-
-            if (source != null)
-            {
-                var e = new PointerDeltaEventArgs(InputElement.PointerTouchPadGestureSwipeEvent, source, 
-                    _pointer, root.RootElement, p, timestamp, props, inputModifiers, delta);
-
-                source?.RaiseEvent(e);
-                return e.Handled;
-            }
-
-            return false;
-        }
-
         public void Dispose()
         {
             System.Diagnostics.Debug.Assert(this != _primary, "Disposing primary mouse device.");
@@ -326,6 +282,7 @@ namespace Avalonia.Input
         internal void PlatformCaptureLost()
         {
             _pointer.PlatformCaptureLost();
+            CancelGestures();
         }
     }
 }

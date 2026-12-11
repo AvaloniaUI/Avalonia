@@ -296,7 +296,7 @@ namespace Avalonia.Controls.UnitTests.Primitives
 
                 window.Content = target;
                 window.ApplyTemplate();
-                
+
                 int closedCount = 0;
 
                 target.Closed += (sender, args) =>
@@ -561,7 +561,7 @@ namespace Avalonia.Controls.UnitTests.Primitives
                 Assert.False(beginCalled);
             }
         }
-        
+
         [Fact]
         public void Popup_Host_Type_Should_Match_Platform_Preference()
         {
@@ -595,8 +595,8 @@ namespace Avalonia.Controls.UnitTests.Primitives
                 window.ApplyStyling();
                 window.ApplyTemplate();
 
-                var target = new Popup() 
-                { 
+                var target = new Popup()
+                {
                     PlacementTarget = window ,
                     IsLightDismissEnabled = true,
                     OverlayDismissEventPassThrough = true,
@@ -626,6 +626,52 @@ namespace Avalonia.Controls.UnitTests.Primitives
 
                 Assert.Equal(1, raised);
                 Assert.False(target.IsOpen);
+            }
+        }
+
+        [Fact]
+        public void Light_Dismiss_Overlay_In_Offset_VisualLayerManager_Should_Pass_Through_To_InputPassThroughElement()
+        {
+            using (CreateServices())
+            {
+                var compositor = RendererMocks.CreateDummyCompositor();
+                var platform = AvaloniaLocator.Current.GetRequiredService<IWindowingPlatform>();
+                var windowImpl = Mock.Get(platform.CreateWindow());
+                windowImpl.Setup(x => x.Compositor).Returns(compositor);
+                var hitTester = new Mock<IHitTester>();
+
+                var item = new Border { Width = 50, Height = 20 };
+                var passThrough = new Border { Child = item };
+                var layerManager = new VisualLayerManager { Child = new Panel { Children = { passThrough } } };
+                var window = new Window(windowImpl.Object)
+                {
+                    HitTesterOverride = hitTester.Object,
+                    Content = new Border { Margin = new Thickness(16), Child = layerManager },
+                };
+                window.ApplyStyling();
+                window.ApplyTemplate();
+                window.Show();
+
+                var target = new Popup()
+                {
+                    PlacementTarget = passThrough,
+                    IsLightDismissEnabled = true,
+                    OverlayInputPassThroughElement = passThrough,
+                };
+
+                hitTester.Setup(x =>
+                    x.HitTestFirst(new Point(26, 26), (Visual)window.VisualRoot!, It.IsAny<Func<Visual, bool>>()))
+                    .Returns(item);
+
+                target.Open();
+                Assert.True(target.IsOpen);
+
+                var overlay = LightDismissOverlayLayer.GetLightDismissOverlayLayer(passThrough);
+                Assert.NotNull(overlay);
+                Assert.Same(layerManager.LightDismissOverlayLayer, overlay);
+                Assert.Equal(new Point(26, 26), overlay.TranslatePoint(new Point(10, 10), window));
+
+                Assert.False(overlay.HitTest(new Point(10, 10)));
             }
         }
 
@@ -670,7 +716,7 @@ namespace Avalonia.Controls.UnitTests.Primitives
                     OverlayPopupHost overlayPopupHost => overlayPopupHost.Tests_KeyboardNavigationHandler,
                     _ => throw new InvalidOperationException("Unknown popup host type")
                 };
-                
+
                 handler.Move(focusManager.GetFocusedElement()!, NavigationDirection.Next);
 #pragma warning restore CS0618 // Type or member is obsolete
                 Assert.Same(textBox, focusManager.GetFocusedElement());
@@ -760,6 +806,46 @@ namespace Avalonia.Controls.UnitTests.Primitives
                 Assert.NotNull(focusManager);
                 var focus = focusManager.GetFocusedElement();
                 Assert.Same(window, focus);
+            }
+        }
+
+        [Fact]
+        public void Closing_Popup_Clears_Focus_When_Previously_Focused_Element_Is_Disabled()
+        {
+            using (CreateServicesWithFocus())
+            {
+                var target = new Button();
+                var otherButton = new Button();
+                var popupButton = new Button();
+                var popup = new Popup
+                {
+                    PlacementTarget = target,
+                    Child = popupButton
+                };
+
+                var window = PreparedWindow(new StackPanel { Children = { target, otherButton, popup } });
+
+                target.Focus();
+                popup.Open();
+
+                if (popup.Host is OverlayPopupHost host)
+                {
+                    host.Measure(Size.Infinity);
+                    host.Arrange(new Rect(host.DesiredSize));
+                }
+
+                Assert.True(popupButton.Focus());
+
+                target.IsEnabled = false;
+
+                popup.Close();
+
+                Assert.False(popupButton.IsFocused);
+                Assert.Null(KeyboardDevice.Instance!.FocusedElement);
+                Assert.Null(window.FocusManager.GetFocusedElement());
+
+                Assert.True(otherButton.Focus());
+                Assert.Same(otherButton, KeyboardDevice.Instance.FocusedElement);
             }
         }
 
@@ -1095,18 +1181,18 @@ namespace Avalonia.Controls.UnitTests.Primitives
                 var childPopup = new Popup() {
                     Width = 20,
                     Height = 20,
-                    PlacementTarget = parentPopup, 
+                    PlacementTarget = parentPopup,
                     Placement = PlacementMode.AnchorAndGravity,
                     PlacementAnchor = PopupAnchor.TopLeft,
                     PlacementGravity = PopupGravity.BottomRight
                 };
                 ((ISetLogicalParent)childPopup).SetParent(childPopup.PlacementTarget);
-                
+
                 var window = PreparedWindow(parentPopup);
                 window.Show();
                 parentPopup.Open();
                 childPopup.Open();
-                
+
                 if (childPopup.Host is PopupRoot popupRoot)
                 {
                     var raised = false;
@@ -1122,7 +1208,7 @@ namespace Avalonia.Controls.UnitTests.Primitives
                     window.Position = new PixelPoint(10, 10);
                     Assert.True(raised);
                 }
-            }            
+            }
         }
 
         [Fact]
@@ -1180,7 +1266,7 @@ namespace Avalonia.Controls.UnitTests.Primitives
             // The popup's bounds will now include the child's margin, but the positioning system should have substracted this
             // to keep the child's bounds stable. Thus the popup as a whole should have moved upwards and to the left.
             var expected = initialPosition - new Point(ChildMarginLength, ChildMarginLength);
-            
+
             Dispatcher.UIThread.RunJobs(null, TestContext.Current.CancellationToken);
             Assert.Equal(expected, GetPopupPosition());
         }
@@ -1255,7 +1341,7 @@ namespace Avalonia.Controls.UnitTests.Primitives
                     Assert.Equal(new Point(50, 50), e.GetPosition(popupContent));
                 });
 
-                // The event is raised on the parent in root coordinates (which in this case are 
+                // The event is raised on the parent in root coordinates (which in this case are
                 // the same as screen coordinates).
                 popupParent.AddHandler(Button.PointerPressedEvent, (s, e) =>
                 {
@@ -1451,7 +1537,59 @@ namespace Avalonia.Controls.UnitTests.Primitives
                 Assert.Equal(true, target.IsUsingOverlayLayer);
             }
         }
-        
+
+        [Fact]
+        public void Popup_Opens_With_Style_Added_To_Ancestor_After_Attachment()
+        {
+            using var app = CreateServices();
+
+            var target = new Popup();
+            var window = PreparedWindow(target);
+
+            window.Styles.Add(CreateHorizontalOffsetStyle(10));
+
+            target.Open();
+
+            Assert.Equal(10, target.HorizontalOffset);
+        }
+
+        [Fact]
+        public void Popup_Opens_With_Existing_Style_After_Unrelated_Style_Is_Added_To_Ancestor()
+        {
+            using var app = CreateServices();
+
+            var target = new Popup();
+            var panel = new Panel();
+            panel.Styles.Add(CreateHorizontalOffsetStyle(10));
+            panel.Children.Add(target);
+            var window = PreparedWindow(panel);
+
+            Assert.Equal(10, target.HorizontalOffset);
+
+            window.Styles.Add(new Style(x => x.OfType<Button>())
+            {
+                Setters = { new Setter(Layoutable.WidthProperty, 100.0) }
+            });
+
+            target.Open();
+
+            Assert.Equal(10, target.HorizontalOffset);
+        }
+
+        [Fact]
+        public void Popup_Applies_Style_Added_To_Ancestor_During_Layout()
+        {
+            using var app = CreateServices();
+
+            var target = new Popup();
+            var window = PreparedWindow(target);
+
+            window.Styles.Add(CreateHorizontalOffsetStyle(10));
+            window.UpdateLayout();
+
+            Assert.Equal(10, target.HorizontalOffset);
+        }
+
         [Fact]
         public void Closing_Previous_Light_Dismiss_Popup_Should_Not_Affect_Overlay_For_Next_Popup()
         {
@@ -1590,6 +1728,35 @@ namespace Avalonia.Controls.UnitTests.Primitives
             }
         }
 
+        [Fact]
+        public void InheritsTransform_Should_Apply_Placement_Target_Scale_To_Each_Axis_Separately()
+        {
+            using (CreateServices())
+            {
+                var placementTarget = new Border
+                {
+                    Width = 100,
+                    Height = 20,
+                    RenderTransform = new ScaleTransform(1, 2),
+                };
+                var target = new Popup
+                {
+                    PlacementTarget = placementTarget,
+                    InheritsTransform = true,
+                    Height = 50,
+                };
+                var window = PreparedWindow(new Panel { Children = { placementTarget, target } });
+
+                window.LayoutManager.ExecuteInitialLayoutPass();
+                target.Open();
+
+                var transform = Assert.IsType<ScaleTransform>(target.Host!.Transform);
+                Assert.Equal(1, transform.ScaleX);
+                Assert.Equal(2, transform.ScaleY);
+                Assert.Equal(100, target.Host.Height);
+            }
+        }
+
         private IDisposable CreateServices()
         {
             return UnitTestApplication.Start(TestServices.StyledWindow.With(
@@ -1604,7 +1771,7 @@ namespace Avalonia.Controls.UnitTests.Primitives
                 keyboardNavigation: () => new KeyboardNavigationHandler()));
         }
 
-       
+
         private static PointerPressedEventArgs CreatePointerPressedEventArgs(Window source, Point p)
         {
             var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
@@ -1623,7 +1790,7 @@ namespace Avalonia.Controls.UnitTests.Primitives
             return new MockWindowingPlatform(() =>
             {
                 var mock = MockWindowingPlatform.CreateWindowMock();
-                
+
                 mock.Setup(x => x.CreatePopup()).Returns(() =>
                 {
                     if (UsePopupHost)
@@ -1651,6 +1818,14 @@ namespace Avalonia.Controls.UnitTests.Primitives
             w.ApplyStyling();
             w.ApplyTemplate();
             return w;
+        }
+
+        private static Style CreateHorizontalOffsetStyle(double horizontalOffset)
+        {
+            return new Style(x => x.OfType<Popup>())
+            {
+                Setters = { new Setter(Popup.HorizontalOffsetProperty, horizontalOffset) }
+            };
         }
 
         private static Control PopupContentControlTemplate(PopupContentControl control, INameScope scope)

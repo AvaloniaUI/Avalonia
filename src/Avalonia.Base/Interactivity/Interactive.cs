@@ -140,7 +140,7 @@ namespace Avalonia.Interactivity
         /// property to see if there are any handlers registered on the route. If there are, call
         /// <see cref="EventRoute.RaiseEvent(Interactive, RoutedEventArgs)"/> to raise the event.
         /// </remarks>
-        protected EventRoute BuildEventRoute(RoutedEvent e)
+        protected internal EventRoute BuildEventRoute(RoutedEvent e)
         {
             e = e ?? throw new ArgumentNullException(nameof(e));
 

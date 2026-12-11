@@ -116,9 +116,10 @@ public class KeyboardRepeatTests
         window.Enable(false);
 
         // A newer key-down takes over repeat, as it does while enabled, even though it isn't delivered.
-        window.Events.OnKeyDown(2, Key.B, RawInputModifiers.None, PhysicalKey.B, "b");
+        var bKeyInfo = new WaylandKeyInfo(Key.B, PhysicalKey.B, "b", "b", "b", null, default);
+        window.Events.OnKeyDown(2, RawInputModifiers.None, bKeyInfo);
         window.DispatchPendingInput();
-        window.Events.OnKeyUp(3, Key.B, RawInputModifiers.None, PhysicalKey.B, "b");
+        window.Events.OnKeyUp(3, RawInputModifiers.None, bKeyInfo);
         window.DispatchPendingInput();
 
         window.Enable(true);
@@ -166,10 +167,13 @@ public class KeyboardRepeatTests
     }
 
     private static void PressCtrlO(TestWindow window)
-        => window.Events.OnKeyDown(1, Key.O, RawInputModifiers.Control, PhysicalKey.O, "o");
+        => window.Events.OnKeyDown(1, RawInputModifiers.Control, CreateOKeyInfo());
 
     private static void ReleaseCtrlO(TestWindow window)
-        => window.Events.OnKeyUp(2, Key.O, RawInputModifiers.None, PhysicalKey.O, "o");
+        => window.Events.OnKeyUp(2, RawInputModifiers.None, CreateOKeyInfo());
+
+    private static WaylandKeyInfo CreateOKeyInfo()
+        => new(Key.O, PhysicalKey.O, "o", "o", "o", null, default);
 
     private static void SkipIfNotLinux()
     {

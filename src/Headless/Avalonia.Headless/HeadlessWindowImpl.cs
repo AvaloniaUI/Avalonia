@@ -24,6 +24,8 @@ namespace Avalonia.Headless
         private readonly Stopwatch _st = Stopwatch.StartNew();
         private readonly TouchDevice _touchDevice = new();
         private WriteableBitmap? _lastRenderedFrame;
+        private WriteableBitmap? _spareFrame;
+        private bool _disposed;
         private readonly object _sync = new object();
         private readonly AvaloniaHeadlessPlatformOptions _options;
         private readonly HeadlessWindowImpl? _popupParent;
@@ -47,14 +49,17 @@ namespace Avalonia.Headless
         {
             IsPopup = true;
             _popupParent = popupParent;
+            RenderScaling = popupParent.RenderScaling;
             _popupPositioner = new ManagedPopupPositioner(
                 new ManagedPopupPositionerPopupImplHelper(popupParent, PopupMoveResize));
         }
 
         private void PopupMoveResize(PixelPoint position, Size size, double scaling)
         {
-            Position = position;
+            _position = position;
             PositionChanged?.Invoke(position);
+            if (RenderScaling != scaling)
+                ((IHeadlessWindow)this).SetRenderScaling(scaling);
             DoResize(size, WindowResizeReason.Unspecified);
         }
 
@@ -62,17 +67,23 @@ namespace Avalonia.Headless
         {
             Closed?.Invoke();
             _touchDevice.Dispose();
-            _lastRenderedFrame?.Dispose();
-            _lastRenderedFrame = null;
+            lock (_sync)
+            {
+                _disposed = true;
+                _lastRenderedFrame?.Dispose();
+                _lastRenderedFrame = null;
+                _spareFrame?.Dispose();
+                _spareFrame = null;
+            }
         }
 
         public Size ClientSize { get; set; }
         public Size? FrameSize => null;
         public double RenderScaling { get; private set; } = 1;
-        public double DesktopScaling => RenderScaling;
+        public double DesktopScaling => _options.UseLogicalDesktopCoordinates ? 1 : RenderScaling;
         public IPlatformRenderSurface[] Surfaces { get; }
         public Action<RawInputEventArgs>? Input { get; set; }
-        public Action<Rect>? Paint { get; set; }
+        public Action<ITopLevelImpl.PaintOptions?>? Paint { get; set; }
         public Action<Size, WindowResizeReason>? Resized { get; set; }
         public Action<double>? ScalingChanged { get; set; }
 
@@ -87,9 +98,9 @@ namespace Avalonia.Headless
 
         public IInputRoot? InputRoot { get; set; }
 
-        public Point PointToClient(PixelPoint point) => (point - Position).ToPoint(RenderScaling);
+        public Point PointToClient(PixelPoint point) => (point - Position).ToPoint(DesktopScaling);
 
-        public PixelPoint PointToScreen(Point point) => PixelPoint.FromPoint(point, RenderScaling) + Position;
+        public PixelPoint PointToScreen(Point point) => PixelPoint.FromPoint(point, DesktopScaling) + Position;
 
         public void SetCursor(ICursorImpl? cursor)
         {
@@ -113,7 +124,8 @@ namespace Avalonia.Headless
             Dispatcher.UIThread.Post(() => Deactivated?.Invoke(), DispatcherPriority.Input);
         }
 
-        public PixelPoint Position { get; set; }
+        private PixelPoint _position;
+        public PixelPoint Position => IsPopup || _options.SupportsWindowPositioning ? _position : default;
         public Action<PixelPoint>? PositionChanged { get; set; }
         public void Activate()
         {
@@ -225,18 +237,60 @@ namespace Avalonia.Headless
             public AlphaFormat AlphaFormat => _fb.AlphaFormat;
         }
 
-        public ILockedFramebuffer Lock()
+        public unsafe ILockedFramebuffer Lock()
         {
-            var bmp = new WriteableBitmap(PixelSize.FromSize(ClientSize, RenderScaling), new Vector(96, 96) * RenderScaling, _options.FrameBufferFormat, AlphaFormat.Premul);
-            var fb = bmp.Lock();
-            return new FramebufferProxy(fb, () =>
+            var scaling = RenderScaling;
+            var size = PixelSize.FromSize(ClientSize, scaling);
+            var dpi = new Vector(96, 96) * scaling;
+            var format = _options.FrameBufferFormat;
+            WriteableBitmap? bmp;
+            lock (_sync)
             {
-                lock (_sync)
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                bmp = _spareFrame;
+                _spareFrame = null;
+            }
+
+            if (bmp != null && (bmp.PixelSize != size || bmp.Dpi != dpi || bmp.Format != format))
+            {
+                bmp.Dispose();
+                bmp = null;
+            }
+
+            var reused = bmp != null;
+            bmp ??= new WriteableBitmap(size, dpi, format, AlphaFormat.Premul);
+            ILockedFramebuffer? fb = null;
+            try
+            {
+                fb = bmp.Lock();
+                // A fresh framebuffer starts transparent, including pixels outside the next draw.
+                if (reused)
+                    System.Runtime.InteropServices.NativeMemory.Clear((void*)fb.Address, (nuint)fb.RowBytes * (nuint)fb.Size.Height);
+                return new FramebufferProxy(fb, () => PublishFrame(bmp));
+            }
+            catch
+            {
+                fb?.Dispose();
+                bmp.Dispose();
+                throw;
+            }
+        }
+
+        private void PublishFrame(WriteableBitmap completed)
+        {
+            lock (_sync)
+            {
+                if (_disposed)
                 {
-                    _lastRenderedFrame?.Dispose();
-                    _lastRenderedFrame = bmp;
+                    completed.Dispose();
+                    return;
                 }
-            });
+
+                // Capture copies the front buffer under this same lock. Only recycle it after the copy finishes.
+                _spareFrame?.Dispose(); // Multiple outstanding writes can return before the next checkout.
+                _spareFrame = _lastRenderedFrame;
+                _lastRenderedFrame = completed;
+            }
         }
 
         public IFramebufferRenderTarget CreateFramebufferRenderTarget() => new FuncFramebufferRenderTarget(Lock);
@@ -399,7 +453,9 @@ namespace Avalonia.Headless
 
         void IWindowImpl.Move(PixelPoint point)
         {
-            Position = point;
+            if (!_options.SupportsWindowPositioning)
+                return;
+            _position = point;
             PositionChanged?.Invoke(point);
         }
 
