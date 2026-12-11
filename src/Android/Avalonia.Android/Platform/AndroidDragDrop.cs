@@ -167,15 +167,10 @@ namespace Avalonia.Android.Platform
             {
                 _currentDragTcs = new TaskCompletionSource<DragDropEffects>();
 
-                try
-                {
-                    return await _currentDragTcs.Task;
-                }
-                finally
-                {
-                    dataTransfer.Dispose();
-                    _currentDragTcs = null;
-                }
+                var result = await _currentDragTcs.Task;
+                dataTransfer.Dispose();
+
+                return result;
             }
 
 
