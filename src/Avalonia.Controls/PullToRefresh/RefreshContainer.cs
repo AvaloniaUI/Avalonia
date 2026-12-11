@@ -136,6 +136,17 @@ namespace Avalonia.Controls
             OnPullDirectionChanged();
         }
 
+        protected override void OnLoaded(RoutedEventArgs e)
+        {
+            // The implicit animations are lost with the composition visuals when the container leaves the visual tree.
+            if (_refreshInfoProvider != null && _refreshVisualizer != null)
+            {
+                RefreshInfoProviderAdapter?.SetAnimations(_refreshVisualizer);
+            }
+
+            base.OnLoaded(e);
+        }
+
         private void OnVisualizerSizeChanged(Rect obj)
         {
             if (_hasDefaultRefreshInfoProviderAdapter && _refreshInfoProviderAdapter != null)
