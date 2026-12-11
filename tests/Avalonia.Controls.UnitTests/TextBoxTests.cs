@@ -2826,6 +2826,52 @@ namespace Avalonia.Controls.UnitTests
             }
         }
 
+        [Theory]
+        [InlineData("\n")]
+        [InlineData("\r\n")]
+        public void Triple_Click_Should_Select_Clicked_Paragraph_When_AcceptsReturn_Is_True(string newLine)
+        {
+            using (UnitTestApplication.Start(TestServices.StyledWindow))
+            {
+                var text = $"First paragraph.{newLine}Second paragraph.{newLine}Third paragraph.";
+                var target = new TextBox { Text = text, AcceptsReturn = true };
+                var window = new Window { Content = target };
+                window.Show();
+
+                TripleClickCharacter(target, window, text.IndexOf("paragraph", text.IndexOf("Second")));
+
+                Assert.Equal("Second paragraph.", target.SelectedText);
+                Assert.Equal(text.IndexOf("Second"), target.SelectionStart);
+            }
+        }
+
+        [Fact]
+        public void Triple_Click_Should_Select_All_Text_When_AcceptsReturn_Is_False()
+        {
+            using (UnitTestApplication.Start(TestServices.StyledWindow))
+            {
+                var text = "First sentence. Second sentence.";
+                var target = new TextBox { Text = text };
+                var window = new Window { Content = target };
+                window.Show();
+
+                TripleClickCharacter(target, window, text.IndexOf("Second"));
+
+                Assert.Equal(text, target.SelectedText);
+            }
+        }
+
+        private static void TripleClickCharacter(TextBox target, Window window, int characterIndex)
+        {
+            var presenter = target.FindDescendantOfType<TextPresenter>()!;
+            var characterBounds = presenter.TextLayout.HitTestTextPosition(characterIndex);
+            var point = presenter.TranslatePoint(characterBounds.Center, window)!.Value;
+            var mouse = new MouseTestHelper();
+
+            mouse.Down(target, MouseButton.Left, point, clickCount: 3);
+            mouse.Up(target, MouseButton.Left, point);
+        }
+
         internal static TestServices CreatePrimarySelectionServices()
         {
             var windowImpl = MockWindowingPlatform.CreateWindowMock();
