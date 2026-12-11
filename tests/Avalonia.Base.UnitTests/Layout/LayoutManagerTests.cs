@@ -615,5 +615,42 @@ namespace Avalonia.Base.UnitTests.Layout
 
             Assert.Same(otherRoot, child.GetVisualRoot());
         }
+
+        [Theory]
+        [InlineData(double.NaN)]
+        [InlineData(100)]
+        public void Arranges_Grown_Child_When_Ancestor_Is_Remeasured_With_Unchanged_Arrange_Rect(double parentWidth)
+        {
+            // Issue #22970
+            var childWidth = 20.0;
+            var availableSize = new Size(200, 200);
+            var child = new LayoutTestControl { DoMeasureOverride = (_, _) => new Size(childWidth, 10) };
+            var parent = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Width = parentWidth,
+                Children = { child }
+            };
+            var ancestor = new LayoutTestControl
+            {
+                Child = parent,
+                DoMeasureOverride = (_, _) =>
+                {
+                    parent.Measure(availableSize);
+                    return new Size(200, 200);
+                }
+            };
+            var root = new LayoutTestRoot { Child = ancestor };
+
+            root.LayoutManager.ExecuteInitialLayoutPass();
+
+            childWidth = 50;
+            availableSize = new Size(200, 150);
+            child.InvalidateMeasure();
+            ancestor.InvalidateMeasure();
+            root.LayoutManager.ExecuteLayoutPass();
+
+            Assert.Equal(50, child.Bounds.Width);
+        }
     }
 }
