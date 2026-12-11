@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices.JavaScript;
 using Avalonia.Browser.Interop;
+using Avalonia.Browser.Text;
 using Avalonia.Collections.Pooled;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Input.TextInput;
 using Avalonia.Threading;
 using BrowserPointerType = Avalonia.Browser.BrowserInputLayout.PointerType;
 
@@ -20,6 +22,7 @@ internal class BrowserInputHandler
     private readonly List<BrowserMouseDevice> _mouseDevices;
     private readonly RawEventGrouper _rawEventGrouper;
     private IInputRoot? _inputRoot;
+    private bool _dispatchDirectInputInline;
 
     public BrowserInputHandler(BrowserTopLevelImpl topLevelImpl, JSObject container, JSObject inputElement, int topLevelId)
     {
@@ -33,13 +36,15 @@ internal class BrowserInputHandler
 
         _rawEventGrouper = new RawEventGrouper(DispatchInput, BrowserWindowingPlatform.EventGrouperDispatchQueue);
 
-        TextInputMethod = new BrowserTextInputMethod(this, container, inputElement);
+        TextInputMethod = InputHelper.SupportsEditContext()
+            ? new EditContextTextInputMethod(this, container, inputElement, topLevelId)
+            : new BrowserTextInputMethod(this, container, inputElement);
         InputPane = new BrowserInputPane();
 
         InputHelper.SubscribeInputEvents(container, topLevelId);
     }
 
-    public BrowserTextInputMethod TextInputMethod { get; }
+    public ITextInputMethodImpl TextInputMethod { get; }
     public BrowserInputPane InputPane { get; }
 
     internal void SetInputRoot(IInputRoot inputRoot)
@@ -173,6 +178,21 @@ internal class BrowserInputHandler
                && dropEffect != DragDropEffects.None;
     }
 
+    // Key events synthesized from text input bypass the input queue like the text events themselves.
+    internal bool RawKeyEvent(RawKeyEventType type, ulong timestamp, string domCode, string domKey)
+    {
+        if (_inputRoot is null)
+            return false;
+
+        var physicalKey = KeyInterop.PhysicalKeyFromDomCode(domCode);
+        var args = new RawKeyEventArgs(BrowserWindowingPlatform.Keyboard, timestamp, _inputRoot, type,
+            KeyInterop.KeyFromDomKey(domKey, physicalKey), RawInputModifiers.None, physicalKey,
+            KeyInterop.KeySymbolFromDomKey(domKey));
+        ScheduleDirectInput(args);
+
+        return args.Handled;
+    }
+
     // timestamp is the DOM event's timeStamp, the same clock as queued input records.
     internal bool RawTextEvent(ulong timestamp, string text)
     {
@@ -224,16 +244,59 @@ internal class BrowserInputHandler
     /// </summary>
     private void ScheduleDirectInput(RawInputEventArgs args)
     {
-        if (BrowserWindowingPlatform.IsThreadingEnabled)
+        if (BrowserWindowingPlatform.IsThreadingEnabled && !_dispatchDirectInputInline)
             Dispatcher.UIThread.Post(() => _rawEventGrouper.HandleEvent(args), DispatcherPriority.Input);
         else
             DispatchInput(args);
+    }
+
+    /// <summary>
+    /// Queues a text input method callback that reads and changes the text input client. It goes through the grouper
+    /// like key and pointer input, so it runs in DOM event order relative to them.
+    /// </summary>
+    internal RawInputEventArgs? OnQueuedTextInputCallback(ulong timestamp, Action callback)
+    {
+        if (_inputRoot is null)
+            return null;
+
+        var args = new TextInputCallbackEventArgs(BrowserWindowingPlatform.Keyboard, timestamp, _inputRoot, callback);
+        _rawEventGrouper.HandleEvent(args);
+        return args;
+    }
+
+    /// <summary>
+    /// An edit sets the client's selection, sends text or key events and moves the selection again, so the events it
+    /// sends are dispatched inline instead of being posted after it.
+    /// </summary>
+    private void RunTextInputCallback(TextInputCallbackEventArgs args)
+    {
+        _dispatchDirectInputInline = true;
+        try
+        {
+            args.Callback();
+        }
+        finally
+        {
+            _dispatchDirectInputInline = false;
+        }
+    }
+
+    private sealed class TextInputCallbackEventArgs(IInputDevice device, ulong timestamp, IInputRoot root,
+        Action callback) : RawInputEventArgs(device, timestamp, root)
+    {
+        public Action Callback { get; } = callback;
     }
 
     private void DispatchInput(RawInputEventArgs args)
     {
         if (_inputRoot is null)
             return;
+
+        if (args is TextInputCallbackEventArgs callback)
+        {
+            RunTextInputCallback(callback);
+            return;
+        }
 
         _topLevelImpl.Input?.Invoke(args);
 
