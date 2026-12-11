@@ -97,6 +97,21 @@ namespace Avalonia.Input
         public float Pressure { get; } = 0.5f;
 
         /// <summary>
+        /// Gets the stage of the pressure gesture in progress when this input occurred, for devices reporting
+        /// pressure in stages (e.g. a Force Touch trackpad).
+        /// </summary>
+        /// <returns>
+        /// 0 when the device isn't pressed or doesn't report pressure stages, 1 when it's pressed enough for a click,
+        /// 2 when it's pressed harder (a force click). The default value is 0.
+        /// </returns>
+        /// <remarks>
+        /// On such a device, <see cref="Pressure"/> is the pressure reported by the device, including when
+        /// the stage is 0. A change of stage or pressure without any movement of the pointer is reported
+        /// through <see cref="InputElement.PointerMoved"/>.
+        /// </remarks>
+        public int PressureStage { get; } = 0;
+
+        /// <summary>
         /// Gets how many degrees of rotation the pen/stylus was tilted left (negative values) or right (positive values) when this input occurred.
         /// </summary>
         public float XTilt { get; } = 0.0F;
@@ -110,6 +125,8 @@ namespace Avalonia.Input
         /// Gets the state change that triggered this input. This is typically a button press or release.
         /// </summary>
         public PointerUpdateKind PointerUpdateKind { get; } = PointerUpdateKind.LeftButtonPressed;
+
+        // TODO13: too many constructors, simplify. (Consider making the properties init instead)
 
         public PointerPointProperties()
         {
@@ -159,17 +176,26 @@ namespace Avalonia.Input
         }
 
         public PointerPointProperties(RawInputModifiers modifiers, PointerUpdateKind kind,
-            float twist, float pressure, float xTilt, float yTilt, Rect contactRect) : this(modifiers, kind)
+            float twist, float pressure, float xTilt, float yTilt, Rect contactRect)
+            : this(modifiers, kind, twist, pressure, xTilt, yTilt, contactRect, 0)
+        {
+        }
+
+        public PointerPointProperties(RawInputModifiers modifiers, PointerUpdateKind kind,
+            float twist, float pressure, float xTilt, float yTilt, Rect contactRect, int pressureStage)
+            : this(modifiers, kind)
         {
             Twist = twist;
             Pressure = pressure;
+            PressureStage = pressureStage;
             XTilt = xTilt;
             YTilt = yTilt;
             ContactRect = contactRect;
         }
 
         internal PointerPointProperties(RawInputModifiers modifiers, PointerUpdateKind kind, RawPointerPoint rawPoint)
-            : this(modifiers, kind, rawPoint.Twist, rawPoint.Pressure, rawPoint.XTilt, rawPoint.YTilt, rawPoint.ContactRect)
+            : this(modifiers, kind, rawPoint.Twist, rawPoint.Pressure, rawPoint.XTilt, rawPoint.YTilt,
+                rawPoint.ContactRect, rawPoint.PressureStage)
         {
         }
 
@@ -186,6 +212,7 @@ namespace Avalonia.Input
 
             Twist = rawPoint.Twist;
             Pressure = rawPoint.Pressure;
+            PressureStage = rawPoint.PressureStage;
             XTilt = rawPoint.XTilt;
             YTilt = rawPoint.YTilt;
         }

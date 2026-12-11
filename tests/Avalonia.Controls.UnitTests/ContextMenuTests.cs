@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.UnitTests;
 
 using Moq;
@@ -380,6 +381,36 @@ namespace Avalonia.Controls.UnitTests
                 _popupImpl.Verify(x => x.Show(true, false), Times.Exactly(2));
             }
         }
+
+        [Fact]
+        public void ContextMenu_With_Pointer_Placement_Resizes_When_Items_Are_Added()
+        {
+            using (Application())
+            {
+                var sut = new ContextMenu();
+                sut.Items.Add(new MenuItem { Header = "One" });
+                var target = new Panel
+                {
+                    ContextMenu = sut
+                };
+
+                var window = PreparedWindow(target);
+                window.Show();
+
+                _mouse.Click(target, MouseButton.Right);
+
+                Assert.True(sut.IsOpen);
+                var popupRoot = Assert.IsType<PopupRoot>(TopLevel.GetTopLevel(sut));
+                var initialSize = popupRoot.ClientSize;
+
+                sut.Items.Add(new MenuItem { Header = "Two" });
+                sut.Items.Add(new MenuItem { Header = "Three" });
+                popupRoot.UpdateLayout();
+
+                Assert.True(popupRoot.DesiredSize.Height > initialSize.Height);
+                Assert.Equal(popupRoot.DesiredSize.Height, popupRoot.ClientSize.Height);
+            }
+        }
         
         [Fact]
         public void Context_Menu_Can_Be_Shared_Between_Controls_Even_After_A_Control_Is_Removed_From_Visual_Tree()
@@ -644,6 +675,35 @@ namespace Avalonia.Controls.UnitTests
                 // Focus should be restored to the button.
                 Assert.Same(button, focusManager.GetFocusedElement());
             }
+        }
+
+        [Fact]
+        public void Reopening_Uses_Popup_Style_Added_To_Ancestor_After_First_Opening()
+        {
+            using var app = Application();
+
+            var contextMenu = new ContextMenu();
+            var target = new Panel
+            {
+                ContextMenu = contextMenu
+            };
+
+            var window = PreparedWindow(target);
+            window.Show();
+
+            contextMenu.Open(target);
+            var popup = Assert.IsType<Popup>(contextMenu.Parent);
+            Assert.False(popup.Topmost);
+            contextMenu.Close();
+
+            window.Styles.Add(new Style(x => x.OfType<Popup>())
+            {
+                Setters = { new Setter(Popup.TopmostProperty, true) }
+            });
+
+            contextMenu.Open(target);
+
+            Assert.True(popup.Topmost);
         }
 
         private static Window PreparedWindow(object? content = null)

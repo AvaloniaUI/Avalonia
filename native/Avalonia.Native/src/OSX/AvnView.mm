@@ -7,6 +7,7 @@
 #import <Carbon/Carbon.h> /* For the TIS functions used to classify the keyboard input source. */
 #include "AvnView.h"
 #include "automation.h"
+#include "AvnString.h"
 #import "WindowInterfaces.h"
 #import "WindowImpl.h"
 
@@ -26,6 +27,9 @@
     NSMutableArray* _accessibilityChildren;
     NSString* _keyboardInputSourceId;
     bool _keyboardInputSourceComposes;
+    float _pressure;
+    int _pressureStage;
+    bool _isPainting;
 }
 
 - (void)onClosed
@@ -169,15 +173,15 @@
         return;
     }
 
-    parent->TopLevelEvents->RunRenderPriorityJobs();
-
-    parent = _parent.tryGet();
-    if (parent == nullptr)
-    {
-        return;
-    }
-
+    auto wasPainting = _isPainting;
+    _isPainting = true;
     parent->TopLevelEvents->Paint();
+    _isPainting = wasPainting;
+}
+
+- (bool)isPainting
+{
+    return _isPainting;
 }
 
 - (void)drawRect:(NSRect)dirtyRect
@@ -246,6 +250,19 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
     *yTilt = -tilt.y * 90;
 }
 
+static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
+{
+    if (phase & NSEventPhaseBegan)
+        return AvnGesturePhaseBegan;
+    if (phase & NSEventPhaseChanged)
+        return AvnGesturePhaseChanged;
+    if (phase & NSEventPhaseEnded)
+        return AvnGesturePhaseEnded;
+    if (phase & NSEventPhaseCancelled)
+        return AvnGesturePhaseCancelled;
+    return AvnGesturePhaseNone;
+}
+
 - (void)mouseEvent:(NSEvent *)event withType:(AvnRawMouseEventType) type
 {
     bool triggerInputWhenDisabled = type != Move && type != LeaveWindow;
@@ -267,6 +284,8 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
     
     auto point = ToAvnPoint(localPoint);
     AvnVector delta = { 0, 0};
+    AvnGesturePhase phase = AvnGesturePhaseNone;
+    AvnGesturePhase momentumPhase = AvnGesturePhaseNone;
 
     if(type == Wheel)
     {
@@ -279,27 +298,28 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
 
         delta.X = [event scrollingDeltaX] / speed;
         delta.Y = [event scrollingDeltaY] / speed;
-
-        if(delta.X == 0 && delta.Y == 0)
-        {
-            return;
-        }
+        phase = ToAvnGesturePhase([event phase]);
+        momentumPhase = ToAvnGesturePhase([event momentumPhase]);
     }
     else if (type == Magnify)
     {
         delta.X = delta.Y = [event magnification];
+        phase = ToAvnGesturePhase([event phase]);
     }
     else if (type == Rotate)
     {
         delta.X = delta.Y = [event rotation];
+        phase = ToAvnGesturePhase([event phase]);
     }
     else if (type == Swipe)
     {
         delta.X = [event deltaX];
         delta.Y = [event deltaY];
+        phase = ToAvnGesturePhase([event phase]);
     }
 
-    float pressure = 0.5f;
+    float pressure = 0.0f;
+    int pressureStage = 0;
     float xTilt = 0.0f;
     float yTilt = 0.0f;
     AvnPointerDeviceType pointerType = AvnPointerDeviceType::Mouse;
@@ -324,6 +344,7 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
                     pressure = 0.0f;
                     break;
                 default:
+                    pressure = event.pressure;
                     break;
             }
             break;
@@ -343,11 +364,21 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
                     pressure = 0.0f;
                     break;
                 default:
+                    pressure = event.pressure;
                     break;
             }
             break;
         default:
             break;
+    }
+
+    // Only the pressure events have a stage and an accurate pressure.
+    // During a pressure gesture, the other events report the last known values.
+    // Otherwise, the mouse events report their own pressure, and the events without any pressure report 0.
+    if (pointerType == AvnPointerDeviceType::Mouse && (event.type == NSEventTypePressure || _pressureStage > 0))
+    {
+        pressure = _pressure;
+        pressureStage = _pressureStage;
     }
 
     uint64_t timestamp = static_cast<uint64_t>([event timestamp] * 1000);
@@ -390,7 +421,7 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
     auto parent = _parent.tryGet();
     if(parent != nullptr)
     {
-        parent->TopLevelEvents->RawMouseEvent(type, pointerType, timestamp, modifiers, point, delta, pressure, xTilt, yTilt);
+        parent->TopLevelEvents->RawMouseEvent(type, pointerType, timestamp, modifiers, point, delta, pressure, pressureStage, xTilt, yTilt, phase, momentumPhase);
     }
 
     // This handler is shared by all mouse event types. Only real mouse-moved
@@ -562,6 +593,28 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
     [super swipeWithEvent:event];
 }
 
+- (void)smartMagnifyWithEvent:(NSEvent *)event
+{
+    [self mouseEvent:event withType:SmartMagnify];
+    [super smartMagnifyWithEvent:event];
+}
+
+- (void)quickLookWithEvent:(NSEvent *)event
+{
+    [self mouseEvent:event withType:QuickLook];
+    [super quickLookWithEvent:event];
+}
+
+- (void)pressureChangeWithEvent:(NSEvent *)event
+{
+    _pressure = event.pressure;
+    _pressureStage = (int)event.stage;
+
+    // A change of pressure is reported as a move (this is also how the pressure of a pen is reported)
+    [self mouseEvent:event withType:Move];
+    [super pressureChangeWithEvent:event];
+}
+
 - (void)mouseEntered:(NSEvent *)event
 {
     // If the pointer is not inside the view, the enter event is false. Ignore it.
@@ -594,7 +647,14 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
     auto timestamp = static_cast<uint64_t>([event timestamp] * 1000);
     auto modifiers = [self getModifiers:[event modifierFlags]];
 
-    parent->TopLevelEvents->RawKeyEvent(type, timestamp, modifiers, key, physicalKey, keySymbolUtf8);
+    AvnKeyEventInfo info = {};
+    info.HasNativeKeyCode = true;
+    info.NativeKeyCode = [event keyCode];
+    info.NativeModifiers = [event modifierFlags];
+
+    // Also called from flagsChanged:, where reading the event's characters throws
+    parent->TopLevelEvents->RawKeyEvent(type, timestamp, modifiers, key, physicalKey, keySymbolUtf8,
+                                        nullptr, nullptr, info);
 }
 
 - (void)setModifiers:(NSEventModifierFlags)modifierFlags
@@ -795,7 +855,24 @@ static bool KeyboardInputSourceComposes(NSString* sourceId)
     // A KeyDown is always raised before the input context sees the event, otherwise the
     // input context silently consumes printable keys (space, letters, digits) and user code
     // never gets a chance to react to them.
-    auto handled = parent->TopLevelEvents->RawKeyEvent(KeyDown, timestamp, modifiers, key, physicalKey, keySymbolUtf8);
+    auto characters = [event characters];
+    ComPtr<IAvnString> keyText;
+    if ([characters length] != 0)
+        keyText = CreateAvnString(characters);
+    // Option counts as Alt here, so a terminal can use it as a Meta key
+    auto alternateSymbol = KeySymbolFromScanCode(scanCode, [event modifierFlags] & ~NSEventModifierFlagOption, true);
+    ComPtr<IAvnString> alternateKeyText;
+    if (alternateSymbol != nullptr)
+        alternateKeyText = CreateAvnString(alternateSymbol);
+
+    AvnKeyEventInfo info = {};
+    info.HasConsumedModifiers = ConsumedModifiersFromScanCode(scanCode, [event modifierFlags], &info.ConsumedModifiers);
+    info.HasNativeKeyCode = true;
+    info.NativeKeyCode = scanCode;
+    info.NativeModifiers = [event modifierFlags];
+
+    auto handled = parent->TopLevelEvents->RawKeyEvent(KeyDown, timestamp, modifiers, key, physicalKey, keySymbolUtf8,
+                                                       keyText, alternateKeyText, info);
 
     if(handled)
     {
@@ -920,8 +997,12 @@ static bool KeyboardInputSourceComposes(NSString* sourceId)
     {
         parent->InputMethod->Client->SelectInSurroundingText((int)finalReplacementRange.location, (int)(finalReplacementRange.location + finalReplacementRange.length));
         uint64_t timestamp = static_cast<uint64_t>([NSDate timeIntervalSinceReferenceDate] * 1000);
-        parent->TopLevelEvents->RawKeyEvent(KeyDown, timestamp, AvnInputModifiersNone, AvnKeyBack, AvnPhysicalKeyNone, "\b");
-        parent->TopLevelEvents->RawKeyEvent(KeyUp, timestamp, AvnInputModifiersNone, AvnKeyBack, AvnPhysicalKeyNone, "\b");
+        // Synthesized events: no native data
+        AvnKeyEventInfo info = {};
+        parent->TopLevelEvents->RawKeyEvent(KeyDown, timestamp, AvnInputModifiersNone, AvnKeyBack, AvnPhysicalKeyNone, "\b",
+                                            nullptr, nullptr, info);
+        parent->TopLevelEvents->RawKeyEvent(KeyUp, timestamp, AvnInputModifiersNone, AvnKeyBack, AvnPhysicalKeyNone, "\b",
+                                            nullptr, nullptr, info);
     }
 
     auto markedLocation = [self selectedRange].location;
@@ -1185,7 +1266,7 @@ static bool KeyboardInputSourceComposes(NSString* sourceId)
 
             if (childPeers->Get(i, child) == S_OK)
             {
-                id element = [AvnAccessibilityElement acquire:child];
+                id element = [AvnAccessibilityElement acquireChild:child];
                 [_accessibilityChildren addObject:element];
             }
         }

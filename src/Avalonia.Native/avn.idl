@@ -411,6 +411,7 @@ enum AvnAutomationProperty
     ExpandCollapseProvider_ExpandCollapseState,
     SelectionItemProvider_IsSelected,
     SelectionProvider_Selection,
+    AutomationPeer_IsPassword,
 }
 
 struct AvnSize
@@ -504,6 +505,17 @@ enum AvnRawMouseEventType
     Magnify,
     Rotate,
     Swipe,
+    SmartMagnify,
+    QuickLook,
+}
+
+enum AvnGesturePhase
+{
+    AvnGesturePhaseNone,
+    AvnGesturePhaseBegan,
+    AvnGesturePhaseChanged,
+    AvnGesturePhaseEnded,
+    AvnGesturePhaseCancelled
 }
 
 enum AvnRawKeyEventType
@@ -524,6 +536,15 @@ enum AvnInputModifiers
     MiddleMouseButton = 64,
     XButton1MouseButton = 128,
     XButton2MouseButton = 256
+}
+
+struct AvnKeyEventInfo
+{
+    bool HasConsumedModifiers;
+    AvnInputModifiers ConsumedModifiers;
+    bool HasNativeKeyCode;
+    int NativeKeyCode;
+    u_int64_t NativeModifiers;
 }
 
 [class-enum]
@@ -829,14 +850,16 @@ interface IAvnTopLevelEvents : IUnknown
                                     AvnPoint point,
                                     AvnVector delta,
                                     float pressure,
+                                    int pressureStage,
                                     float xTilt,
-                                    float yTilt
-                                    );
+                                    float yTilt,
+                                    AvnGesturePhase phase,
+                                    AvnGesturePhase momentumPhase);
     bool RawKeyEvent(AvnRawKeyEventType type, u_int64_t timeStamp, AvnInputModifiers modifiers,
-                          AvnKey key, AvnPhysicalKey physicalKey, [const] char* keySymbol);
+                          AvnKey key, AvnPhysicalKey physicalKey, [const] char* keySymbol,
+                          IAvnString* keyText, IAvnString* alternateKeyText, AvnKeyEventInfo info);
     bool RawTextInputEvent(u_int64_t timeStamp, [const] char* text);
     void ScalingChanged(double scaling);
-    void RunRenderPriorityJobs();
     void LostFocus();
     
     IAvnAutomationPeer* GetAutomationPeer();
@@ -1108,7 +1131,8 @@ interface IAvnMetalDevice : IUnknown
 [uuid(f1306b71-eca0-426e-8700-105192693b1a)]
 interface IAvnMetalRenderTarget : IUnknown
 {
-    HRESULT BeginDrawing(IAvnMetalRenderingSession** ret);
+    HRESULT BeginDrawing(AvnPixelSize size, double scaling, IAvnMetalRenderingSession** ret);
+    bool IsReady();
 }
 
 [uuid(a1f4fcde-9152-48bd-bf8a-b1b651134a69)]
@@ -1294,6 +1318,7 @@ interface IAvnAutomationPeer : IUnknown
      bool IsKeyboardFocusable();
      void SetFocus();
      bool ShowContextMenu();
+     bool HasContextMenu();
      void BringIntoView();
 
      IAvnAutomationPeer* GetRootPeer();
@@ -1333,6 +1358,7 @@ interface IAvnAutomationPeer : IUnknown
      void SelectionItemProvider_Select();
      void SelectionItemProvider_AddToSelection();
      void SelectionItemProvider_RemoveFromSelection();
+     IAvnAutomationPeer* SelectionItemProvider_GetSelectionContainer();
 
      IAvnAutomationPeer* ScrollProvider_GetHorizontalScrollBar();
      IAvnAutomationPeer* ScrollProvider_GetVerticalScrollBar();
@@ -1351,6 +1377,7 @@ interface IAvnAutomationPeer : IUnknown
 
      AvnLandmarkType GetLandmarkType();
      int GetHeadingLevel();
+     bool IsPassword();
 
      AvnLiveSetting GetLiveSetting();
 }

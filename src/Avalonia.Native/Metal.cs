@@ -196,9 +196,27 @@ internal class MetalRenderTarget : IMetalPlatformSurfaceRenderTarget
         _native = null;
     }
 
-    public IMetalPlatformSurfaceRenderingSession BeginRendering()
+    public PlatformRenderTargetState State
     {
-        var session = Native.BeginDrawing();
+        get
+        {
+            if (_native is null)
+                return PlatformRenderTargetState.Disposed;
+
+            return _native.IsReady().FromComBool()
+                ? PlatformRenderTargetState.Ready
+                : PlatformRenderTargetState.NotReadyTryLater;
+        }
+    }
+
+    public IMetalPlatformSurfaceRenderingSession BeginRendering(IRenderTarget.RenderTargetSceneInfo sceneInfo)
+    {
+        var size = new AvnPixelSize
+        {
+            Width = Math.Max(1, sceneInfo.Size.Width),
+            Height = Math.Max(1, sceneInfo.Size.Height)
+        };
+        var session = Native.BeginDrawing(size, sceneInfo.Scaling);
         return new MetalDrawingSession(session);
     }
 }

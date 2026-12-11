@@ -630,6 +630,52 @@ namespace Avalonia.Controls.UnitTests.Primitives
         }
 
         [Fact]
+        public void Light_Dismiss_Overlay_In_Offset_VisualLayerManager_Should_Pass_Through_To_InputPassThroughElement()
+        {
+            using (CreateServices())
+            {
+                var compositor = RendererMocks.CreateDummyCompositor();
+                var platform = AvaloniaLocator.Current.GetRequiredService<IWindowingPlatform>();
+                var windowImpl = Mock.Get(platform.CreateWindow());
+                windowImpl.Setup(x => x.Compositor).Returns(compositor);
+                var hitTester = new Mock<IHitTester>();
+
+                var item = new Border { Width = 50, Height = 20 };
+                var passThrough = new Border { Child = item };
+                var layerManager = new VisualLayerManager { Child = new Panel { Children = { passThrough } } };
+                var window = new Window(windowImpl.Object)
+                {
+                    HitTesterOverride = hitTester.Object,
+                    Content = new Border { Margin = new Thickness(16), Child = layerManager },
+                };
+                window.ApplyStyling();
+                window.ApplyTemplate();
+                window.Show();
+
+                var target = new Popup()
+                {
+                    PlacementTarget = passThrough,
+                    IsLightDismissEnabled = true,
+                    OverlayInputPassThroughElement = passThrough,
+                };
+
+                hitTester.Setup(x =>
+                    x.HitTestFirst(new Point(26, 26), (Visual)window.VisualRoot!, It.IsAny<Func<Visual, bool>>()))
+                    .Returns(item);
+
+                target.Open();
+                Assert.True(target.IsOpen);
+
+                var overlay = LightDismissOverlayLayer.GetLightDismissOverlayLayer(passThrough);
+                Assert.NotNull(overlay);
+                Assert.Same(layerManager.LightDismissOverlayLayer, overlay);
+                Assert.Equal(new Point(26, 26), overlay.TranslatePoint(new Point(10, 10), window));
+
+                Assert.False(overlay.HitTest(new Point(10, 10)));
+            }
+        }
+
+        [Fact]
         public void Focusable_Controls_In_Popup_Should_Get_Focus()
         {
             using (CreateServicesWithFocus())
@@ -1493,6 +1539,58 @@ namespace Avalonia.Controls.UnitTests.Primitives
         }
 
         [Fact]
+        public void Popup_Opens_With_Style_Added_To_Ancestor_After_Attachment()
+        {
+            using var app = CreateServices();
+
+            var target = new Popup();
+            var window = PreparedWindow(target);
+
+            window.Styles.Add(CreateHorizontalOffsetStyle(10));
+
+            target.Open();
+
+            Assert.Equal(10, target.HorizontalOffset);
+        }
+
+        [Fact]
+        public void Popup_Opens_With_Existing_Style_After_Unrelated_Style_Is_Added_To_Ancestor()
+        {
+            using var app = CreateServices();
+
+            var target = new Popup();
+            var panel = new Panel();
+            panel.Styles.Add(CreateHorizontalOffsetStyle(10));
+            panel.Children.Add(target);
+            var window = PreparedWindow(panel);
+
+            Assert.Equal(10, target.HorizontalOffset);
+
+            window.Styles.Add(new Style(x => x.OfType<Button>())
+            {
+                Setters = { new Setter(Layoutable.WidthProperty, 100.0) }
+            });
+
+            target.Open();
+
+            Assert.Equal(10, target.HorizontalOffset);
+        }
+
+        [Fact]
+        public void Popup_Applies_Style_Added_To_Ancestor_During_Layout()
+        {
+            using var app = CreateServices();
+
+            var target = new Popup();
+            var window = PreparedWindow(target);
+
+            window.Styles.Add(CreateHorizontalOffsetStyle(10));
+            window.UpdateLayout();
+
+            Assert.Equal(10, target.HorizontalOffset);
+        }
+
+        [Fact]
         public void Closing_Previous_Light_Dismiss_Popup_Should_Not_Affect_Overlay_For_Next_Popup()
         {
             using (CreateServices())
@@ -1720,6 +1818,14 @@ namespace Avalonia.Controls.UnitTests.Primitives
             w.ApplyStyling();
             w.ApplyTemplate();
             return w;
+        }
+
+        private static Style CreateHorizontalOffsetStyle(double horizontalOffset)
+        {
+            return new Style(x => x.OfType<Popup>())
+            {
+                Setters = { new Setter(Popup.HorizontalOffsetProperty, horizontalOffset) }
+            };
         }
 
         private static Control PopupContentControlTemplate(PopupContentControl control, INameScope scope)
