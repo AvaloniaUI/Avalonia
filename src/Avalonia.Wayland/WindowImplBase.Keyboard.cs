@@ -64,9 +64,12 @@ partial class WindowBaseImpl
 
             if (args is RawKeyEventArgs keyArgs)
             {
-                if (keyArgs.Type == RawKeyEventType.KeyDown && Parent.IsEnabled)
+                if (keyArgs.Type == RawKeyEventType.KeyDown)
                 {
-                    StartKeyRepeat(keyArgs.Key, keyArgs.PhysicalKey, keyArgs.Modifiers, keyArgs.KeySymbol);
+                    if (Parent.IsEnabled)
+                        StartKeyRepeat(keyArgs.Key, keyArgs.PhysicalKey, keyArgs.Modifiers, keyArgs.KeySymbol);
+                    else
+                        StopKeyRepeat();
                 }
                 else if (keyArgs.Type == RawKeyEventType.KeyUp && _repeatKey == keyArgs.Key)
                 {

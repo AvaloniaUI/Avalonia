@@ -93,6 +93,32 @@ public class KeyboardRepeatTests
         Assert.Empty(window.Keys);
     }
 
+    [Fact]
+    public void Other_Key_Down_While_Disabled_Stops_Previous_Repeat()
+    {
+        if (!OperatingSystem.IsLinux())
+            Assert.Skip("The Wayland worker uses Linux eventfd.");
+
+        using var app = UnitTestApplication.Start(TestServices.RealFocus);
+        var timer = new ManualTimerDispatcher();
+        _ = new Dispatcher(timer);
+        using var window = new TestWindow();
+
+        // Hold Ctrl+O, then disable the without losing keyboard focus (e.g. a dialog shown with ShowActivated=false).
+        window.Press();
+        window.Enable(false);
+
+        // A newer key-down takes over repeat, as it does while enabled, even though it isn't delivered.
+        window.Events.OnKeyDown(2, Key.B, RawInputModifiers.None, PhysicalKey.B, "b");
+        window.DispatchPendingInput();
+        window.Events.OnKeyUp(3, Key.B, RawInputModifiers.None, PhysicalKey.B, "b");
+        window.DispatchPendingInput();
+
+        window.Enable(true);
+        timer.Advance(100);
+        Assert.Single(window.Keys);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
