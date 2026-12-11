@@ -37,6 +37,18 @@ namespace Avalonia.FreeDesktop.AtSpi
         private Task? _embedTask;
         private bool _isEmbedded;
 
+        public AtSpiServer()
+        {
+        }
+
+        /// <summary>
+        /// Creates a server over a connection that is already open, without starting it on the accessibility bus.
+        /// </summary>
+        /// <param name="connection">The connection that nodes register on and events are sent to.</param>
+        /// <remarks>Used for unit tests.</remarks>
+        internal AtSpiServer(DBusConnection connection)
+            => _a11yConnection = connection;
+
         internal DBusConnection? A11yConnection => _a11yConnection;
         internal SynchronizationContext? SyncContext => _syncContext;
         internal string UniqueName => _uniqueName;

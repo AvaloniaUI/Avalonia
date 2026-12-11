@@ -9,7 +9,7 @@ using Avalonia.Platform;
 using Avalonia.UnitTests;
 using Xunit;
 
-namespace Avalonia.Controls.UnitTests.Automation;
+namespace Avalonia.Controls.UnitTests.Automation.AtSpi;
 
 public class AtSpiPopupWindowTests : ScopedTestBase
 {
