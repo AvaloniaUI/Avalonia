@@ -41,8 +41,12 @@ class WSurface : IPersistentWaylandObject, IWSurface, IWaylandFramebufferSurface
     public WSurface(WaylandWorker worker)
     {
         Worker = worker;
-        worker.PostOob(() => worker.RegisterPersistentObject(this));
     }
+
+    /// <summary>
+    /// Hands the surface to the Wayland thread. Must be called once, after the object is fully constructed.
+    /// </summary>
+    public void Register() => Worker.PostOob(() => Worker.RegisterPersistentObject(this));
 
     /// <summary>
     /// Destroys this surface and unregisters it from the worker.
@@ -299,6 +303,13 @@ class WSurface : IPersistentWaylandObject, IWSurface, IWaylandFramebufferSurface
             WlSurface!.SetBufferScale(Math.Max(1, (int)Math.Ceiling(sceneInfo.Scaling)));
 
         _frameCallback = WlSurface!.Frame(new FrameListener(this));
+    }
+
+    internal void OnBufferAttachAborted()
+    {
+        // A callback staged before a failed EGL swap will never be committed.
+        _frameCallback?.Dispose();
+        _frameCallback = null;
     }
 
     class FrameListener(WSurface p) : WlCallback.Listener
@@ -634,6 +645,7 @@ class WXdgTopLevel : WXdgShellSurface, IWXdgTopLevel
     private Size? _minSize;
     private Size? _maxSize;
     private string? _title;
+    private string? _appId;
 
     // States from the last sealed configure — the compositor's view of the surface.
     private XdgToplevelStates _lastStates;
@@ -671,6 +683,11 @@ class WXdgTopLevel : WXdgShellSurface, IWXdgTopLevel
         // Re-apply cached title on reconnect.
         if (_title != null)
             _xdgTopLevel.SetTitle(_title);
+
+        // Re-apply cached app id on reconnect (or default to Globals.AppId).
+        var effectiveAppId = _appId ?? Globals.AppId;
+        if (effectiveAppId != null)
+            _xdgTopLevel.SetAppId(effectiveAppId);
 
         // Re-apply cached min/max if they were ever set on a previous
         // (now-dead) connection. The OnConnected commit below will
@@ -789,6 +806,14 @@ class WXdgTopLevel : WXdgShellSurface, IWXdgTopLevel
     {
         _title = title;
         _xdgTopLevel?.SetTitle(title ?? string.Empty);
+    }
+
+    public void SetAppId(string? appId)
+    {
+        _appId = appId;
+        var effectiveAppId = appId ?? Globals?.AppId;
+        if (effectiveAppId != null)
+            _xdgTopLevel?.SetAppId(effectiveAppId);
     }
 
     public void SetMinMaxSize(Size? minSize, Size? maxSize)
@@ -1173,10 +1198,7 @@ class WXdgPopup : WXdgShellSurface, IWXdgPopup
     {
         protected override void Configure(XdgPopup eventSender, int x, int y, int width, int height)
         {
-            p._pendingBatch.X = x;
-            p._pendingBatch.Y = y;
-            p._pendingBatch.Width = width;
-            p._pendingBatch.Height = height;
+            p._pendingBatch.Geometry = new PixelRect(x, y, width, height);
         }
 
         protected override void PopupDone(XdgPopup eventSender) =>

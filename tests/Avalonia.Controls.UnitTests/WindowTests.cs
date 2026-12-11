@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reactive.Linq;
 using System.Threading.Tasks;
+using Avalonia.Automation;
 using Avalonia.Controls.Chrome;
 using Avalonia.Controls.Platform;
 using Avalonia.Controls.Templates;
@@ -34,6 +36,24 @@ namespace Avalonia.Controls.UnitTests
                 target.Title = "Hello World";
 
                 windowImpl.Verify(x => x.SetTitle("Hello World"));
+            }
+        }
+
+        [Fact]
+        public void Setting_Title_With_An_Embedded_Null_Should_Strip_It()
+        {
+            var windowImpl = new Mock<IWindowImpl>();
+            windowImpl.Setup(r => r.RenderScaling).Returns(1.0);
+            windowImpl.Setup(r => r.Compositor).Returns(RendererMocks.CreateDummyCompositor());
+            var windowingPlatform = new MockWindowingPlatform(() => windowImpl.Object);
+
+            using (UnitTestApplication.Start(new TestServices(windowingPlatform: windowingPlatform)))
+            {
+                var target = new Window();
+
+                target.Title = "Hello\0World";
+
+                windowImpl.Verify(x => x.SetTitle("HelloWorld"));
             }
         }
 
@@ -779,6 +799,76 @@ namespace Avalonia.Controls.UnitTests
                 }
             }
 
+            [Theory]
+            [InlineData(1480, 900, 1280, 900)]
+            [InlineData(1000, 1200, 1000, 1024)]
+            [InlineData(1480, 1200, 1280, 1024)]
+            public void Content_Should_Fit_When_Platform_Constrains_Initial_Size(
+                double width,
+                double height,
+                double expectedWidth,
+                double expectedHeight)
+            {
+                using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+                var child = new Border();
+                var target = new Window
+                {
+                    Width = width,
+                    Height = height,
+                    Content = new Grid
+                    {
+                        ColumnDefinitions = new ColumnDefinitions("*"),
+                        RowDefinitions = new RowDefinitions("*"),
+                        Children = { child, new AvailableSizeControl() }
+                    }
+                };
+
+                Show(target);
+                Dispatcher.UIThread.RunJobs(null, TestContext.Current.CancellationToken);
+
+                var expected = new Size(expectedWidth, expectedHeight);
+                Assert.Equal(expected, target.ClientSize);
+                Assert.Equal(new Rect(expected), child.Bounds);
+            }
+
+            [Theory]
+            [InlineData(1480, 900, 1280, 900)]
+            [InlineData(1000, 1200, 1000, 1024)]
+            [InlineData(1480, 1200, 1280, 1024)]
+            public void Content_Should_Fit_When_Platform_Constrains_Size_Set_After_Show(
+                double width,
+                double height,
+                double expectedWidth,
+                double expectedHeight)
+            {
+                using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+                var child = new Border();
+                var target = new Window
+                {
+                    Width = 800,
+                    Height = 600,
+                    Content = new Grid
+                    {
+                        ColumnDefinitions = new ColumnDefinitions("*"),
+                        RowDefinitions = new RowDefinitions("*"),
+                        Children = { child, new AvailableSizeControl() }
+                    },
+                };
+
+                Show(target);
+                Dispatcher.UIThread.RunJobs(null, TestContext.Current.CancellationToken);
+
+                target.Width = width;
+                target.Height = height;
+                Dispatcher.UIThread.RunJobs(null, TestContext.Current.CancellationToken);
+
+                var expected = new Size(expectedWidth, expectedHeight);
+                Assert.Equal(expected, target.ClientSize);
+                Assert.Equal(new Rect(expected), child.Bounds);
+            }
+
             [Fact]
             public void Child_Should_Be_Measured_With_ClientSize_If_SizeToContent_Is_Manual_And_No_Width_Height_Specified()
             {
@@ -1453,6 +1543,11 @@ namespace Avalonia.Controls.UnitTests
             }
         }
 
+        private class AvailableSizeControl : Control
+        {
+            protected override Size MeasureOverride(Size availableSize) => availableSize;
+        }
+
         [Fact]
         public void Show_Should_Apply_Default_Icon_When_No_Custom_Icon_Is_Set()
         {
@@ -1825,6 +1920,114 @@ namespace Avalonia.Controls.UnitTests
                 AssertClassDecorations(
                     decorations,
                     TitleBarDecorations.Title | TitleBarDecorations.MinimizeButton | TitleBarDecorations.CloseButton);
+            }
+        }
+
+        public class FullscreenPopoverTests : ScopedTestBase
+        {
+            private static Window CreateWindowWithDrawnDecorations(WindowDecorations windowDecorations)
+            {
+                var windowImpl = MockWindowingPlatform.CreateWindowMock();
+                windowImpl.Setup(x => x.NeedsManagedDecorations).Returns(true);
+                windowImpl.Setup(x => x.RequestedDrawnDecorations).Returns(
+                    PlatformRequestedDrawnDecoration.TitleBar | PlatformRequestedDrawnDecoration.Border |
+                    PlatformRequestedDrawnDecoration.ResizeGrips | PlatformRequestedDrawnDecoration.Shadow);
+
+                var platformState = WindowState.Normal;
+                windowImpl.Setup(x => x.WindowStateGetterIsUsable).Returns(true);
+                windowImpl.Setup(x => x.WindowState).Returns(() => platformState);
+                windowImpl.SetupSet(x => x.WindowState = It.IsAny<WindowState>())
+                    .Callback<WindowState>(v =>
+                    {
+                        platformState = v;
+                        windowImpl.Object.WindowStateChanged?.Invoke(v);
+                    });
+
+                return new Window(windowImpl.Object) { WindowDecorations = windowDecorations };
+            }
+
+            private static Control GetFullscreenPopover(Window window)
+                => window.TopLevelHost.GetVisualChildren()
+                    .OfType<Control>()
+                    .Single(c => AutomationProperties.GetAutomationId(c) == "PopoverWindowChrome");
+
+            private static void MovePointerToTopEdge(Window window)
+                => new MouseTestHelper().Move(window.TopLevelHost, new Point(10, 0));
+
+            [Theory]
+            [InlineData(WindowDecorations.Full, false, true)]
+            [InlineData(WindowDecorations.Full, true, true)]
+            [InlineData(WindowDecorations.BorderOnly, false, false)]
+            [InlineData(WindowDecorations.BorderOnly, true, false)]
+            [InlineData(WindowDecorations.None, false, false)]
+            [InlineData(WindowDecorations.None, true, false)]
+            public void Popover_Should_Only_Show_In_Fullscreen_For_Windows_With_A_TitleBar(
+                WindowDecorations windowDecorations,
+                bool fullscreenBeforeShow,
+                bool expectedVisible)
+            {
+                using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+                var window = CreateWindowWithDrawnDecorations(windowDecorations);
+
+                if (fullscreenBeforeShow)
+                    window.WindowState = WindowState.FullScreen;
+
+                window.Show();
+
+                if (!fullscreenBeforeShow)
+                    window.WindowState = WindowState.FullScreen;
+
+                // The titlebar itself is never displayed in fullscreen.
+                var decorations = window.TopLevelHost.Decorations;
+                Assert.NotNull(decorations);
+                Assert.False(decorations.HasTitleBar);
+                Assert.Equal(0, decorations.TitleBarHeight);
+                Assert.Equal(default, window.TopLevelHost.DecorationInset);
+
+                var popover = GetFullscreenPopover(window);
+                Assert.False(popover.IsVisible);
+
+                MovePointerToTopEdge(window);
+
+                Assert.Equal(expectedVisible, popover.IsVisible);
+            }
+
+            [Fact]
+            public void Popover_Should_Not_Show_Outside_Of_Fullscreen()
+            {
+                using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+                var window = CreateWindowWithDrawnDecorations(WindowDecorations.Full);
+                window.Show();
+
+                MovePointerToTopEdge(window);
+
+                Assert.False(GetFullscreenPopover(window).IsVisible);
+            }
+
+            [Fact]
+            public void Popover_Should_Follow_WindowDecorations_Changes_While_Fullscreen()
+            {
+                using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+                var window = CreateWindowWithDrawnDecorations(WindowDecorations.Full);
+                window.WindowState = WindowState.FullScreen;
+                window.Show();
+
+                var popover = GetFullscreenPopover(window);
+                MovePointerToTopEdge(window);
+                Assert.True(popover.IsVisible);
+
+                window.WindowDecorations = WindowDecorations.None;
+                Assert.False(popover.IsVisible);
+
+                MovePointerToTopEdge(window);
+                Assert.False(popover.IsVisible);
+
+                window.WindowDecorations = WindowDecorations.Full;
+                MovePointerToTopEdge(window);
+                Assert.True(popover.IsVisible);
             }
         }
 

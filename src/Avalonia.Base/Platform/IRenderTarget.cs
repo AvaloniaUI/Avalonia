@@ -33,8 +33,27 @@ namespace Avalonia.Platform
         /// </summary>
         PlatformRenderTargetState PlatformRenderTargetState => PlatformRenderTargetState.Ready;
         
-        public record struct RenderTargetSceneInfo(PixelSize Size, double Scaling, Size LogicalSize, CompositionTransparencyLevel TransparencyLevel)
+        /// <summary>
+        /// Describes the scene that is about to be rendered into a render target.
+        /// </summary>
+        /// <param name="Size">The size of the scene in device pixels.</param>
+        /// <param name="Scaling">The render scaling of the scene.</param>
+        /// <param name="LogicalSize">The size of the scene in device-independent pixels.</param>
+        /// <param name="TransparencyLevel">The transparency level that the scene is composed with.</param>
+        /// <param name="PlatformSpecificSceneInfo">
+        /// An opaque immutable object provided by the platform's <c>ITopLevelImpl.PlatformSpecificSceneInfo</c>,
+        /// or null when the platform doesn't provide one.
+        /// </param>
+        public record struct RenderTargetSceneInfo(PixelSize Size, double Scaling, Size LogicalSize,
+            CompositionTransparencyLevel TransparencyLevel, object? PlatformSpecificSceneInfo = null)
         {
+            /// <summary>
+            /// The solid color behind the top level's content, for a platform to fill an area the scene
+            /// does not cover yet, such as a resized window before its next frame. Transparent (the
+            /// default) when there is none.
+            /// </summary>
+            public Media.Color BackgroundColor { get; init; }
+
             public RenderTargetSceneInfo(PixelSize size, double scaling, CompositionTransparencyLevel transparencyLevel) : this(size, scaling, size.ToSize(scaling), transparencyLevel)
             {
             }

@@ -33,7 +33,7 @@ namespace Avalonia.Android.Automation
                     string? text = arguments?.GetCharSequence(
                         AccessibilityNodeInfoCompat.ActionArgumentSetTextCharsequence
                         );
-                    provider.SetValue(provider.Value + text);
+                    provider.SetValue(text ?? string.Empty);
                     return true;
 
                 default:
@@ -46,9 +46,18 @@ namespace Avalonia.Android.Automation
             nodeInfo.AddAction(AccessibilityNodeInfoCompat.ActionSetText);
 
             IValueProvider provider = GetProvider();
-            nodeInfo.Text = provider.Value;
             nodeInfo.Editable = !provider.IsReadOnly;
 
+            // Like a native password field: no text for TalkBack to read or announce on change,
+            // and the label as hint text.
+            if (Peer.IsPassword())
+            {
+                nodeInfo.Text = string.Empty;
+                nodeInfo.HintText = Peer.GetName();
+                return;
+            }
+
+            nodeInfo.Text = provider.Value;
             nodeInfo.SetTextSelection(
                 provider.Value?.Length ?? 0, 
                 provider.Value?.Length ?? 0

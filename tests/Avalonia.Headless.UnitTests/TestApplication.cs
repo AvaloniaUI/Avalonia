@@ -1,4 +1,7 @@
-﻿using Avalonia.Themes.Simple;
+#nullable enable
+
+using System;
+using Avalonia.Themes.Simple;
 
 namespace Avalonia.Headless.UnitTests;
 
@@ -9,23 +12,24 @@ public class TestApplication : Application
         Styles.Add(new SimpleTheme());
     }
 
-    /// <summary>
-    /// Enabled by the PerTest projects only, so that both mouse device modes are covered.
-    /// </summary>
-    public static bool UsesSharedMouseDevice =>
-#if PERTEST
-        true;
-#else
-        false;
-#endif
+    public static AvaloniaHeadlessPlatformOptions DefaultOptions() => new()
+    {
+        UseHeadlessDrawing = false, OverlayPopups = false, UseSharedMouseDevice = true
+    };
 
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<TestApplication>()
-        .UseHarfBuzz()
-        .UseSkia()
-        .UseHeadless(new AvaloniaHeadlessPlatformOptions
-        {
-            UseHeadlessDrawing = false,
-            OverlayPopups = false,
-            UseSharedMouseDevice = UsesSharedMouseDevice
-        });
+    public static AvaloniaHeadlessPlatformOptions Options(Action<AvaloniaHeadlessPlatformOptions> configure)
+    {
+        var options = DefaultOptions();
+        configure(options);
+        return options;
+    }
+
+    // Entry point for HeadlessUnitTestSession.StartNew(Type).
+    public static AppBuilder BuildAvaloniaApp() => BuildAvaloniaApp(DefaultOptions());
+
+    public static AppBuilder BuildAvaloniaApp(AvaloniaHeadlessPlatformOptions options) =>
+        AppBuilder.Configure<TestApplication>()
+            .UseHarfBuzz()
+            .UseSkia()
+            .UseHeadless(options);
 }

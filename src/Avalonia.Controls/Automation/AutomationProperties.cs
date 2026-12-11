@@ -257,8 +257,10 @@ namespace Avalonia.Automation
         /// Defines the AutomationProperties.PositionInSet attached property.
         /// </summary>
         /// <remarks>
-        /// NOTE: This property currently has no effect.
-        /// 
+        /// This property affects the default value for <see cref="AutomationPeer.GetPositionInSet"/>.
+        /// Windows UI Automation exposes positive values as <c>UIA_PositionInSetPropertyId</c>.
+        /// Linux AT-SPI exposes positive values as the <c>posinset</c> attribute.
+        ///
         /// The PositionInSet property describes the ordinal location of the element within a set
         /// of elements which are considered to be siblings. PositionInSet works in coordination
         /// with the SizeOfSet property to describe the ordinal location in the set.
@@ -273,8 +275,10 @@ namespace Avalonia.Automation
         /// Defines the AutomationProperties.SizeOfSet attached property.
         /// </summary>
         /// <remarks>
-        /// NOTE: This property currently has no effect.
-        /// 
+        /// This property affects the default value for <see cref="AutomationPeer.GetSizeOfSet"/>.
+        /// Windows UI Automation exposes positive values as <c>UIA_SizeOfSetPropertyId</c>.
+        /// Linux AT-SPI exposes positive values as the <c>setsize</c> attribute.
+        ///
         /// The SizeOfSet property describes the count of automation elements in a group or set
         /// that are considered to be siblings. SizeOfSet works in coordination with the PositionInSet
         /// property to describe the count of items in the set.

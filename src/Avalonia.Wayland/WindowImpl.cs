@@ -18,7 +18,7 @@ using NWayland.Protocols.XdgShell;
 
 namespace Avalonia.Wayland;
 
-internal partial class WindowImpl : WindowBaseImpl, IWindowImpl
+internal partial class WindowImpl : WindowBaseImpl, IWindowImpl, IWaylandOptionsToplevelImplFeature
 {
     private WaylandSurfaceCreateResult<WXdgTopLevelProxy>? _handle;
     private WXdgTopLevelProxy? _surfaceProxy;
@@ -37,6 +37,7 @@ internal partial class WindowImpl : WindowBaseImpl, IWindowImpl
     // This is a limitation of V1 of the protocol that's supported in the wild
     private bool _csdSticky;
     private string? _title;
+    private string? _appId;
     private FallbackStorageProvider? _storageProvider;
     // The TryEnterFullscreenAsync call waiting for the compositor's answer, if any.
     // The id travels with the request to the worker and back so a late answer to
@@ -111,6 +112,8 @@ internal partial class WindowImpl : WindowBaseImpl, IWindowImpl
             return _textInputMethod ??= new WaylandTextInputMethod(this);
         if (featureType == typeof(IStorageProvider))
             return _storageProvider ??= new FallbackStorageProvider(BuildStorageFactories());
+        if (featureType == typeof(IWaylandOptionsToplevelImplFeature))
+            return this;
         return base.TryGetFeature(featureType);
     }
 
@@ -287,6 +290,12 @@ internal partial class WindowImpl : WindowBaseImpl, IWindowImpl
         _surfaceProxy?.SetTitle(title);
     }
 
+    public void SetAppId(string? appId)
+    {
+        _appId = appId;
+        _surfaceProxy?.SetAppId(appId);
+    }
+
     public void SetParent(IWindowImpl? parent)
     {
         var parentProxy = (parent as WindowImpl)?._handle?.Proxy;
@@ -447,5 +456,8 @@ internal partial class WindowImpl : WindowBaseImpl, IWindowImpl
     {
         _shadowExtents = extents;
         _surfaceProxy?.SetShadowExtents(extents);
+        InvalidateChildPositions();
     }
+
+    internal override PixelPoint WindowGeometryOrigin => new((int)_shadowExtents.Left, (int)_shadowExtents.Top);
 }
