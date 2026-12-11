@@ -16,6 +16,7 @@ namespace Avalonia.Android.Platform
             {
                 throw new InvalidOperationException("TopLevelImpl is null");
             }
+            triggerEvent.Pointer.Capture(null);
             return topLevelImpl.DragDrop.StartDragDrop(dataTransfer);
         }
     }
