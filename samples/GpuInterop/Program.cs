@@ -12,18 +12,22 @@ namespace GpuInterop
             var demoType = (OperatingSystem.IsWindows() && args.AsSpan().Contains("--d3d")) ? DemoType.D3D11
                 : args.AsSpan().Contains("--dmabuf") ? DemoType.VulkanDmaBuf
                 : DemoType.Vulkan;
-            BuildAvaloniaAppCore(demoType).StartWithClassicDesktopLifetime(args);
+            // --wgl puts the compositor on WGL instead of ANGLE for the D3D11 demo
+            var useWgl = demoType == DemoType.D3D11 && args.AsSpan().Contains("--wgl");
+            BuildAvaloniaAppCore(demoType, useWgl).StartWithClassicDesktopLifetime(args);
         }
 
-        public static AppBuilder BuildAvaloniaApp() => BuildAvaloniaAppCore(DemoType.Vulkan);
+        public static AppBuilder BuildAvaloniaApp() => BuildAvaloniaAppCore(DemoType.Vulkan, false);
 
-        private static AppBuilder BuildAvaloniaAppCore(DemoType demoType) =>
+        private static AppBuilder BuildAvaloniaAppCore(DemoType demoType, bool useWgl) =>
             AppBuilder
                 .Configure(() => new App { DemoType = demoType })
                 .UsePlatformDetect()
                 .With(new Win32PlatformOptions
                 {
-                    RenderingMode = [demoType == DemoType.D3D11 ? Win32RenderingMode.AngleEgl : Win32RenderingMode.Vulkan]
+                    RenderingMode = [useWgl ? Win32RenderingMode.Wgl
+                        : demoType == DemoType.D3D11 ? Win32RenderingMode.AngleEgl
+                        : Win32RenderingMode.Vulkan]
                 })
                 .With(new X11PlatformOptions
                 {
