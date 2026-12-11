@@ -598,7 +598,15 @@ namespace Avalonia.Automation.Peers
         ///   </item>
         ///   <item>
         ///     <term>macOS</term>
-        ///     <description>No mapping.</description>
+        ///     <description><c>NSAccessibilitySecureTextFieldSubrole</c> on a text field</description>
+        ///   </item>
+        ///   <item>
+        ///     <term>Linux</term>
+        ///     <description><c>ATSPI_ROLE_PASSWORD_TEXT</c> on a text field</description>
+        ///   </item>
+        ///   <item>
+        ///     <term>Android</term>
+        ///     <description><c>AccessibilityNodeInfo.isPassword</c></description>
         ///   </item>
         /// </list>
         /// </remarks>

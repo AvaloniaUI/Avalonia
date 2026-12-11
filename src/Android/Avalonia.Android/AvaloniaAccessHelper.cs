@@ -137,7 +137,8 @@ namespace Avalonia.Android
                         InvalidateVirtualView(peerViewId, AccessibilityEventCompat.ContentChangeTypeContentDescription);
                     }
                     else if (ev.Property == AutomationElementIdentifiers.BoundingRectangleProperty ||
-                        ev.Property == AutomationElementIdentifiers.ClassNameProperty)
+                        ev.Property == AutomationElementIdentifiers.ClassNameProperty ||
+                        ev.Property == AutomationElementIdentifiers.IsPasswordProperty)
                     {
                         InvalidateVirtualView(peerViewId);
                     }
@@ -339,6 +340,7 @@ namespace Avalonia.Android
 
             // Common control state
             nodeInfo.Enabled = peer.IsEnabled();
+            nodeInfo.Password = peer.IsPassword();
 
             // Control focus state
             bool canFocusAtAll = peer.IsControlElement() && !peer.IsOffscreen();
