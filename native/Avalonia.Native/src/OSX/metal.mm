@@ -3,6 +3,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include "common.h"
 #include "rendertarget.h"
+#include "AvnView.h"
 #import "crapium.h"
 
 
@@ -171,6 +172,11 @@ public:
 };
 
 
+@interface CAMetalLayer (AvnPrivate)
+// Private, but there since macOS 10.12 at least
+- (BOOL)isDrawableAvailable;
+@end
+
 class AvnMetalRenderSession : public ComSingleObject<IAvnMetalRenderingSession, &IID_IAvnMetalRenderingSession>
 {
     id<CAMetalDrawable> _drawable;
@@ -211,7 +217,7 @@ public:
             [buffer commit];
             [buffer waitUntilScheduled];
             [_drawable present];
-            // Restore the default asynchronous presentation for the off-thread render loop.
+            // Restore the default asynchronous presentation for the other frames.
             _layer.presentsWithTransaction = NO;
         }
         else
@@ -225,12 +231,8 @@ public:
 class AvnMetalRenderTarget : public ComSingleObject<IAvnMetalRenderTarget, &IID_IAvnMetalRenderTarget>
 {
     CAMetalLayer* _layer;
-    double _scaling = 1;
-    AvnPixelSize _size = {1,1};
     ComPtr<AvnMetalDevice> _device;
 public:
-    double PendingScaling = 1;
-    AvnPixelSize PendingSize = {1,1};
     FORWARD_IUNKNOWN()
     AvnMetalRenderTarget(CAMetalLayer* layer, const ComPtr<AvnMetalDevice>& device)
     {
@@ -238,33 +240,59 @@ public:
         _device = device;
     }
 
-    HRESULT BeginDrawing(ComPtr<IAvnMetalRenderingSession>& ret) override {
-        bool onMainThread = [NSThread isMainThread];
-        if(onMainThread)
+    bool NeedsSynchronousPainting() {
+        if (![NSThread isMainThread])
+            return false;
+
+        id delegate = _layer.delegate;
+        return [delegate isKindOfClass:[AvnView class]] && [(AvnView*)delegate isPainting];
+    }
+
+    bool IsReady() override {
+        // The layer has to be drawn now
+        if (NeedsSynchronousPainting())
+            return true;
+
+        // When isDrawableAvailable == false, CAMetalLayer.nextDrawable blocks for up to 1s until giving up.
+        // Whoever calls it holds the compositor lock that the main thread needs.
+        // Skip the frame instead for now, the render loop will draw it once a drawable is available.
+        static const bool canCheck = [CAMetalLayer instancesRespondToSelector:@selector(isDrawableAvailable)];
+        return !canCheck || [_layer isDrawableAvailable];
+    }
+
+    HRESULT BeginDrawing(AvnPixelSize size, double scaling, ComPtr<IAvnMetalRenderingSession>& ret) override {
+        bool presentWithTransaction = NeedsSynchronousPainting();
+        if (presentWithTransaction)
         {
             // Flush all existing rendering
             auto buffer = [_device->queue commandBuffer];
             [buffer commit];
             [buffer waitUntilCompleted];
-            _size = PendingSize;
-            _scaling= PendingScaling;
-            CGSize layerSize = {(CGFloat)_size.Width, (CGFloat)_size.Height};
+        }
 
+        CGSize drawableSize = {(CGFloat)size.Width, (CGFloat)size.Height};
+        if (!CGSizeEqualToSize(_layer.drawableSize, drawableSize))
+        {
+            // Explicit transaction: we might be on the render thread, which has no run loop
             [CATransaction begin];
             [CATransaction setDisableActions:YES];
-            [_layer setDrawableSize: layerSize];
-            _layer.presentsWithTransaction = YES;
+            _layer.drawableSize = drawableSize;
             [CATransaction commit];
         }
+
+        if (presentWithTransaction)
+            _layer.presentsWithTransaction = YES;
+
         auto drawable = [_layer nextDrawable];
-        if(drawable == nil)
+        if (drawable == nil)
         {
-            if(onMainThread)
+            if (presentWithTransaction)
                 _layer.presentsWithTransaction = NO;
             ret = nullptr;
             return E_FAIL;
         }
-        ret = comnew<AvnMetalRenderSession>(_device, _layer, drawable, _size, _scaling, onMainThread);
+
+        ret = comnew<AvnMetalRenderSession>(_device, _layer, drawable, size, scaling, presentWithTransaction);
         return 0;
     }
 };
@@ -293,9 +321,7 @@ public:
 }
 
 - (void)resize:(AvnPixelSize)size withScale:(float)scale {
-    CGSize layerSize = {(CGFloat)size.Width, (CGFloat)size.Height};
-    _target->PendingScaling = scale;
-    _target->PendingSize = size;
+    // The drawable size is driven by the compositor, see AvnMetalRenderTarget::BeginDrawing
     [_layer setNeedsDisplay];
 }
 

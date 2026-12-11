@@ -27,7 +27,9 @@ namespace Avalonia.Input.Raw
         Magnify,
         Rotate,
         Swipe,
-        CancelCapture
+        CancelCapture,
+        SmartMagnify,
+        QuickLook
     }
 
     /// <summary>
@@ -146,6 +148,8 @@ namespace Avalonia.Input.Raw
         public float Twist { get; set; }
         /// <inheritdoc cref="PointerPointProperties.Pressure" />
         public float Pressure { get; set; }
+        /// <inheritdoc cref="PointerPointProperties.PressureStage" />
+        public int PressureStage { get; set; }
         /// <inheritdoc cref="PointerPointProperties.XTilt" />
         public float XTilt { get; set; }
         /// <inheritdoc cref="PointerPointProperties.YTilt" />

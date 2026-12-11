@@ -11,6 +11,7 @@ using System.Globalization;
 #if !BUILDTASK
 using Avalonia.Animation.Animators;
 #endif
+using Avalonia.Utilities;
 using static Avalonia.Utilities.SpanHelpers;
 
 namespace Avalonia.Media
@@ -385,7 +386,7 @@ namespace Avalonia.Media
                     InternalTryParseByte(components[2].AsSpan(), out byte blue) &&
                     InternalTryParseDouble(components[3].AsSpan(), out double alpha))
                 {
-                    color = new Color((byte)Math.Round(alpha * 255.0), red, green, blue);
+                    color = new Color(UnitToByte(alpha), red, green, blue);
                     return true;
                 }
             }
@@ -401,7 +402,7 @@ namespace Avalonia.Media
                     var result = inString.Slice(0, percentIndex).TryParseDouble(NumberStyles.Number, CultureInfo.InvariantCulture,
                         out double percentage);
 
-                    outByte = (byte)Math.Round((percentage / 100.0) * 255.0);
+                    outByte = UnitToByte(percentage / 100.0);
                     return result;
                 }
                 else
@@ -431,6 +432,9 @@ namespace Avalonia.Media
                         out outDouble);
                 }
             }
+
+            static byte UnitToByte(double value) =>
+                (byte)Math.Round(MathUtilities.Clamp(value, 0.0, 1.0) * 255.0);
 
             return false;
         }

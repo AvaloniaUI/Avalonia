@@ -17,6 +17,8 @@ namespace Avalonia.Android.Automation
 
         public int VirtualViewId { get; }
 
+        protected AutomationPeer Peer => _peer;
+
         public NodeInfoProvider(ExploreByTouchHelper owner, AutomationPeer peer, int virtualViewId)
         {
             _owner = owner;

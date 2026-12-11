@@ -23,6 +23,8 @@ namespace Avalonia.Automation.Peers
 
         protected override string? GetPlaceholderTextCore() => Owner.PlaceholderText;
 
+        protected override bool IsPasswordCore() => IsMasked(Owner.PasswordChar, Owner.RevealPassword);
+
         protected virtual void OwnerPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
             if(e.Property == TextBox.TextProperty)
@@ -38,6 +40,7 @@ namespace Avalonia.Automation.Peers
                     ValuePatternIdentifiers.ValueProperty,
                     GetDisplayedText(Owner.Text, e.GetOldValue<char>(), Owner.RevealPassword),
                     Value);
+                RaiseIsPasswordChanged(IsMasked(e.GetOldValue<char>(), Owner.RevealPassword));
             }
             else if (e.Property == TextBox.RevealPasswordProperty)
             {
@@ -45,13 +48,24 @@ namespace Avalonia.Automation.Peers
                     ValuePatternIdentifiers.ValueProperty,
                     GetDisplayedText(Owner.Text, Owner.PasswordChar, e.GetOldValue<bool>()),
                     Value);
+                RaiseIsPasswordChanged(IsMasked(Owner.PasswordChar, e.GetOldValue<bool>()));
             }
         }
+
+        private void RaiseIsPasswordChanged(bool oldValue)
+        {
+            var newValue = IsPassword();
+            if (oldValue != newValue)
+                RaisePropertyChangedEvent(AutomationElementIdentifiers.IsPasswordProperty, oldValue, newValue);
+        }
+
+        private static bool IsMasked(char passwordChar, bool revealPassword) =>
+            passwordChar != default(char) && !revealPassword;
 
         // Expose the text as drawn so a masked password is not reported in clear.
         private static string? GetDisplayedText(string? text, char passwordChar, bool revealPassword)
         {
-            if (text is null || passwordChar == default(char) || revealPassword)
+            if (text is null || !IsMasked(passwordChar, revealPassword))
                 return text;
             return new string(passwordChar, text.Length);
         }
