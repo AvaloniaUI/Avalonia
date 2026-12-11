@@ -111,6 +111,8 @@ internal sealed partial class AvaloniaToXamlPeerProxy : XamlAutomationPeer
 
     protected override bool IsOffscreenCore() => _peer.IsOffscreen();
 
+    protected override bool IsPasswordCore() => _peer.IsPassword();
+
     protected override void SetFocusCore() => _peer.SetFocus();
 
     protected override object GetPatternCore(PatternInterface patternInterface)

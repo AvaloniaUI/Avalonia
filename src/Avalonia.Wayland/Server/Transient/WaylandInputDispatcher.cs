@@ -572,6 +572,9 @@ partial class WaylandInputDispatcher : IDisposable
         // Per-frame: ordered event actions dispatched during Frame
         private readonly List<Action> _frameActions = new();
 
+        // Touch point IDs that are down according to the protocol stream, including not yet dispatched frames
+        private readonly HashSet<int> _protocolTouchPoints = new();
+
         public TouchHandler(WaylandInputDispatcher dispatcher, Seat seat)
         {
             _dispatcher = dispatcher;
@@ -597,6 +600,7 @@ partial class WaylandInputDispatcher : IDisposable
                 if (handler._seat.DataDevice != null)
                     handler._seat.DataDevice.LastInputSerial = serial;
 
+                handler._protocolTouchPoints.Add(id);
                 var shellSurface = WaylandInputDispatcher.FindSurfaceForWlSurface(surface);
                 var pos = new Point((double)x, (double)y);
                 var cookie = new WaylandInputEventCookie(handler._seat.WlSeat, serial, handler._dispatcher._globals.Connection.Display, handler._dispatcher._globals.Worker, handler._dispatcher._globals);
@@ -631,6 +635,13 @@ partial class WaylandInputDispatcher : IDisposable
                     if (handler._activeTouchPoints.Remove(id, out var entry))
                         entry.Sink.OnTouchUp(time, id, entry.Position);
                 });
+
+                // Weston before 12.0 does not send wl_touch.frame after the last touch point goes up,
+                // see https://gitlab.freedesktop.org/wayland/weston/-/commit/54485801
+                // A later real frame finds an empty queue, so flushing here is safe.
+                handler._protocolTouchPoints.Remove(id);
+                if (handler._protocolTouchPoints.Count == 0)
+                    Frame(eventSender);
             }
 
             protected override void Cancel(WlTouch eventSender)
@@ -641,6 +652,10 @@ partial class WaylandInputDispatcher : IDisposable
                         entry.Sink.OnTouchCancel(id, entry.Position);
                     handler._activeTouchPoints.Clear();
                 });
+
+                // No frame event is required after wl_touch.cancel
+                handler._protocolTouchPoints.Clear();
+                Frame(eventSender);
             }
 
             protected override void Frame(WlTouch eventSender)

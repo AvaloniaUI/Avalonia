@@ -38,7 +38,6 @@
     bool _isTitlebarSession;
     AvnMenu* _menu;
     ComPtr<IAvnAutomationPeer> _automationPeer;
-    ComPtr<AvnAutomationNode> _automationNode;
 }
 
 -(AvnView* _Nullable) view
@@ -543,7 +542,18 @@
                     auto point = [self translateLocalPoint:avnPoint];
                     AvnVector delta = { 0, 0 };
 
-                    parent->BaseEvents->RawMouseEvent(NonClientLeftButtonDown, AvnPointerDeviceType::Mouse, static_cast<uint64>([event timestamp] * 1000), AvnInputModifiersNone, point, delta, .5f, .0f, .0f);
+                    parent->BaseEvents->RawMouseEvent(
+                        NonClientLeftButtonDown,
+                        AvnPointerDeviceType::Mouse,
+                        static_cast<uint64>([event timestamp] * 1000),
+                        AvnInputModifiersNone,
+                        point, delta,
+                        [event pressure],
+                        0,
+                        .0f,
+                        .0f,
+                        AvnGesturePhaseNone,
+                        AvnGesturePhaseNone);
                 }
                 
                 if(!_isTransitioningToFullScreen)
@@ -585,14 +595,20 @@
             break;
 
             case NSEventTypeMouseEntered:
-            {
-                parent->UpdateCursor();
-            }
-                break;
-
             case NSEventTypeMouseExited:
             {
-                [[NSCursor arrowCursor] set];
+                // Only react to our own view's tracking area. Other views in the window (NSThemeFrame,
+                // the titlebar, native control hosts) have tracking areas of their own, and macOS 26
+                // leaks a stale NSThemeFrame edge area on every resize, so reacting to those would
+                // reset the cursor to the arrow in the middle of the content.
+                NSTrackingArea* area = event.trackingArea;
+                if (area != nil && area.owner != parent->View)
+                    break;
+
+                if (event.type == NSEventTypeMouseEntered)
+                    parent->UpdateCursor();
+                else
+                    [[NSCursor arrowCursor] set];
             }
                 break;
 
@@ -641,8 +657,7 @@
         if (peer != nullptr)
         {
             _automationPeer = peer;
-            _automationNode = comnew<AvnAutomationNode>(self);
-            _automationPeer->SetNode(_automationNode);
+            AvnAutomationNode::Bind(_automationPeer, self);
         }
     }
 
