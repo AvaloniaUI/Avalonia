@@ -411,6 +411,7 @@ enum AvnAutomationProperty
     ExpandCollapseProvider_ExpandCollapseState,
     SelectionItemProvider_IsSelected,
     SelectionProvider_Selection,
+    AutomationPeer_IsPassword,
 }
 
 struct AvnSize
@@ -1376,6 +1377,7 @@ interface IAvnAutomationPeer : IUnknown
 
      AvnLandmarkType GetLandmarkType();
      int GetHeadingLevel();
+     bool IsPassword();
 
      AvnLiveSetting GetLiveSetting();
 }

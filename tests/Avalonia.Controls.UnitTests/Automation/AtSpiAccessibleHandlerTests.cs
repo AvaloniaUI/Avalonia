@@ -60,6 +60,30 @@ namespace Avalonia.Controls.UnitTests.Automation
         }
 
         [Fact]
+        public async Task Exposes_Password_Text_Role_For_Masked_TextBox()
+        {
+            var control = new TextBox { PasswordChar = '*' };
+            await using var server = new AtSpiServer();
+            var handler = CreateHandler(control, server);
+
+            Assert.Equal((uint)AtSpiRole.PasswordText, await handler.GetRoleAsync());
+            Assert.Equal("password text", await handler.GetRoleNameAsync());
+        }
+
+        [Theory]
+        [InlineData('\0', false)]
+        [InlineData('*', true)]
+        public async Task Exposes_Entry_Role_For_Unmasked_TextBox(char passwordChar, bool revealPassword)
+        {
+            var control = new TextBox { PasswordChar = passwordChar, RevealPassword = revealPassword };
+            await using var server = new AtSpiServer();
+            var handler = CreateHandler(control, server);
+
+            Assert.Equal((uint)AtSpiRole.Entry, await handler.GetRoleAsync());
+            Assert.Equal("entry", await handler.GetRoleNameAsync());
+        }
+
+        [Fact]
         public async Task Exposes_List_Position_And_Size()
         {
             var control = new ListBoxItem();
