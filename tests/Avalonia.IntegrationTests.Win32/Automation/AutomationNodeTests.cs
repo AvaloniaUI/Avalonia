@@ -106,6 +106,25 @@ public class AutomationNodeTests
         Assert.Equal(UIA.UiaCoreProviderApi.UIA_E_ELEMENTNOTENABLED, exception.HResult);
     }
 
+    [Theory]
+    [InlineData('\0', false, false)]
+    [InlineData('*', false, true)]
+    [InlineData('*', true, false)]
+    public async Task GetPropertyValue_IsPassword_Reflects_TextBox_Masking(char passwordChar, bool revealPassword, bool expected)
+    {
+        var node = await Dispatcher.UIThread.InvokeAsync(
+            () => new AutomationNode(new TextBoxAutomationPeer(
+                new TextBox { PasswordChar = passwordChar, RevealPassword = revealPassword })),
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        var value = await Task.Run(
+            () => node.GetPropertyValue((int)UIA.UiaPropertyId.IsPassword),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, value);
+    }
+
     [Fact]
     public async Task GetPropertyValue_LabeledBy_Returns_Label_AutomationNode()
     {

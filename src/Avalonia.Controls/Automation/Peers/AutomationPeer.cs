@@ -585,6 +585,26 @@ namespace Avalonia.Automation.Peers
         public bool IsOffscreen() => IsOffscreenCore();
 
         /// <summary>
+        /// Gets a value that indicates whether the element contains sensitive content, such as
+        /// a masked password.
+        /// </summary>
+        /// <remarks>
+        /// Screen readers use this to avoid speaking the content of the element.
+        ///
+        /// <list type="table">
+        ///   <item>
+        ///     <term>Windows</term>
+        ///     <description><c>UIA_IsPasswordPropertyId</c></description>
+        ///   </item>
+        ///   <item>
+        ///     <term>macOS</term>
+        ///     <description>No mapping.</description>
+        ///   </item>
+        /// </list>
+        /// </remarks>
+        public bool IsPassword() => IsPasswordCore();
+
+        /// <summary>
         /// Sets the keyboard focus on the element that is associated with this automation peer.
         /// </summary>
         public void SetFocus() => SetFocusCore();
@@ -694,6 +714,7 @@ namespace Avalonia.Automation.Peers
         protected abstract bool IsEnabledCore();
         protected abstract bool IsKeyboardFocusableCore();
         protected virtual bool IsOffscreenCore() => false;
+        protected virtual bool IsPasswordCore() => false;
         protected abstract void SetFocusCore();
         protected abstract bool ShowContextMenuCore();
         protected virtual AutomationLiveSetting GetLiveSettingCore() => AutomationLiveSetting.Off;

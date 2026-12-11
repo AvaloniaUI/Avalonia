@@ -50,6 +50,12 @@ namespace Avalonia.Automation
         public static AutomationProperty HeadingLevelProperty { get; } = new AutomationProperty();
 
         /// <summary>
+        /// Identifies the is password automation property. The property value is returned
+        /// by the <see cref="AutomationPeer.IsPassword"/> method.
+        /// </summary>
+        public static AutomationProperty IsPasswordProperty { get; } = new AutomationProperty();
+
+        /// <summary>
         /// Identifies the automation ID property. The property value is returned
         /// by the <see cref="AutomationPeer.GetAutomationId"/> method.
         /// </summary>
