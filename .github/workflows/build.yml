@@ -47,6 +47,11 @@ jobs:
       - name: Install Workloads
         run: dotnet workload install android macos wasm-tools
 
+      - name: Install Orca
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y orca xvfb xdotool openbox dbus-daemon
+
       - name: Run Build
         run: |
           dotnet --info
