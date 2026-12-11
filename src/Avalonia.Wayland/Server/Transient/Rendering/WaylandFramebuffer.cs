@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using Avalonia.Platform;
+using Avalonia.Platform.Internal;
 using Avalonia.Platform.Surfaces;
 using NWayland.Protocols.Wayland;
 using static Avalonia.Wayland.Server.Interop.UnsafeNativeMethods;
@@ -55,9 +56,9 @@ class WaylandFramebuffer(IWaylandFramebufferSurface surface) : IFramebufferPlatf
             var fd = memfd_create("avalonia-wayland-framebuffer", MFD_CLOEXEC);
             IntPtr map;
             if (fd == -1
-                || ftruncate(fd, bufferLen) != 0
+                || UnixLargeFileMethods.ftruncate(fd, bufferLen) != 0
                 || new IntPtr(-1) == (map =
-                    mmap(IntPtr.Zero, bufferLen, PROT_READ | PROT_WRITE, MAP_SHARED, fd, IntPtr.Zero)))
+                    UnixLargeFileMethods.mmap(IntPtr.Zero, bufferLen, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0)))
             {
                 close(fd);
                 throw new OutOfMemoryException("Unable to allocate framebuffer");

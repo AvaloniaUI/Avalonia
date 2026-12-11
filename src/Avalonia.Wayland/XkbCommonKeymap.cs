@@ -1,5 +1,6 @@
 using System;
 using System.Text;
+using Avalonia.Platform.Internal;
 using Avalonia.Wayland.Server.Interop;
 using static Avalonia.Wayland.Server.Interop.XkbCommonNativeMethods;
 
@@ -16,8 +17,8 @@ sealed unsafe class XkbCommonKeymap : IDisposable
 
     public XkbCommonKeymap(XkbContext context, int fd, uint size)
     {
-        var mapped = UnsafeNativeMethods.mmap(
-            IntPtr.Zero, (IntPtr)size, PROT_READ, MAP_PRIVATE, fd, IntPtr.Zero);
+        var mapped = UnixLargeFileMethods.mmap(
+            IntPtr.Zero, (IntPtr)size, PROT_READ, MAP_PRIVATE, fd, 0);
         UnsafeNativeMethods.close(fd);
 
         if (mapped == IntPtr.Zero || mapped == new IntPtr(-1))
