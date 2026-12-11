@@ -14,6 +14,8 @@ partial class WaylandWorker
     private ServerSignaler _renderLoopWakeupSignaler = null!;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private TimeSpan? _renderLoopStarvedSince;
+    private TimeSpan _renderLoopStarvationLimit = s_RenderLoopStarvationInterval;
+    private int _renderLoopFailures;
     private readonly object _renderLoopStarvationLock = new object();
     
     
@@ -98,18 +100,25 @@ partial class WaylandWorker
                 AnyThreadWakeupRenderLoop();
             }
 
-            lock (_renderLoopStarvationLock)
-            {
-                if (_renderLoopStarvedSince == null)
-                {
-                    _renderLoopStarvedSince = _clock.Elapsed;
-                    _renderLoopStarvationTimer.Enabled = true;
-                }
-            }
+            StartRenderLoopStarvationTimer();
             _wakeupFd.Set();
         };
         _renderLoopWakeupSignaler = new ServerSignaler(this, WakeupRenderLoop);
         _renderLoopStarvationTimer.Elapsed += delegate { OnRenderLoopStarved(); };
+    }
+
+    private void StartRenderLoopStarvationTimer(TimeSpan? limit = null)
+    {
+        lock (_renderLoopStarvationLock)
+        {
+            if (_renderLoopStarvedSince == null)
+            {
+                _renderLoopStarvationLimit = limit ?? s_RenderLoopStarvationInterval;
+                _renderLoopStarvationTimer.Interval = _renderLoopStarvationLimit.TotalMilliseconds;
+                _renderLoopStarvedSince = _clock.Elapsed;
+                _renderLoopStarvationTimer.Enabled = true;
+            }
+        }
     }
 
     private void OnRenderLoopStarved()
@@ -117,7 +126,7 @@ partial class WaylandWorker
         lock (_renderLoopStarvationLock)
         {
             if (_renderLoopStarvedSince.HasValue &&
-                _renderLoopStarvedSince.Value + s_RenderLoopStarvationInterval < _clock.Elapsed)
+                _renderLoopStarvedSince.Value + _renderLoopStarvationLimit < _clock.Elapsed)
                 AnyThreadWakeupRenderLoop();
         }
     }
@@ -136,10 +145,16 @@ partial class WaylandWorker
             try
             {
                 _renderLoop.DoTick();
+                _renderLoopFailures = 0;
             }
             catch (Exception ex)
             {
-                AnyThreadWakeupRenderLoop();
+                // Retry at once, then back off from 1 ms to the throttled interval so a persistent failure doesn't spin
+                if (++_renderLoopFailures == 1)
+                    AnyThreadWakeupRenderLoop();
+                else
+                    StartRenderLoopStarvationTimer(TimeSpan.FromMilliseconds(Math.Min(
+                        1 << Math.Min(_renderLoopFailures - 2, 6), s_RenderLoopStarvationInterval.TotalMilliseconds)));
                 Logger.TryGet(LogEventLevel.Error, LogArea.Visual)?.Log(this, "Exception in render loop: {Error}", ex);
             }
         }
