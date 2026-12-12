@@ -374,6 +374,48 @@ namespace Avalonia.Automation.Peers
         public string? GetItemStatus() => GetItemStatusCore();
 
         /// <summary>
+        /// Gets the one-based position of the element that is associated with this automation peer
+        /// within its set of sibling elements.
+        /// </summary>
+        /// <returns>
+        /// The position of the element within its set, or -1 if the element has no position.
+        /// </returns>
+        /// <remarks>
+        /// <list type="table">
+        ///   <item>
+        ///     <term>Windows</term>
+        ///     <description><c>UIA_PositionInSetPropertyId</c></description>
+        ///   </item>
+        ///   <item>
+        ///     <term>macOS</term>
+        ///     <description>No mapping.</description>
+        ///   </item>
+        /// </list>
+        /// </remarks>
+        public int GetPositionInSet() => GetPositionInSetCore();
+
+        /// <summary>
+        /// Gets the number of elements in the set that the element associated with this automation
+        /// peer belongs to.
+        /// </summary>
+        /// <returns>
+        /// The size of the set the element belongs to, or -1 if the element isn't part of a set.
+        /// </returns>
+        /// <remarks>
+        /// <list type="table">
+        ///   <item>
+        ///     <term>Windows</term>
+        ///     <description><c>UIA_SizeOfSetPropertyId</c></description>
+        ///   </item>
+        ///   <item>
+        ///     <term>macOS</term>
+        ///     <description>No mapping.</description>
+        ///   </item>
+        /// </list>
+        /// </remarks>
+        public int GetSizeOfSet() => GetSizeOfSetCore();
+
+        /// <summary>
         /// Gets the <see cref="AutomationPeer"/> that is the parent of this <see cref="AutomationPeer"/>.
         /// </summary>
         /// <remarks>
@@ -543,6 +585,34 @@ namespace Avalonia.Automation.Peers
         public bool IsOffscreen() => IsOffscreenCore();
 
         /// <summary>
+        /// Gets a value that indicates whether the element contains sensitive content, such as
+        /// a masked password.
+        /// </summary>
+        /// <remarks>
+        /// Screen readers use this to avoid speaking the content of the element.
+        ///
+        /// <list type="table">
+        ///   <item>
+        ///     <term>Windows</term>
+        ///     <description><c>UIA_IsPasswordPropertyId</c></description>
+        ///   </item>
+        ///   <item>
+        ///     <term>macOS</term>
+        ///     <description><c>NSAccessibilitySecureTextFieldSubrole</c> on a text field</description>
+        ///   </item>
+        ///   <item>
+        ///     <term>Linux</term>
+        ///     <description><c>ATSPI_ROLE_PASSWORD_TEXT</c> on a text field</description>
+        ///   </item>
+        ///   <item>
+        ///     <term>Android</term>
+        ///     <description><c>AccessibilityNodeInfo.isPassword</c></description>
+        ///   </item>
+        /// </list>
+        /// </remarks>
+        public bool IsPassword() => IsPasswordCore();
+
+        /// <summary>
         /// Sets the keyboard focus on the element that is associated with this automation peer.
         /// </summary>
         public void SetFocus() => SetFocusCore();
@@ -643,6 +713,8 @@ namespace Avalonia.Automation.Peers
         protected virtual int GetHeadingLevelCore() => 0;
         protected virtual string? GetItemTypeCore() => null;
         protected virtual string? GetItemStatusCore() => null;
+        protected virtual int GetPositionInSetCore() => AutomationProperties.AutomationPositionInSetDefault;
+        protected virtual int GetSizeOfSetCore() => AutomationProperties.AutomationSizeOfSetDefault;
         protected abstract AutomationPeer? GetParentCore();
         protected abstract bool HasKeyboardFocusCore();
         protected abstract bool IsContentElementCore();
@@ -650,6 +722,7 @@ namespace Avalonia.Automation.Peers
         protected abstract bool IsEnabledCore();
         protected abstract bool IsKeyboardFocusableCore();
         protected virtual bool IsOffscreenCore() => false;
+        protected virtual bool IsPasswordCore() => false;
         protected abstract void SetFocusCore();
         protected abstract bool ShowContextMenuCore();
         protected virtual AutomationLiveSetting GetLiveSettingCore() => AutomationLiveSetting.Off;
