@@ -26,7 +26,8 @@ internal sealed class InputHandler
     private readonly Dictionary<UITouch, long> _knownTouches = new();
     private int _resetCount;
     private Point? _cachedScrollLocation;
-    
+    private Point _lastScrollTranslation;
+
     #if !TVOS
     private static CADisplayLink? s_touchDisplayLink;
     private static int s_touchingViews;
@@ -334,6 +335,7 @@ internal sealed class InputHandler
                 // and cache the current scroll location.
                 StopMomentumScrolling();
                 _cachedScrollLocation = recognizer.LocationInView(_view).ToAvalonia();
+                _lastScrollTranslation = recognizer.TranslationInView(_view).ToAvalonia();
                 return;
             case UIGestureRecognizerState.Changed:
                 // When you are actively scrolling, we send the scroll events
@@ -370,6 +372,10 @@ internal sealed class InputHandler
         
         var deltaX = velocity.X / scaleFactor;
         var deltaY = velocity.Y / scaleFactor;
+
+        var translation = recognizer.TranslationInView(_view).ToAvalonia();
+        var rawDelta = translation - _lastScrollTranslation;
+        _lastScrollTranslation = translation;
         
         _tl.Input?.Invoke(new RawMouseWheelEventArgs(
             _mouseDevice, 
@@ -378,7 +384,12 @@ internal sealed class InputHandler
             _cachedScrollLocation ?? new Point(0, 0),
             new Vector(deltaX, deltaY),
             RawInputModifiers.None
-        ));
+        )
+        {
+            PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                KnownPointerWheelPlatformDeltaFormats.iOS,
+                rawDelta, PointerWheelPlatformDeltaUnit.Pixels)
+        });
 #endif
     }
 
@@ -456,7 +467,12 @@ internal sealed class InputHandler
             _cachedScrollLocation.Value,
             delta,
             RawInputModifiers.None
-        ));
+        )
+        {
+            PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                KnownPointerWheelPlatformDeltaFormats.iOS,
+                delta, PointerWheelPlatformDeltaUnit.Detents)
+        });
 #endif
     }
 

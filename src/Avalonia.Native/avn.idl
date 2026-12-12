@@ -854,7 +854,9 @@ interface IAvnTopLevelEvents : IUnknown
                                     float xTilt,
                                     float yTilt,
                                     AvnGesturePhase phase,
-                                    AvnGesturePhase momentumPhase);
+                                    AvnGesturePhase momentumPhase,
+                                    AvnVector rawDelta,
+                                    bool hasPreciseScrollingDeltas);
     bool RawKeyEvent(AvnRawKeyEventType type, u_int64_t timeStamp, AvnInputModifiers modifiers,
                           AvnKey key, AvnPhysicalKey physicalKey, [const] char* keySymbol,
                           IAvnString* keyText, IAvnString* alternateKeyText, AvnKeyEventInfo info);
