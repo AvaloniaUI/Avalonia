@@ -17,6 +17,9 @@ public interface ILauncher
     /// </summary>
     /// <param name="uri">The URI.</param>
     /// <returns>True, if launch operation was successful. False, if unsupported or failed.</returns>
+    /// <remarks>
+    /// Built-in implementations return false for <c>javascript</c>, <c>vbscript</c> and <c>data</c> URIs.
+    /// </remarks>
     Task<bool> LaunchUriAsync(Uri uri);
 
     /// <summary>
