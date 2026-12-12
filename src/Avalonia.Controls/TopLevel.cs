@@ -244,6 +244,9 @@ namespace Avalonia.Controls
             impl.TransparencyLevelChanged = HandleTransparencyLevelChanged;
             impl.PlatformSpecificSceneInfoChanged = HandlePlatformSpecificSceneInfoChanged;
 
+            if (impl is IWin32BackdropImpl)
+                Win32Properties.UpdateBackdropGeometry(this);
+
             CreatePlatformImplBinding(TransparencyLevelHintProperty, hint => PlatformImpl.SetTransparencyLevelHint(hint ?? Array.Empty<WindowTransparencyLevel>()));
 
             _keyboardNavigationHandler?.SetOwner(this);

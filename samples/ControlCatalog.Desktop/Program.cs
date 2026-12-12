@@ -132,6 +132,15 @@ namespace ControlCatalog.Desktop
                 });
                 return builder.StartWithClassicDesktopLifetime(args);
             }
+            else if (args.Contains("--winui-swapchain"))
+            {
+                builder.With(new Win32PlatformOptions
+                {
+                    CompositionMode = [Win32CompositionMode.WinUIComposition],
+                    UseCompositionSwapChain = true
+                });
+                return builder.StartWithClassicDesktopLifetime(args);
+            }
             else
                 return builder.StartWithClassicDesktopLifetime(args);
         }
