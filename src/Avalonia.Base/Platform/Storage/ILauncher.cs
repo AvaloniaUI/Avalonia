@@ -19,6 +19,8 @@ public interface ILauncher
     /// <returns>True, if launch operation was successful. False, if unsupported or failed.</returns>
     /// <remarks>
     /// Built-in implementations return false for <c>javascript</c>, <c>vbscript</c> and <c>data</c> URIs.
+    /// Other URIs, including <c>file</c> URIs that point to programs, are handed to the operating system.
+    /// Check the scheme of any URI that comes from outside the application before launching it.
     /// </remarks>
     Task<bool> LaunchUriAsync(Uri uri);
 
