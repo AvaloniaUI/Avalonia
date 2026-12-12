@@ -1,10 +1,13 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Avalonia.Headless.UnitTests;
 
@@ -29,6 +32,110 @@ public class InputTests
         window.MouseUp(new Point(50, 50), MouseButton.Left);
 
         Assert.True(buttonClicked);
+
+        window.Close();
+    });
+
+    [Fact]
+    public Task Pressed_Button_Should_Keep_IsPointerOver_While_Pointer_Moves_Within_It() => TestSession.Run(() =>
+    {
+        var window = CreateWindow();
+        var text = new TextBlock { Text = "Text", Background = Brushes.Green, HorizontalAlignment = HorizontalAlignment.Center };
+        var button = new Button
+        {
+            Padding = new Thickness(20),
+            Content = text,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+
+        window.Content = button;
+        window.Show();
+
+        var onPadding = new Point(5, 5);
+        var onText = text.TranslatePoint(new Point(text.Bounds.Width / 2, text.Bounds.Height / 2), window)!.Value;
+
+        window.MouseDown(onPadding, MouseButton.Left);
+        window.MouseMove(onText, RawInputModifiers.LeftMouseButton);
+
+        Assert.True(button.IsPointerOver);
+        Assert.False(text.IsPointerOver);
+
+        window.MouseUp(onText, MouseButton.Left);
+
+        Assert.True(text.IsPointerOver);
+
+        window.MouseDown(onText, MouseButton.Left);
+        window.MouseMove(onPadding, RawInputModifiers.LeftMouseButton);
+
+        Assert.True(button.IsPointerOver);
+        Assert.False(text.IsPointerOver);
+
+        window.MouseUp(onPadding, MouseButton.Left);
+
+        window.Close();
+    });
+
+    [Fact]
+    public Task Pressed_Pointer_Should_Not_Set_IsPointerOver_On_Other_Button() => TestSession.Run(() =>
+    {
+        var window = CreateWindow();
+        var button = new Button { Width = 40, Height = 40 };
+        var container = new Panel { Background = Brushes.Red, Children = { button } };
+
+        window.Content = container;
+        window.Show();
+
+        var onContainer = new Point(5, 5);
+        var onButton = new Point(50, 50);
+
+        window.MouseDown(onContainer, MouseButton.Left);
+        window.MouseMove(onButton, RawInputModifiers.LeftMouseButton);
+
+        Assert.True(container.IsPointerOver);
+        Assert.False(button.IsPointerOver);
+
+        window.MouseUp(onButton, MouseButton.Left);
+
+        Assert.True(button.IsPointerOver);
+
+        window.Close();
+    });
+
+    [Fact]
+    public Task Dragged_Slider_Should_Keep_IsPointerOver_While_Pointer_Is_Over_Its_Track() => TestSession.Run(() =>
+    {
+        var window = CreateWindow();
+        var slider = new Slider
+        {
+            Maximum = 100,
+            Value = 50,
+            IsSnapToTickEnabled = true,
+            TickFrequency = 50,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var outside = new Panel { Background = Brushes.Red, Children = { slider } };
+
+        window.Content = outside;
+        window.Show();
+
+        var thumb = slider.GetVisualDescendants().OfType<Thumb>().First();
+        var onThumb = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), window)!.Value;
+        var onTrack = onThumb + new Point(thumb.Bounds.Width, 0);
+        var outsideSlider = new Point(onThumb.X, 1);
+
+        window.MouseDown(onThumb, MouseButton.Left);
+        window.MouseMove(onTrack, RawInputModifiers.LeftMouseButton);
+
+        Assert.True(slider.IsPointerOver);
+        Assert.False(thumb.IsPointerOver);
+
+        window.MouseMove(outsideSlider, RawInputModifiers.LeftMouseButton);
+
+        Assert.False(slider.IsPointerOver);
+        Assert.True(outside.IsPointerOver);
+
+        window.MouseUp(outsideSlider, MouseButton.Left);
 
         window.Close();
     });

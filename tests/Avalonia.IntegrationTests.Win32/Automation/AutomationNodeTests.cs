@@ -106,6 +106,44 @@ public class AutomationNodeTests
         Assert.Equal(UIA.UiaCoreProviderApi.UIA_E_ELEMENTNOTENABLED, exception.HResult);
     }
 
+    [Theory]
+    [InlineData('\0', false, false)]
+    [InlineData('*', false, true)]
+    [InlineData('*', true, false)]
+    public async Task GetPropertyValue_IsPassword_Reflects_TextBox_Masking(char passwordChar, bool revealPassword, bool expected)
+    {
+        var node = await Dispatcher.UIThread.InvokeAsync(
+            () => new AutomationNode(new TextBoxAutomationPeer(
+                new TextBox { PasswordChar = passwordChar, RevealPassword = revealPassword })),
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        var value = await Task.Run(
+            () => node.GetPropertyValue((int)UIA.UiaPropertyId.IsPassword),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, value);
+    }
+
+    [Theory]
+    [InlineData('\0', false, "secret")]
+    [InlineData('*', false, "")]
+    [InlineData('*', true, "secret")]
+    public async Task Value_Of_TextBox_Is_Empty_While_Masked(char passwordChar, bool revealPassword, string expected)
+    {
+        var node = await Dispatcher.UIThread.InvokeAsync(
+            () => new AutomationNode(new TextBoxAutomationPeer(
+                new TextBox { PasswordChar = passwordChar, RevealPassword = revealPassword, Text = "secret" })),
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        var value = await Task.Run(
+            () => ((UIA.IValueProvider)node).GetValue(),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, value);
+    }
+
     [Fact]
     public async Task GetPropertyValue_LabeledBy_Returns_Label_AutomationNode()
     {
@@ -157,6 +195,68 @@ public class AutomationNodeTests
     }
 
     [Fact]
+    public async Task GetPropertyValue_PositionInSet_And_SizeOfSet_Return_Values_Provided_By_Peer()
+    {
+        var node = await Dispatcher.UIThread.InvokeAsync(
+            () => AutomationNode.GetOrCreate(new PositionedItemAutomationPeer(new ListBoxItem(), 4213, 100000)),
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        var (position, size) = await Task.Run(
+            () => (
+                node.GetPropertyValue((int)UIA.UiaPropertyId.PositionInSet),
+                node.GetPropertyValue((int)UIA.UiaPropertyId.SizeOfSet)),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(4213, position);
+        Assert.Equal(100000, size);
+    }
+
+    [Fact]
+    public async Task GetPropertyValue_PositionInSet_And_SizeOfSet_Return_Null_When_Not_Set()
+    {
+        var node = await Dispatcher.UIThread.InvokeAsync(
+            () => AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(new ListBoxItem())),
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        var (position, size) = await Task.Run(
+            () => (
+                node.GetPropertyValue((int)UIA.UiaPropertyId.PositionInSet),
+                node.GetPropertyValue((int)UIA.UiaPropertyId.SizeOfSet)),
+            TestContext.Current.CancellationToken);
+
+        Assert.Null(position);
+        Assert.Null(size);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task GetPropertyValue_PositionInSet_And_SizeOfSet_Return_Null_For_Non_Positive_Values(int value)
+    {
+        var node = await Dispatcher.UIThread.InvokeAsync(
+            () =>
+            {
+                var item = new ListBoxItem();
+                AutomationProperties.SetPositionInSet(item, value);
+                AutomationProperties.SetSizeOfSet(item, value);
+                return AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(item));
+            },
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        var (position, size) = await Task.Run(
+            () => (
+                node.GetPropertyValue((int)UIA.UiaPropertyId.PositionInSet),
+                node.GetPropertyValue((int)UIA.UiaPropertyId.SizeOfSet)),
+            TestContext.Current.CancellationToken);
+
+        Assert.Null(position);
+        Assert.Null(size);
+    }
+
+    [Fact]
     public async Task Root_Overrides_NativeControlHost_Window_With_Interop_Node()
     {
         var host = new NativeControlHost();
@@ -195,5 +295,12 @@ public class AutomationNodeTests
             })),
             DispatcherPriority.Normal,
             TestContext.Current.CancellationToken);
+    }
+
+    private sealed class PositionedItemAutomationPeer(ListBoxItem owner, int positionInSet, int sizeOfSet)
+        : ListItemAutomationPeer(owner)
+    {
+        protected override int GetPositionInSetCore() => positionInSet;
+        protected override int GetSizeOfSetCore() => sizeOfSet;
     }
 }

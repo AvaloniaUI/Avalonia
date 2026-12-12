@@ -103,6 +103,11 @@ internal class Win32DispatcherImpl : IControlledDispatcherImpl
 
     public void RunLoop(CancellationToken cancellationToken)
     {
+        // The token is only checked between messages, so wake GetMessage when it's
+        // cancelled from another thread. Otherwise an idle loop keeps waiting until
+        // the next message arrives, which may never happen.
+        using var registration = cancellationToken.Register(WakeUpWhenCancelled);
+
         var result = 0;
         while (!cancellationToken.IsCancellationRequested 
                && (result = GetMessage(out var msg, IntPtr.Zero, 0, 0)) > 0)
@@ -114,6 +119,15 @@ internal class Win32DispatcherImpl : IControlledDispatcherImpl
         {
             Logging.Logger.TryGet(Logging.LogEventLevel.Error, Logging.LogArea.Win32Platform)
                 ?.Log(this, "Unmanaged error in {0}. Error Code: {1}", nameof(RunLoop), Marshal.GetLastWin32Error());
+        }
+    }
+
+    private void WakeUpWhenCancelled()
+    {
+        if (!CurrentThreadIsLoopThread)
+        {
+            // WM_NULL only makes GetMessage return; unlike Signal it doesn't dispatch work items
+            PostMessage(_messageWindow, (uint)WindowsMessage.WM_NULL, IntPtr.Zero, IntPtr.Zero);
         }
     }
 

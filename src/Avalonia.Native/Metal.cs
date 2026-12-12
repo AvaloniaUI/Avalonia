@@ -196,6 +196,19 @@ internal class MetalRenderTarget : IMetalPlatformSurfaceRenderTarget
         _native = null;
     }
 
+    public PlatformRenderTargetState State
+    {
+        get
+        {
+            if (_native is null)
+                return PlatformRenderTargetState.Disposed;
+
+            return _native.IsReady().FromComBool()
+                ? PlatformRenderTargetState.Ready
+                : PlatformRenderTargetState.NotReadyTryLater;
+        }
+    }
+
     public IMetalPlatformSurfaceRenderingSession BeginRendering(IRenderTarget.RenderTargetSceneInfo sceneInfo)
     {
         var size = new AvnPixelSize
