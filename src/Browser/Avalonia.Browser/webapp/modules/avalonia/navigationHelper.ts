@@ -13,6 +13,15 @@ export class NavigationHelper {
     }
 
     public static openUri(uri?: string, target?: string) {
-        return !!window.open(uri, target);
+        const opened = window.open(uri, target);
+        if (opened) {
+            // Cut the link back to the app, so the opened page can't navigate it through window.opener.
+            try {
+                opened.opener = null;
+            } catch {
+                // Already cross-origin: nothing to do.
+            }
+        }
+        return !!opened;
     }
 }
