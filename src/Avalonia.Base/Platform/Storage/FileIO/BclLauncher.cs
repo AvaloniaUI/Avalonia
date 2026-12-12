@@ -6,26 +6,19 @@ using Avalonia.Logging;
 
 namespace Avalonia.Platform.Storage.FileIO;
 
-internal class BclLauncher : ILauncher
+internal class BclLauncher : DefaultLauncher
 {
-    public virtual Task<bool> LaunchUriAsync(Uri uri)
+    protected override Task<bool> LaunchUriCoreAsync(Uri uri)
     {
-        _ = uri ?? throw new ArgumentNullException(nameof(uri));
-        if (uri.IsAbsoluteUri)
-        {
-            return Task.FromResult(Exec(uri.AbsoluteUri));
-        }
-
-        return Task.FromResult(false);
+        return Task.FromResult(Exec(uri.AbsoluteUri));
     }
 
     /// <summary>
     /// This Process based implementation doesn't handle the case, when there is no app to handle link.
     /// It will still return true in this case.
     /// </summary>
-    public virtual Task<bool> LaunchFileAsync(IStorageItem storageItem)
+    protected override Task<bool> LaunchFileCoreAsync(IStorageItem storageItem)
     {
-        _ = storageItem ?? throw new ArgumentNullException(nameof(storageItem));
         if (storageItem.TryGetLocalPath() is { } localPath
             && CanOpenFileOrDirectory(localPath))
         {
