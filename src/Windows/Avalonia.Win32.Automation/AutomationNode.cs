@@ -184,11 +184,8 @@ namespace Avalonia.Win32.Automation
                 UiaPropertyId.IsPassword => InvokeSync(() => Peer.IsPassword()),
                 UiaPropertyId.ItemType => InvokeSync(() => Peer.GetItemType()),
                 UiaPropertyId.ItemStatus => InvokeSync(() => Peer.GetItemStatus()),
-                UiaPropertyId.LabeledBy => InvokeSync(() => GetOrCreate(Peer.GetLabeledBy())),
                 UiaPropertyId.LocalizedControlType => InvokeSync(() => Peer.GetLocalizedControlType()),
                 UiaPropertyId.Name => InvokeSync(() => Peer.GetName()),
-                UiaPropertyId.IsPassword => InvokeSync(() => Peer is TextBoxAutomationPeer textBoxPeer &&
-                    textBoxPeer.Owner.PasswordChar != default && !textBoxPeer.Owner.RevealPassword),
                 UiaPropertyId.IsTextPatternAvailable => Peer is TextBoxAutomationPeer,
                 UiaPropertyId.IsValuePatternAvailable => Peer.GetProvider<AAP.IValueProvider>() is not null,
                 UiaPropertyId.HelpText => InvokeSync(() => Peer.GetHelpText()),
