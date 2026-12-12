@@ -221,11 +221,14 @@ namespace Avalonia.Controls
         {
             if (!e.Handled)
             {
+                var isRtl = FlowDirection == Media.FlowDirection.RightToLeft;
                 Func<TreeViewItem, bool>? handler =
                     e.Key switch
                     {
-                        Key.Left => ApplyToItemOrRecursivelyIfCtrl(FocusAwareCollapseItem, e.KeyModifiers),
-                        Key.Right => ApplyToItemOrRecursivelyIfCtrl(ExpandItem, e.KeyModifiers),
+                        Key.Left when !isRtl => ApplyToItemOrRecursivelyIfCtrl(FocusAwareCollapseItem, e.KeyModifiers),
+                        Key.Right when !isRtl => ApplyToItemOrRecursivelyIfCtrl(ExpandItem, e.KeyModifiers),
+                        Key.Left when isRtl => ApplyToItemOrRecursivelyIfCtrl(ExpandItem, e.KeyModifiers),
+                        Key.Right when isRtl => ApplyToItemOrRecursivelyIfCtrl(FocusAwareCollapseItem, e.KeyModifiers),
                         Key.Enter => ApplyToItemOrRecursivelyIfCtrl(IsExpanded ? CollapseItem : ExpandItem, e.KeyModifiers),
 
                         // do not handle CTRL with numpad keys

@@ -418,6 +418,9 @@ namespace Avalonia.Controls.Platform
 
         internal void KeyDown(IMenuItem? item, KeyEventArgs e)
         {
+            var isRtl = item?.GetTopLevel()?.FlowDirection == Media.FlowDirection.RightToLeft
+                        || item?.Parent?.GetTopLevel()?.FlowDirection == Media.FlowDirection.RightToLeft;
+
             switch (e.Key)
             {
                 case Key.Up:
@@ -445,33 +448,78 @@ namespace Avalonia.Controls.Platform
 
                 case Key.Left:
                     {
-                        if (item is { IsSubMenuOpen: true, SelectedItem: null })
+                        if (isRtl)
                         {
-                            item.Close();
-                        }
-                        else if (item?.Parent is IMenuItem { IsTopLevel: false, IsSubMenuOpen: true } parent)
-                        {
-                            parent.Close();
-                            parent.Focus();
-                            e.Handled = true;
+                            if (item != null && !item.IsTopLevel && item.HasSubMenu)
+                            {
+                                Open(item, true);
+                                e.Handled = true;
+                            }
+                            else if (item is { IsSubMenuOpen: true, SelectedItem: null })
+                            {
+                                item.Close();
+                            }
+                            else if (item?.Parent is IMenuItem { IsTopLevel: false, IsSubMenuOpen: true } parent)
+                            {
+                                parent.Close();
+                                parent.Focus();
+                                e.Handled = true;
+                            }
+                            else
+                            {
+                                goto default;
+                            }
                         }
                         else
                         {
-                            goto default;
+                            if (item is { IsSubMenuOpen: true, SelectedItem: null })
+                            {
+                                item.Close();
+                            }
+                            else if (item?.Parent is IMenuItem { IsTopLevel: false, IsSubMenuOpen: true } parent)
+                            {
+                                parent.Close();
+                                parent.Focus();
+                                e.Handled = true;
+                            }
+                            else
+                            {
+                                goto default;
+                            }
                         }
                         break;
                     }
 
                 case Key.Right:
                     {
-                        if (item != null && !item.IsTopLevel && item.HasSubMenu)
+                        if (isRtl)
                         {
-                            Open(item, true);
-                            e.Handled = true;
+                            if (item is { IsSubMenuOpen: true, SelectedItem: null })
+                            {
+                                item.Close();
+                            }
+                            else if (item?.Parent is IMenuItem { IsTopLevel: false, IsSubMenuOpen: true } parent)
+                            {
+                                parent.Close();
+                                parent.Focus();
+                                e.Handled = true;
+                            }
+                            else
+                            {
+                                goto default;
+                            }
                         }
                         else
                         {
-                            goto default;
+                            if (item != null && !item.IsTopLevel && item.HasSubMenu)
+                            {
+                                Open(item, true);
+                                e.Handled = true;
+                            }
+                            else
+                            {
+                                goto default;
+                            }
                         }
                         break;
                     }

@@ -239,6 +239,8 @@ namespace Avalonia.Controls
             var allowArrowKeys = _isFocusEngaged || !usingXyNavigation; 
 
             var handled = true;
+            var isRtl = FlowDirection == Media.FlowDirection.RightToLeft;
+            var directionSwapped = isRtl ^ IsDirectionReversed;
 
             switch (e.Key)
             {
@@ -253,12 +255,12 @@ namespace Avalonia.Controls
                 
                 case Key.Down when allowArrowKeys:
                 case Key.Left when allowArrowKeys:
-                    MoveToNextTick(IsDirectionReversed ? SmallChange : -SmallChange);
+                    MoveToNextTick(directionSwapped ? SmallChange : -SmallChange);
                     break;
 
                 case Key.Up when allowArrowKeys:
                 case Key.Right when allowArrowKeys:
-                    MoveToNextTick(IsDirectionReversed ? -SmallChange : SmallChange);
+                    MoveToNextTick(directionSwapped ? -SmallChange : SmallChange);
                     break;
 
                 case Key.PageUp:

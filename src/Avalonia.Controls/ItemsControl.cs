@@ -552,7 +552,23 @@ namespace Avalonia.Controls
             if (!e.Handled)
             {
                 var focus = FocusManager.GetFocusManager(this);
-                var direction = e.Key.ToNavigationDirection();
+                var isRtl = FlowDirection == Media.FlowDirection.RightToLeft;
+                NavigationDirection? direction;
+
+                if (isRtl)
+                {
+                    direction = e.Key switch
+                    {
+                        Key.Left => NavigationDirection.Right,
+                        Key.Right => NavigationDirection.Left,
+                        _ => e.Key.ToNavigationDirection()
+                    };
+                }
+                else
+                {
+                    direction = e.Key.ToNavigationDirection();
+                }
+
                 var container = Presenter?.Panel as INavigableContainer;
 
                 if (focus == null ||
