@@ -824,6 +824,7 @@ namespace Avalonia.X11 {
 
 	internal enum XKeySym : uint {
 		XK_BackSpace	= 0xFF08,
+		XK_Escape	= 0xFF1B,
 		XK_Tab		= 0xFF09,
 		XK_Clear	= 0xFF0B,
 		XK_Return	= 0xFF0D,

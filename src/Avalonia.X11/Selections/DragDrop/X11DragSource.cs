@@ -320,10 +320,17 @@ internal sealed class X11DragSource(AvaloniaX11Platform platform) : IPlatformDra
 
         private void OnKey(in XKeyEvent key)
         {
+            var keySym = XLookupKeysym(in key, 0);
+
+            if (keySym == XKeySym.XK_Escape)
+            {
+                if (key.type == XEventName.KeyPress)
+                    CancelDrag(new PixelPoint(key.x_root, key.y_root), key.state.ToRawInputModifiers());
+                return;
+            }
+
             if (_targetState.Target is not { } target || _targetState.PendingDrop is not null)
                 return;
-
-            var keySym = XLookupKeysym(in key, 0);
 
             // If Shift/Ctrl/Alt are pressed/released, effective effects might change: update the target.
             var interestingModifiers = keySym switch
@@ -346,6 +353,28 @@ internal sealed class X11DragSource(AvaloniaX11Platform platform) : IPlatformDra
             var position = new PixelPoint(key.x_root, key.y_root);
 
             UpdateTargetPosition(target, position, modifiers.ToRawInputModifiers(), key.time);
+        }
+
+        private void CancelDrag(PixelPoint rootPosition, RawInputModifiers modifiers)
+        {
+            // Once the pointer has been released, the drop may already have been sent and can't be cancelled anymore.
+            if (!_pointerGrabbed)
+                return;
+
+            _logger?.Log(this, "Drag cancelled by user.");
+
+            if (_targetState.Target is { } target)
+            {
+                if (target.InProcessWindow is { } window)
+                    ProcessRawDragEvent(window, RawDragEventType.DragLeave, rootPosition, modifiers);
+                else
+                    SendXdndLeave(target);
+            }
+
+            _targetState = default;
+            UngrabPointer();
+            UpdateCurrentEffects(DragDropEffects.None);
+            Complete(DragDropEffects.None);
         }
 
         private void OnPointerReleased(PixelPoint rootPosition, IntPtr timestamp, RawInputModifiers modifiers)
