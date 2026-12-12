@@ -11,6 +11,7 @@ namespace Avalonia.Input.GestureRecognizers
     {
         private readonly IInputElement _inputElement;
         private List<GestureRecognizer>? _recognizers;
+        private Dictionary<GestureRecognizer, IDisposable>? _templatedParentSubscriptions;
 
         public GestureRecognizerCollection(IInputElement inputElement)
         {
@@ -35,7 +36,12 @@ namespace Avalonia.Input.GestureRecognizers
                 logical.SetParent(logicalParent);
                 if (recognizer is StyledElement styleableRecognizer
                     && _inputElement is StyledElement styleableParent)
-                    styleableParent.GetObservable(StyledElement.TemplatedParentProperty).Subscribe(parent => styleableRecognizer.TemplatedParent = parent);
+                {
+                    _templatedParentSubscriptions ??= new();
+                    _templatedParentSubscriptions[recognizer] = styleableParent
+                        .GetObservable(StyledElement.TemplatedParentProperty)
+                        .Subscribe(parent => styleableRecognizer.TemplatedParent = parent);
+                }
             }
         }
 
@@ -52,6 +58,9 @@ namespace Avalonia.Input.GestureRecognizers
 
                 if (recognizer is ISetLogicalParent logical)
                     logical.SetParent(null);
+
+                if (_templatedParentSubscriptions?.Remove(recognizer, out var subscription) == true)
+                    subscription.Dispose();
             }
 
             return removed;
