@@ -70,14 +70,17 @@ internal partial class X11Screens
                 return null;
 
             int left = Bounds.X, top = Bounds.Y, right = Bounds.Right, bottom = Bounds.Bottom;
+            var hasStrut = false;
             foreach (var client in clients)
             {
                 var s = XGetWindowPropertyAsIntPtrArray(x11.Display, client, x11.Atoms._NET_WM_STRUT_PARTIAL,
                             x11.Atoms.CARDINAL) is { Length: >= 12 } partial
                     ? partial
                     : XGetWindowPropertyAsIntPtrArray(x11.Display, client, x11.Atoms._NET_WM_STRUT, x11.Atoms.CARDINAL);
-                if (s is not { Length: >= 4 })
+                if (s is not { Length: >= 4 } || (s[0] | s[1] | s[2] | s[3]) == 0)
                     continue;
+
+                hasStrut = true;
 
                 var full = s.Length < 12;
                 if (s[0] > 0 && Hits(0, full ? 0 : s[4], s[0], full ? h : s[5] - s[4] + 1))
@@ -89,6 +92,11 @@ internal partial class X11Screens
                 if (s[3] > 0 && Hits(full ? 0 : s[10], h - s[3], full ? w : s[11] - s[10] + 1, s[3]))
                     bottom = Math.Min(bottom, h - (int)s[3]);
             }
+
+            // No client reserves space (e.g. icewm and fluxbox draw their own bars without struts),
+            // so struts can't tell us anything: let the caller fall back to _NET_WORKAREA
+            if (!hasStrut)
+                return null;
 
             return new PixelRect(left, top, right - left, bottom - top);
 
