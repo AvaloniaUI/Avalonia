@@ -1156,6 +1156,20 @@ namespace Avalonia.Controls.UnitTests
                 Mock.Get(target.PlatformImpl!).Verify(x => x.Resize(new Size(302, 202), WindowResizeReason.Layout));
             }
 
+            [Fact]
+            public void Platform_Constrained_Size_Should_Be_Kept_During_Show_When_Width_Is_Not_Set()
+            {
+                using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+                var target = new Window { MinWidth = 1480 };
+                var resizedWidths = new List<double>();
+                target.Resized += (_, e) => resizedWidths.Add(e.ClientSize.Width);
+
+                Show(target);
+
+                Assert.All(resizedWidths, width => Assert.Equal(1280, width));
+            }
+
             private class GrowsWhenTemplatedWindow : Window
             {
                 protected override Type StyleKeyOverride => typeof(Window);
