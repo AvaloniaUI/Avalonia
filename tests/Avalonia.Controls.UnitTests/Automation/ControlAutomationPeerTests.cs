@@ -7,6 +7,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.UnitTests;
 using Avalonia.VisualTree;
 using Xunit;
@@ -259,6 +260,63 @@ namespace Avalonia.Controls.UnitTests.Automation
             }
         }
 
+        public class PositionAndSizeOfSet : ScopedTestBase
+        {
+            [Fact]
+            public void Returns_Unset_Values_By_Default()
+            {
+                var peer = CreatePeer(new Button());
+
+                Assert.Equal(-1, peer.GetPositionInSet());
+                Assert.Equal(-1, peer.GetSizeOfSet());
+            }
+
+            [Fact]
+            public void Returns_Attached_Property_Values()
+            {
+                var button = new Button();
+                AutomationProperties.SetPositionInSet(button, 2);
+                AutomationProperties.SetSizeOfSet(button, 3);
+
+                var peer = CreatePeer(button);
+
+                Assert.Equal(2, peer.GetPositionInSet());
+                Assert.Equal(3, peer.GetSizeOfSet());
+            }
+
+            [Fact]
+            public void Raises_PropertyChanged_When_PositionInSet_Changes()
+            {
+                var button = new Button();
+                var peer = CreatePeer(button);
+                var raised = new List<AutomationPropertyChangedEventArgs>();
+                peer.PropertyChanged += (_, e) => raised.Add(e);
+
+                AutomationProperties.SetPositionInSet(button, 2);
+
+                Assert.Single(raised);
+                Assert.Same(AutomationElementIdentifiers.PositionInSetProperty, raised[0].Property);
+                Assert.Equal(-1, raised[0].OldValue);
+                Assert.Equal(2, raised[0].NewValue);
+            }
+
+            [Fact]
+            public void Raises_PropertyChanged_When_SizeOfSet_Changes()
+            {
+                var button = new Button();
+                var peer = CreatePeer(button);
+                var raised = new List<AutomationPropertyChangedEventArgs>();
+                peer.PropertyChanged += (_, e) => raised.Add(e);
+
+                AutomationProperties.SetSizeOfSet(button, 3);
+
+                Assert.Single(raised);
+                Assert.Same(AutomationElementIdentifiers.SizeOfSetProperty, raised[0].Property);
+                Assert.Equal(-1, raised[0].OldValue);
+                Assert.Equal(3, raised[0].NewValue);
+            }
+        }
+
         public class ToScreen : ScopedTestBase
         {
             [Fact]
@@ -282,6 +340,124 @@ namespace Avalonia.Controls.UnitTests.Automation
 
                 Assert.Null(peer.ToScreen(new Rect(10, 20, 30, 40)));
             }
+        }
+
+        public class ShowContextMenu : ScopedTestBase
+        {
+            [Fact]
+            public void Opens_ContextMenu()
+            {
+                using var app = Start();
+
+                var menu = new ContextMenu();
+                var target = new Border { ContextMenu = menu };
+                var window = new Window { Content = target };
+                window.Show();
+
+                Assert.True(CreatePeer(target).ShowContextMenu());
+                Assert.True(menu.IsOpen);
+            }
+
+            [Fact]
+            public void Opens_ContextFlyout()
+            {
+                using var app = Start();
+
+                var flyout = new MenuFlyout();
+                var target = new Border { ContextFlyout = flyout };
+                var window = new Window { Content = target };
+                window.Show();
+
+                Assert.True(CreatePeer(target).ShowContextMenu());
+                Assert.True(flyout.IsOpen);
+            }
+
+            [Fact]
+            public void Opens_ContextFlyout_Of_Ancestor()
+            {
+                using var app = Start();
+
+                var flyout = new MenuFlyout();
+                var target = new Border();
+                var window = new Window { Content = new Panel { ContextFlyout = flyout, Children = { target } } };
+                window.Show();
+
+                Assert.True(CreatePeer(target).ShowContextMenu());
+                Assert.True(flyout.IsOpen);
+            }
+
+            [Fact]
+            public void Raises_ContextRequested()
+            {
+                using var app = Start();
+
+                var target = new Border();
+                var window = new Window { Content = target };
+                window.Show();
+                var peer = CreatePeer(target);
+
+                Assert.False(peer.ShowContextMenu());
+
+                target.ContextRequested += (_, e) => e.Handled = true;
+
+                Assert.True(peer.ShowContextMenu());
+            }
+
+            private static IDisposable Start()
+                => UnitTestApplication.Start(TestServices.StyledWindow.With(
+                    keyboardDevice: () => new KeyboardDevice(),
+                    windowingPlatform: new MockWindowingPlatform(null, x => MockWindowingPlatform.CreatePopupMock(x).Object)));
+        }
+
+        public class HasContextMenu : ScopedTestBase
+        {
+            [Fact]
+            public void False_Without_ContextRequested_Handler()
+            {
+                var target = new Border();
+                var parent = new Panel { Children = { target } };
+
+                Assert.False(GetHasContextMenu(target));
+                Assert.False(GetHasContextMenu(parent));
+            }
+
+            [Fact]
+            public void True_With_ContextMenu()
+            {
+                var target = new Border { ContextMenu = new ContextMenu() };
+
+                Assert.True(GetHasContextMenu(target));
+            }
+
+            [Fact]
+            public void True_With_ContextFlyout()
+            {
+                var target = new Border { ContextFlyout = new MenuFlyout() };
+
+                Assert.True(GetHasContextMenu(target));
+            }
+
+            [Fact]
+            public void True_With_ContextRequested_Handler()
+            {
+                var target = new Border();
+                target.ContextRequested += (_, _) => { };
+
+                Assert.True(GetHasContextMenu(target));
+            }
+
+            [Fact]
+            public void True_With_ContextRequested_Handler_On_Ancestor()
+            {
+                var target = new Border();
+                var parent = new Panel { Children = { target } };
+                parent.ContextRequested += (_, _) => { };
+
+                Assert.True(GetHasContextMenu(target));
+            }
+
+            private static bool GetHasContextMenu(Control control)
+                => ((ControlAutomationPeer)CreatePeer(control)).HasContextMenu;
         }
 
         private static AutomationPeer CreatePeer(Control control)

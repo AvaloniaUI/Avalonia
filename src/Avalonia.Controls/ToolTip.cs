@@ -410,8 +410,8 @@ namespace Avalonia.Controls
             }
             else if (control.GetValue(ToolTipProperty) is { } toolTip)
             {
-                toolTip.AdornedControl = null;
                 toolTip.Close();
+                toolTip.AdornedControl = null;
             }
         }
 
@@ -446,9 +446,14 @@ namespace Avalonia.Controls
                 _popup.Bind(Popup.HorizontalOffsetProperty, control.GetBindingObservable(HorizontalOffsetProperty)),
                 _popup.Bind(Popup.VerticalOffsetProperty, control.GetBindingObservable(VerticalOffsetProperty)),
                 _popup.Bind(Popup.PlacementProperty, control.GetBindingObservable(PlacementProperty)),
-                _popup.Bind(Popup.CustomPopupPlacementCallbackProperty, control.GetBindingObservable(CustomPopupPlacementCallbackProperty)),
-                _popup.Bind(Popup.ShouldUseOverlayLayerProperty, control.GetBindingObservable(ShouldUseOverlayLayerProperty))
+                _popup.Bind(Popup.CustomPopupPlacementCallbackProperty, control.GetBindingObservable(CustomPopupPlacementCallbackProperty))
             });
+
+            // No binding: the popup only reads ShouldUseOverlayLayer when it opens
+            if (control.IsSet(ShouldUseOverlayLayerProperty))
+                _popup.ShouldUseOverlayLayer = GetShouldUseOverlayLayer(control);
+            else
+                _popup.ClearValue(Popup.ShouldUseOverlayLayerProperty);
 
             _popup.PlacementTarget = control;
             _popup.SetPopupParent(control);
@@ -459,7 +464,7 @@ namespace Avalonia.Controls
         private void Close()
         {
             if (AdornedControl is { } adornedControl
-                && GetIsOpen(adornedControl))
+                && _popup?.IsOpen == true)
             {
                 var args = new RoutedEventArgs(ToolTipClosingEvent);
                 adornedControl.RaiseEvent(args);
