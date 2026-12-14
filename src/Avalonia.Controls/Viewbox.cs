@@ -1,4 +1,5 @@
-﻿using Avalonia.Media;
+﻿using Avalonia.LogicalTree;
+using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Metadata;
 
@@ -122,6 +123,34 @@ namespace Avalonia.Controls
                     _containerVisual.TemplatedParent = templatedParent;
                 }
             }
+        }
+
+        /// <inheritdoc />
+        protected override void OnAttachedToLogicalTree(LogicalTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToLogicalTree(e);
+            ReattachContainer();
+        }
+
+        /// <inheritdoc />
+        protected override void OnDetachedFromLogicalTree(LogicalTreeAttachmentEventArgs e)
+        {
+            base.OnDetachedFromLogicalTree(e);
+            ReattachContainer();
+        }
+
+        /// <summary>
+        /// The container hosts the child as a visual child only (#8122): it never appears in
+        /// <see cref="StyledElement.LogicalChildren"/>, so the logical tree traversal that runs the
+        /// styling lifecycle skips it, and styles applied to it through the measure pass never get
+        /// torn down (leaving activators subscribed to ancestors' <c>Classes</c>). Re-setting its
+        /// logical parent whenever the Viewbox enters or leaves the logical tree runs that lifecycle
+        /// on the container too.
+        /// </summary>
+        private void ReattachContainer()
+        {
+            ((ISetLogicalParent)_containerVisual).SetParent(null);
+            ((ISetLogicalParent)_containerVisual).SetParent(this);
         }
 
         /// <inheritdoc />

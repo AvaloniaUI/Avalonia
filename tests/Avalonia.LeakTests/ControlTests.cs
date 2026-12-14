@@ -1119,6 +1119,53 @@ namespace Avalonia.LeakTests
             }
         }
 
+        [ReleaseFact]
+        public void Viewbox_Is_Freed_When_Style_Selects_By_Ancestor_Class()
+        {
+            using (Start())
+            {
+                static WeakReference Run()
+                {
+                    var window = new Window
+                    {
+                        Styles =
+                        {
+                            new Style(x => x.OfType<Border>().Class("host").Descendant().Is<Control>())
+                            {
+                                Setters = { new Setter(Control.OpacityProperty, 0.5) }
+                            }
+                        },
+                        Content = new Border
+                        {
+                            Classes = { "host" },
+                            Child = new Viewbox { Child = new TextBlock { Text = "hello" } }
+                        }
+                    };
+
+                    window.Show();
+
+                    // Do a layout and make sure that the Viewbox and its container are added to
+                    // the visual tree and styled.
+                    window.LayoutManager.ExecuteInitialLayoutPass();
+                    var border = Assert.IsType<Border>(window.Presenter!.Child);
+                    var viewbox = Assert.IsType<Viewbox>(border.Child);
+
+                    // Remove the Viewbox while the host stays in the tree.
+                    border.Child = null;
+                    window.LayoutManager.ExecuteLayoutPass();
+
+                    return new WeakReference(viewbox);
+                }
+
+                var weakViewbox = Run();
+                Assert.True(weakViewbox.IsAlive);
+
+                CollectGarbage();
+
+                Assert.False(weakViewbox.IsAlive);
+            }
+        }
+
         private static FuncControlTemplate CreateWindowTemplate()
         {
             return new FuncControlTemplate<Window>((parent, scope) =>

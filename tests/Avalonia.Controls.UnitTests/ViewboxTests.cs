@@ -4,6 +4,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.UnitTests;
 using Avalonia.VisualTree;
 using Xunit;
@@ -269,6 +270,43 @@ namespace Avalonia.Controls.UnitTests
             var newPresenter = Assert.IsType<ContentPresenter>(child.GetVisualParent());
             Assert.NotSame(oldPresenter, newPresenter);
             Assert.Same(root, child.GetVisualRoot());
+        }
+
+        [Fact]
+        public void Detached_Viewbox_Drops_Ancestor_Class_Subscription()
+        {
+            // Issue #23208: the Viewbox container is not a logical child of the Viewbox (#8122),
+            // so the logical-tree teardown skipped it and its activators stayed subscribed to an
+            // ancestor's Classes, keeping the removed Viewbox alive.
+            using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+            var host = new Border { Classes = { "host" } };
+            var viewbox = new Viewbox { Child = new TextBlock { Text = "hello" } };
+            host.Child = viewbox;
+
+            var window = new Window
+            {
+                Styles =
+                {
+                    new Style(x => x.OfType<Border>().Class("host").Descendant().Is<Control>())
+                    {
+                        Setters = { new Setter(Control.OpacityProperty, 0.5) }
+                    }
+                },
+                Content = host,
+            };
+
+            window.Show();
+            window.LayoutManager.ExecuteInitialLayoutPass();
+
+            // The container is styled through the measure pass, subscribing to the host's Classes
+            // through the style's ancestor selector.
+            Assert.NotEqual(0, host.Classes.ListenerCount);
+
+            host.Child = null;
+            window.LayoutManager.ExecuteLayoutPass();
+
+            Assert.Equal(0, host.Classes.ListenerCount);
         }
 
         private class TestTemplatedControl : Avalonia.Controls.Primitives.TemplatedControl
