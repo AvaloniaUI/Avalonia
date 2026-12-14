@@ -41,8 +41,12 @@ class WSurface : IPersistentWaylandObject, IWSurface, IWaylandFramebufferSurface
     public WSurface(WaylandWorker worker)
     {
         Worker = worker;
-        worker.PostOob(() => worker.RegisterPersistentObject(this));
     }
+
+    /// <summary>
+    /// Hands the surface to the Wayland thread. Must be called once, after the object is fully constructed.
+    /// </summary>
+    public void Register() => Worker.PostOob(() => Worker.RegisterPersistentObject(this));
 
     /// <summary>
     /// Destroys this surface and unregisters it from the worker.
@@ -299,6 +303,13 @@ class WSurface : IPersistentWaylandObject, IWSurface, IWaylandFramebufferSurface
             WlSurface!.SetBufferScale(Math.Max(1, (int)Math.Ceiling(sceneInfo.Scaling)));
 
         _frameCallback = WlSurface!.Frame(new FrameListener(this));
+    }
+
+    internal void OnBufferAttachAborted()
+    {
+        // A callback staged before a failed EGL swap will never be committed.
+        _frameCallback?.Dispose();
+        _frameCallback = null;
     }
 
     class FrameListener(WSurface p) : WlCallback.Listener

@@ -425,6 +425,13 @@ namespace Avalonia
         };
 
         /// <summary>
+        /// Enables partial presentation when supported by the rendering backend.
+        /// Currently supported with <see cref="X11RenderingMode.Egl"/>.
+        /// When <c>null</c>, uses the platform default, which is currently disabled.
+        /// </summary>
+        public bool? UsePartialPresentation { get; set; }
+
+        /// <summary>
         /// Embeds popups to the window when set to true. The default value is false.
         /// </summary>
         public bool OverlayPopups { get; set; }
@@ -468,6 +475,16 @@ namespace Avalonia
         /// </remarks>
         public bool EnableSessionManagement { get; set; } = 
             Environment.GetEnvironmentVariable("AVALONIA_X11_USE_SESSION_MANAGEMENT") != "0";
+
+        /// <summary>
+        /// Gets or sets the program name reported to the X session manager.
+        /// Only used when <see cref="EnableSessionManagement"/> is true.
+        /// </summary>
+        /// <remarks>
+        /// Session managers may use this name to identify the application, for example if it's blocking a logout.
+        /// When <c>null</c> or empty, the name of the entry assembly is used, or the process' name if unavailable.
+        /// </remarks>
+        public string? SessionManagementProgramName { get; set; }
 
         /// <summary>
         /// Render directly on the UI thread instead of using a dedicated render thread.

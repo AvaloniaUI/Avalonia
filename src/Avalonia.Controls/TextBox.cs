@@ -677,6 +677,12 @@ namespace Avalonia.Controls
 
                     case TextMutationKind.ExternalReplacement:
                     default:
+                        // A delayed TwoWay binding echoes the edited text back outside SetTextCore.
+                        if (string.Equals(Text, value, StringComparison.Ordinal))
+                        {
+                            break;
+                        }
+
                         ClearUndoRedo();
                         _needsUndoRedoSnapshotAfterTextChange = true;
                         break;
@@ -1632,20 +1638,7 @@ namespace Avalonia.Controls
 
                             if (!DeleteSelection())
                             {
-                                var characterHit = _presenter.GetNextCharacterHit(LogicalDirection.Backward);
-
-                                var backspacePosition = characterHit.FirstCharacterIndex + characterHit.TrailingLength;
-
-                                var lineIndex = _presenter.TextLayout.GetLineIndexFromCharacterIndex(caretIndex, true);
-
-                                var backspaceCharacterHit = _presenter.TextLayout.TextLines[lineIndex]
-                                    .GetBackspaceCaretCharacterHit(new CharacterHit(caretIndex));
-
-                                if (backspaceCharacterHit.FirstCharacterIndex > backspacePosition &&
-                                    backspaceCharacterHit.FirstCharacterIndex < caretIndex)
-                                {
-                                    backspacePosition = backspaceCharacterHit.FirstCharacterIndex;
-                                }
+                                var backspacePosition = TextSegmentation.BackspaceStart(caretIndex, text);
 
                                 if (caretIndex != backspacePosition)
                                 {
@@ -2751,7 +2744,7 @@ namespace Avalonia.Controls
                 if (MaxLines > 0 && double.IsNaN(Height))
                 {
                     var fontSize = FontSize;
-                    var typeface = new Typeface(FontFamily, FontStyle, FontWeight, FontStretch);
+                    var typeface = new Typeface(FontFamily, FontStyle, FontWeight, FontStretch, FontVariations);
                     var paragraphProperties = TextLayout.CreateTextParagraphProperties(typeface, fontSize, null, default, default, null, default, LineHeight, default, FontFeatures);
                     var textLayout = new TextLayout(new LineTextSource(MaxLines), paragraphProperties);
                     var verticalSpace = GetVerticalSpaceBetweenScrollViewerAndPresenter();
@@ -2767,7 +2760,7 @@ namespace Avalonia.Controls
                 if (MinLines > 0 && double.IsNaN(Height))
                 {
                     var fontSize = FontSize;
-                    var typeface = new Typeface(FontFamily, FontStyle, FontWeight, FontStretch);
+                    var typeface = new Typeface(FontFamily, FontStyle, FontWeight, FontStretch, FontVariations);
                     var paragraphProperties = TextLayout.CreateTextParagraphProperties(typeface, fontSize, null, default, default, null, default, LineHeight, default, FontFeatures);
                     var textLayout = new TextLayout(new LineTextSource(MinLines), paragraphProperties);
                     var verticalSpace = GetVerticalSpaceBetweenScrollViewerAndPresenter();

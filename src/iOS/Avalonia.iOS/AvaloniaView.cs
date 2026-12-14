@@ -249,7 +249,7 @@ namespace Avalonia.iOS
             public double RenderScaling => _view.ContentScaleFactor;
             public IPlatformRenderSurface[] Surfaces { get; set; } = [];
             public Action<RawInputEventArgs>? Input { get; set; }
-            public Action<Rect>? Paint { get; set; }
+            public Action<ITopLevelImpl.PaintOptions?>? Paint { get; set; }
             public Action<Size, WindowResizeReason>? Resized { get; set; }
             public Action<double>? ScalingChanged { get; set; }
             public Action<WindowTransparencyLevel>? TransparencyLevelChanged { get; set; }
@@ -453,6 +453,12 @@ namespace Avalonia.iOS
                     _input.ResetTouches();
                     _accessWrapper.Dispose();
                     _topLevel.Dispose();
+
+                    // The render target is gone; release the layer wrapper now rather than at the next GC.
+                    if (Layer is CAMetalLayer metalLayer)
+                    {
+                        metalLayer.Dispose();
+                    }
                 }
             }
 

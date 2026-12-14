@@ -61,7 +61,7 @@ public enum Win32CompositionMode
     /// Render Avalonia to a texture inside the Windows.UI.Composition tree.
     /// </summary>
     /// <remarks>
-    /// Supported on Windows 10 build 17134 and above. Ignored on other versions.
+    /// Supported on Windows 10 build 18362 (version 1903) and above. Ignored on other versions.
     /// This is recommended option, as it allows window acrylic effects and high refresh rate rendering.<br/>
     /// Can only be applied with <see cref="Win32PlatformOptions.RenderingMode"/>=<see cref="Win32RenderingMode.AngleEgl"/>.
     /// </remarks>
@@ -133,6 +133,17 @@ public class Win32PlatformOptions
     {
         Win32CompositionMode.WinUIComposition, Win32CompositionMode.DirectComposition, Win32CompositionMode.RedirectionSurface
     };
+
+    /// <summary>
+    /// When <see cref="CompositionMode"/> resolves to <see cref="Win32CompositionMode.WinUIComposition"/> or
+    /// <see cref="Win32CompositionMode.DirectComposition"/>, render into a DXGI flip-model swapchain attached
+    /// as composition visual content instead of a composition drawing surface.
+    /// This allows DWM to use optimized presentation modes (independent flip) for fullscreen windows
+    /// and reduces latency, at the cost of every window owning two full-size buffers and, on the
+    /// WinUI composition path, looser visual synchronization during interactive resize.
+    /// The default value is null, which lets the framework decide (currently: disabled).
+    /// </summary>
+    public bool? UseCompositionSwapChain { get; set; }
 
     /// <summary>
     /// When <see cref="CompositionMode"/> is set to <see cref="Win32CompositionMode.WinUIComposition"/>, create rounded corner blur brushes

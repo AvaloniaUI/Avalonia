@@ -1,10 +1,7 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.ComponentModel;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls.Embedding;
-using Avalonia.Input;
 using Avalonia.Platform;
 using Avalonia.VisualTree;
 
@@ -12,12 +9,14 @@ namespace Avalonia.Controls.Automation.Peers
 {
     public class EmbeddableControlRootAutomationPeer : ContentControlAutomationPeer, IEmbeddedRootProvider, IRootProvider
     {
-        private Control? _focus;
+        private readonly AutomationRootFocusTracker _focusTracker;
 
         public EmbeddableControlRootAutomationPeer(EmbeddableControlRoot owner) : base(owner)
         {
+            _focusTracker = new AutomationRootFocusTracker(owner, () => FocusChanged?.Invoke(this, EventArgs.Empty));
+
             if (owner.IsVisible)
-                StartTrackingFocus();
+                _focusTracker.Start();
             else
                 owner.Opened += OnOpened;
             owner.Closed += OnClosed;
@@ -29,7 +28,7 @@ namespace Avalonia.Controls.Automation.Peers
 
         public event EventHandler? FocusChanged;
 
-        public AutomationPeer? GetFocus() => _focus is object ? GetOrCreate(_focus) : null;
+        public AutomationPeer? GetFocus() => _focusTracker.Focus is { } focus ? GetOrCreate(focus) : null;
 
         public AutomationPeer? GetPeerFromPoint(Point p)
         {
@@ -42,55 +41,16 @@ namespace Avalonia.Controls.Automation.Peers
             return peer;
         }
 
-        private void StartTrackingFocus()
-        {
-            if (KeyboardDevice.Instance is not null)
-            {
-                KeyboardDevice.Instance.PropertyChanged += KeyboardDevicePropertyChanged;
-                OnFocusChanged(KeyboardDevice.Instance.FocusedElement);
-            }
-        }
-
-        private void StopTrackingFocus()
-        {
-            if (KeyboardDevice.Instance is not null)
-                KeyboardDevice.Instance.PropertyChanged -= KeyboardDevicePropertyChanged;
-        }
-
-        private void OnFocusChanged(IInputElement? focus)
-        {
-            var oldFocus = _focus;
-            var c = focus as Control;
-            
-            _focus = Owner.IsVisualAncestorOf(c) ? c : null;
-
-            if (_focus != oldFocus)
-            {
-                var peer = _focus is object ?
-                    _focus == Owner ? this :
-                    GetOrCreate(_focus) : null;
-                FocusChanged?.Invoke(this, EventArgs.Empty);
-            }
-        }
-
-        private void KeyboardDevicePropertyChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            if (e.PropertyName == nameof(KeyboardDevice.FocusedElement))
-            {
-                OnFocusChanged(KeyboardDevice.Instance!.FocusedElement);
-            }
-        }
-
         private void OnOpened(object? sender, EventArgs e)
         {
             Owner.Opened -= OnOpened;
-            StartTrackingFocus();
+            _focusTracker.Start();
         }
 
         private void OnClosed(object? sender, EventArgs e)
         {
             Owner.Closed -= OnClosed;
-            StopTrackingFocus();
+            _focusTracker.Stop();
         }
 
         private protected override Visual? GetVisualParent() => null;

@@ -82,6 +82,7 @@ namespace Avalonia.Win32
             s_options = options;
 
             SetDpiAwareness();
+            KeyboardLayoutTable.Prepare();
 
             Dispatcher.InitializeUIThreadDispatcher(s_instance._dispatcher);
             
@@ -178,6 +179,7 @@ namespace Avalonia.Win32
             {
                 Screen?.OnChanged();
                 UpdateTimerFps();
+                DirectX.DxgiConnection.DisplaysChanged();
             }
 
             if (msg == (uint)WindowsMessage.WM_SETTINGCHANGE)

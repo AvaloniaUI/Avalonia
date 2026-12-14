@@ -73,6 +73,30 @@ namespace Avalonia.Controls.UnitTests
             Assert.Equal(1, subscribers.Length);
         }
 
+        [Fact]
+        public void IsCollectionChanging_Stays_True_After_Reentrant_Change()
+        {
+            var source = new AvaloniaList<string> { "foo" };
+            var target = ItemsSourceView.GetOrCreate(source);
+            var reentered = false;
+            bool? isChangingAfterReentrantChange = null;
+
+            target.CollectionChanged += (s, e) =>
+            {
+                if (reentered)
+                    return;
+
+                reentered = true;
+                source.Add("baz");
+                isChangingAfterReentrantChange = target.IsCollectionChanging;
+            };
+
+            source.Add("bar");
+
+            Assert.True(isChangingAfterReentrantChange);
+            Assert.False(target.IsCollectionChanging);
+        }
+
         private class InvalidCollection : INotifyCollectionChanged, IEnumerable<string>
         {
             public event NotifyCollectionChangedEventHandler? CollectionChanged { add { } remove { } }

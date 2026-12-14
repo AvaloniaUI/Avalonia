@@ -425,7 +425,7 @@
       </Style>
     </Style>
 
-    <Style Selector="^:open:overlay, ^:open:inline">
+    <Style Selector="^:open:overlay, ^:open:inline, ^:compactoverlay, ^:compactinline">
       <Style Selector="^ /template/ Panel#PART_PaneRoot">
         <Style.Animations>
           <Animation IterationCount="1"

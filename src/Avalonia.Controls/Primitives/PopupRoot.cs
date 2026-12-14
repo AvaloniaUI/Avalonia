@@ -34,7 +34,6 @@ namespace Avalonia.Controls.Primitives
         private Size _popupSize;
         private Thickness _childMargin;
         private bool _needsUpdate;
-        private bool _hasInitialPosition;
 
         /// <summary>
         /// Initializes static members of the <see cref="PopupRoot"/> class.
@@ -125,13 +124,28 @@ namespace Avalonia.Controls.Primitives
 
         public TopLevel ParentTopLevel { get; }
 
+        /// <summary>
+        /// Gets a value indicating whether the popup descends from the specified top-level,
+        /// either directly or through its chain of parent top-levels.
+        /// </summary>
+        /// <param name="topLevel">The top-level.</param>
+        internal bool IsDescendantOf(TopLevel topLevel)
+        {
+            for (var parent = ParentTopLevel; parent is not null; parent = (parent as PopupRoot)?.ParentTopLevel)
+            {
+                if (parent == topLevel)
+                    return true;
+            }
+
+            return false;
+        }
+
         public override IReadOnlyList<Popup> OpenedPopups => (Parent as Popup)?.OpenedPopups ?? [];
 
         /// <inheritdoc/>
         public void Dispose()
         {
             PlatformImpl?.Dispose();
-            _hasInitialPosition = false;
             EnsureClosed();
         }
 
@@ -215,18 +229,8 @@ namespace Avalonia.Controls.Primitives
                 reposition = true;
             }
 
-            if (_hasInitialPosition && _popupPositionRequest?.Placement == PlacementMode.Pointer)
-            {
-                reposition = false;
-            }
-
             if (reposition)
             {
-                if (_popupPositionRequest != null)
-                {
-                    _hasInitialPosition = true;
-                }
-
                 _needsUpdate = true;
                 UpdatePosition();
             }
