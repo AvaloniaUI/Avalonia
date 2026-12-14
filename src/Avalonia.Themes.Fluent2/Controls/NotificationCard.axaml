@@ -17,7 +17,7 @@
       <StaticResource x:Key="NotificationCardErrorSeverityBackground" ResourceKey="SystemFillColorCriticalBackgroundBrush" />
       <StaticResource x:Key="NotificationCardWarningSeverityBackground" ResourceKey="SystemFillColorCautionBackgroundBrush" />
       <StaticResource x:Key="NotificationCardSuccessSeverityBackground" ResourceKey="SystemFillColorSuccessBackgroundBrush" />
-      <StaticResource x:Key="NotificationCardInformationalSeverityBackground" ResourceKey="SystemFillColorAttentionBackgroundBrush" />
+      <StaticResource x:Key="NotificationCardInformationalSeverityBackground" ResourceKey="SystemFillColorSolidAttentionBackgroundBrush" />
       <StaticResource x:Key="NotificationCardErrorSeverityIconBackground" ResourceKey="SystemFillColorCriticalBrush" />
       <StaticResource x:Key="NotificationCardWarningSeverityIconBackground" ResourceKey="SystemFillColorCautionBrush" />
       <StaticResource x:Key="NotificationCardSuccessSeverityIconBackground" ResourceKey="SystemFillColorSuccessBrush" />
@@ -36,7 +36,7 @@
       <StaticResource x:Key="NotificationCardErrorSeverityBackground" ResourceKey="SystemFillColorCriticalBackgroundBrush" />
       <StaticResource x:Key="NotificationCardWarningSeverityBackground" ResourceKey="SystemFillColorCautionBackgroundBrush" />
       <StaticResource x:Key="NotificationCardSuccessSeverityBackground" ResourceKey="SystemFillColorSuccessBackgroundBrush" />
-      <StaticResource x:Key="NotificationCardInformationalSeverityBackground" ResourceKey="SystemFillColorAttentionBackgroundBrush" />
+      <StaticResource x:Key="NotificationCardInformationalSeverityBackground" ResourceKey="SystemFillColorSolidAttentionBackgroundBrush" />
       <StaticResource x:Key="NotificationCardErrorSeverityIconBackground" ResourceKey="SystemFillColorCriticalBrush" />
       <StaticResource x:Key="NotificationCardWarningSeverityIconBackground" ResourceKey="SystemFillColorCautionBrush" />
       <StaticResource x:Key="NotificationCardSuccessSeverityIconBackground" ResourceKey="SystemFillColorSuccessBrush" />

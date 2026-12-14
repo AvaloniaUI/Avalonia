@@ -88,6 +88,7 @@ class WaylandWorkerClient
     public WaylandSurfaceCreateResult<WXdgTopLevelProxy> CreateTopLevelHandle(WXdgTopLevelEventSinkProxy sink)
     {
         var topLevel = new WXdgTopLevel(_worker, sink);
+        topLevel.Register();
         var proxy = new WXdgTopLevelProxy(topLevel, Marshaller);
         return new WaylandSurfaceCreateResult<WXdgTopLevelProxy>(
             Proxy: proxy,
@@ -109,6 +110,7 @@ class WaylandWorkerClient
         WXdgShellSurfaceProxy parent)
     {
         var popup = new WXdgPopup(_worker, sink, (WXdgShellSurface)parent.ProxyTarget);
+        popup.Register();
         var proxy = new WXdgPopupProxy(popup, Marshaller);
         // Popups don't currently surface a "basic init" task to the UI
         // side: the UI driver waits on the first OnPopupConfigure delivered

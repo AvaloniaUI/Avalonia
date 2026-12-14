@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace Avalonia.X11
 {
-    internal static unsafe class SMLib
+    internal static unsafe partial class SMLib
     {
         private const string LibSm = "libSM.so.6";
 
@@ -57,6 +57,27 @@ namespace Avalonia.X11
         public static extern IntPtr SmcSetErrorHandler(
             IntPtr handler
         );
+
+        [LibraryImport(LibSm)]
+        public static partial void SmcSetProperties(IntPtr smcConn, int numProps, [In] SmProp*[] props);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct SmPropValue
+        {
+            public int Length;
+            public IntPtr Value;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct SmProp
+        {
+            public byte* Name;
+            public byte* Type;
+            public int NumVals;
+            public SmPropValue* Vals;
+        }
+
+        public const byte SmRestartNever = 3;
 
         public enum SmDialogValue
         {

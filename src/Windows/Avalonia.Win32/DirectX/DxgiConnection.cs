@@ -33,6 +33,11 @@ namespace Avalonia.Win32.DirectX
 
         private IDXGIOutput? _output;
 
+        // The monitor each render target last drew on, and how many targets are on each monitor.
+        private readonly Dictionary<DxgiRenderTarget, IntPtr> _targetMonitors = new();
+        private readonly Dictionary<IntPtr, int> _activeMonitors = new();
+        private volatile bool _reselectOutput;
+
         private Stopwatch? _stopwatch;
         private const string LogArea = "DXGI";
 
@@ -97,6 +102,12 @@ namespace Avalonia.Win32.DirectX
 
                     lock (_syncLock)
                     {
+                        if (_reselectOutput)
+                        {
+                            _reselectOutput = false;
+                            GetBestOutputToVWaitOn();
+                        }
+
                         if (_output is not null)
                         {
                             try
@@ -130,59 +141,135 @@ namespace Avalonia.Win32.DirectX
             }
         }
 
-        // Note: Defining best as display with highest refresh rate on 
-        private void GetBestOutputToVWaitOn()
+        internal void SetTargetMonitor(DxgiRenderTarget target, IntPtr monitor)
         {
-            double highestRefreshRate = 0.0d;
-
-            // IDXGIFactory Guid: [Guid("7B7166EC-21C7-44AE-B21A-C9AE321AE369")]
-            Guid factoryGuid = MicroComRuntime.GetGuidFor(typeof(IDXGIFactory));
-            CreateDXGIFactory(ref factoryGuid, out var factPointer);
-
-            using var fact = MicroComRuntime.CreateProxyFor<IDXGIFactory>(factPointer, true);
-
-            void* adapterPointer = null;
-
-            ushort adapterIndex = 0;
-
-            Dictionary<HMONITOR /*MonitorHandler*/, uint /*Frequency*/> monitorFrequencies = GetAllMonitorFrequencies();
-
-            // this looks odd, but that's just how one enumerates adapters in DXGI 
-            while (fact.EnumAdapters(adapterIndex, &adapterPointer) == 0)
+            lock (_targetMonitors)
             {
-                using var adapter = MicroComRuntime.CreateProxyFor<IDXGIAdapter>(adapterPointer, true);
-                void* outputPointer = null;
-                ushort outputIndex = 0;
-                while (adapter.EnumOutputs(outputIndex, &outputPointer) == 0)
+                if (_targetMonitors.TryGetValue(target, out var previous))
                 {
-                    using var output = MicroComRuntime.CreateProxyFor<IDXGIOutput>(outputPointer, true);
-                    DXGI_OUTPUT_DESC outputDesc = output.Desc;
-
-                    var hMonitor = new HMONITOR(outputDesc.Monitor.Value);
-
-                    var frequency =
-                        monitorFrequencies.TryGetValue(hMonitor, out uint frequencyValue) ?
-                            frequencyValue :
-                            highestRefreshRate;
-
-                    if (highestRefreshRate < frequency)
-                    {
-                        // ooh I like this output! 
-                        if (_output is not null)
-                        {
-                            _output.Dispose();
-                            _output = null;
-                        }
-                        _output = MicroComRuntime.CloneReference(output);
-                        highestRefreshRate = frequency;
-                    }
-                    // and then increment index to move onto the next monitor 
-                    outputIndex++;
+                    if (previous == monitor)
+                        return;
+                    RemoveActiveMonitor(previous);
                 }
-                // and then increment index to move onto the next display adapater
-                adapterIndex++;
+
+                _targetMonitors[target] = monitor;
+                _activeMonitors.TryGetValue(monitor, out var count);
+                _activeMonitors[monitor] = count + 1;
+                if (count == 0)
+                    _reselectOutput = true;
+            }
+        }
+
+        internal void RemoveTarget(DxgiRenderTarget target)
+        {
+            lock (_targetMonitors)
+            {
+                if (_targetMonitors.Remove(target, out var monitor))
+                    RemoveActiveMonitor(monitor);
+            }
+        }
+
+        private void RemoveActiveMonitor(IntPtr monitor)
+        {
+            var count = _activeMonitors[monitor] - 1;
+            if (count > 0)
+            {
+                _activeMonitors[monitor] = count;
+                return;
             }
 
+            _activeMonitors.Remove(monitor);
+            _reselectOutput = true;
+        }
+
+        internal static void DisplaysChanged()
+        {
+            if (AvaloniaLocator.Current.GetService<IWindowsSurfaceFactory>() is DxgiConnection connection)
+                connection._reselectOutput = true;
+        }
+
+        // Selects the output with the highest refresh rate among the monitors that windows render on.
+        // All outputs are candidates while no window renders, or when none of those monitors has an output.
+        private void GetBestOutputToVWaitOn()
+        {
+            HashSet<IntPtr> activeMonitors;
+            lock (_targetMonitors)
+                activeMonitors = new HashSet<IntPtr>(_activeMonitors.Keys);
+
+            _output?.Dispose();
+            _output = null;
+
+            IDXGIOutput? bestActiveOutput = null;
+            IDXGIOutput? bestOutput = null;
+            uint bestActiveRefreshRate = 0;
+            uint bestRefreshRate = 0;
+
+            try
+            {
+                // IDXGIFactory Guid: [Guid("7B7166EC-21C7-44AE-B21A-C9AE321AE369")]
+                Guid factoryGuid = MicroComRuntime.GetGuidFor(typeof(IDXGIFactory));
+                CreateDXGIFactory(ref factoryGuid, out var factPointer);
+
+                using var fact = MicroComRuntime.CreateProxyFor<IDXGIFactory>(factPointer, true);
+
+                void* adapterPointer = null;
+
+                ushort adapterIndex = 0;
+
+                Dictionary<HMONITOR /*MonitorHandler*/, uint /*Frequency*/> monitorFrequencies = GetAllMonitorFrequencies();
+
+                // this looks odd, but that's just how one enumerates adapters in DXGI
+                while (fact.EnumAdapters(adapterIndex, &adapterPointer) == 0)
+                {
+                    using var adapter = MicroComRuntime.CreateProxyFor<IDXGIAdapter>(adapterPointer, true);
+                    void* outputPointer = null;
+                    ushort outputIndex = 0;
+                    while (adapter.EnumOutputs(outputIndex, &outputPointer) == 0)
+                    {
+                        using var output = MicroComRuntime.CreateProxyFor<IDXGIOutput>(outputPointer, true);
+                        DXGI_OUTPUT_DESC outputDesc = output.Desc;
+
+                        var hMonitor = new HMONITOR(outputDesc.Monitor.Value);
+
+                        var frequency = monitorFrequencies.TryGetValue(hMonitor, out uint frequencyValue) ? frequencyValue : 0;
+
+                        if (bestRefreshRate < frequency)
+                        {
+                            bestOutput?.Dispose();
+                            bestOutput = MicroComRuntime.CloneReference(output);
+                            bestRefreshRate = frequency;
+                        }
+
+                        if (bestActiveRefreshRate < frequency && activeMonitors.Contains((IntPtr)outputDesc.Monitor.Value))
+                        {
+                            bestActiveOutput?.Dispose();
+                            bestActiveOutput = MicroComRuntime.CloneReference(output);
+                            bestActiveRefreshRate = frequency;
+                        }
+
+                        // and then increment index to move onto the next monitor
+                        outputIndex++;
+                    }
+                    // and then increment index to move onto the next display adapater
+                    adapterIndex++;
+                }
+            }
+            catch
+            {
+                bestActiveOutput?.Dispose();
+                bestOutput?.Dispose();
+                throw;
+            }
+
+            if (bestActiveOutput is not null)
+            {
+                bestOutput?.Dispose();
+                _output = bestActiveOutput;
+            }
+            else
+            {
+                _output = bestOutput;
+            }
         }
 
         private unsafe Dictionary<HMONITOR /*MonitorHandler*/, uint /*Frequency*/> GetAllMonitorFrequencies()

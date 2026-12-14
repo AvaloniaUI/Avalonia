@@ -13,6 +13,7 @@ on:
 jobs:
   bot:
     name: Contribution Bot
+    if: github.repository == 'AvaloniaUI/Avalonia'
     uses: AvaloniaUI/Avalonia.ContributionBot/.github/workflows/contribution-bot.yml@v1
     with:
       client-id: ${{ vars.CONTRIBUTION_BOT_CLIENT_ID }}
@@ -21,5 +22,6 @@ jobs:
       cla-url: https://github.com/AvaloniaUI/Avalonia/blob/main/CLA.md
       introduction-url: https://github.com/AvaloniaUI/Avalonia/discussions/new?category=introductions
       closed-label: not-vouched
+      team-label: team
     secrets:
       private-key: ${{ secrets.CONTRIBUTION_BOT_PRIVATE_KEY }}
