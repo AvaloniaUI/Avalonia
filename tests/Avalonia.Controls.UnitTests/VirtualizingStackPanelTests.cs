@@ -2225,6 +2225,77 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Theory]
+        [InlineData(0d)]
+        [InlineData(0.5d)]
+        public void Jumping_To_Start_Of_List_Reuses_Existing_Containers(double bufferFactor)
+        {
+            using var app = App();
+
+            var (target, scroll, itemsControl) = CreateTarget(bufferFactor: bufferFactor);
+            var containers = new HashSet<Control>(target.GetRealizedContainers()!);
+            var initialCount = containers.Count;
+
+            itemsControl.ContainerPrepared += (_, e) => containers.Add(e.Container);
+
+            scroll.Offset = new Vector(0, 500);
+            Layout(target);
+            scroll.Offset = new Vector(0, 0);
+            Layout(target);
+
+            Assert.Equal(0, target.FirstRealizedIndex);
+            Assert.Equal(initialCount, containers.Count);
+        }
+
+        [Theory]
+        [InlineData(Orientation.Vertical, 0d)]
+        [InlineData(Orientation.Vertical, 0.5d)]
+        [InlineData(Orientation.Horizontal, 0d)]
+        [InlineData(Orientation.Horizontal, 0.5d)]
+        public void Repeated_Jumps_To_Start_Keep_Container_Counts_Bounded(Orientation orientation, double bufferFactor)
+        {
+            using var app = App();
+
+            var vertical = orientation == Orientation.Vertical;
+            var template = new FuncDataTemplate<object>((_, _) => new Canvas
+            {
+                Width = vertical ? 100 : 10,
+                Height = vertical ? 10 : 100,
+            });
+            var (target, scroll, itemsControl) = CreateTarget(
+                itemTemplate: template,
+                orientation: orientation,
+                bufferFactor: bufferFactor);
+            var containers = new HashSet<Control>(target.GetRealizedContainers()!);
+            var initialCount = containers.Count;
+            var prepared = 0;
+            var cleared = 0;
+
+            itemsControl.ContainerPrepared += (_, e) =>
+            {
+                containers.Add(e.Container);
+                ++prepared;
+            };
+            itemsControl.ContainerClearing += (_, _) => ++cleared;
+
+            for (var cycle = 0; cycle < 5; ++cycle)
+            {
+                scroll.Offset = vertical ? new Vector(0, 500) : new Vector(500, 0);
+                Layout(target);
+                Assert.NotEqual(0, target.FirstRealizedIndex);
+                Assert.Equal(initialCount, target.GetRealizedContainers()!.Count());
+                Assert.Equal(initialCount, containers.Count);
+
+                scroll.Offset = default;
+                Layout(target);
+                Assert.Equal(0, target.FirstRealizedIndex);
+                Assert.Equal(initialCount, target.GetRealizedContainers()!.Count());
+                Assert.Equal(initialCount, containers.Count);
+                Assert.Equal(initialCount * 2 * (cycle + 1), prepared);
+                Assert.Equal(prepared, cleared);
+            }
+        }
+
+        [Theory]
         [InlineData(Orientation.Vertical)]
         [InlineData(Orientation.Horizontal)]
         public void Scrolling_To_Start_After_Jump_Places_Elements_At_Their_Measured_Positions(Orientation orientation)
