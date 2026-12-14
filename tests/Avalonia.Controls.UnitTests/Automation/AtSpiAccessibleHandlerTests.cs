@@ -60,6 +60,30 @@ namespace Avalonia.Controls.UnitTests.Automation
         }
 
         [Fact]
+        public async Task Exposes_Password_Text_Role_For_Masked_TextBox()
+        {
+            var control = new TextBox { PasswordChar = '*' };
+            await using var server = new AtSpiServer();
+            var handler = CreateHandler(control, server);
+
+            Assert.Equal((uint)AtSpiRole.PasswordText, await handler.GetRoleAsync());
+            Assert.Equal("password text", await handler.GetRoleNameAsync());
+        }
+
+        [Theory]
+        [InlineData('\0', false)]
+        [InlineData('*', true)]
+        public async Task Exposes_Entry_Role_For_Unmasked_TextBox(char passwordChar, bool revealPassword)
+        {
+            var control = new TextBox { PasswordChar = passwordChar, RevealPassword = revealPassword };
+            await using var server = new AtSpiServer();
+            var handler = CreateHandler(control, server);
+
+            Assert.Equal((uint)AtSpiRole.Entry, await handler.GetRoleAsync());
+            Assert.Equal("entry", await handler.GetRoleNameAsync());
+        }
+
+        [Fact]
         public async Task Exposes_List_Position_And_Size()
         {
             var control = new ListBoxItem();
@@ -72,6 +96,18 @@ namespace Avalonia.Controls.UnitTests.Automation
             Assert.Equal("3", attributes["posinset"]);
             Assert.Equal("10", attributes["setsize"]);
             Assert.Equal((uint)AtSpiRole.ListItem, await handler.GetRoleAsync());
+        }
+
+        [Fact]
+        public async Task Exposes_List_Position_And_Size_Provided_By_Peer()
+        {
+            var peer = new PositionedItemAutomationPeer(new ListBoxItem(), 4213, 100000);
+            await using var server = new AtSpiServer();
+            var handler = new AtSpiAccessibleHandler(server, server.GetOrCreateNode(peer));
+            var attributes = await handler.GetAttributesAsync();
+
+            Assert.Equal("4213", attributes["posinset"]);
+            Assert.Equal("100000", attributes["setsize"]);
         }
 
         [Theory]
@@ -238,6 +274,13 @@ namespace Avalonia.Controls.UnitTests.Automation
         {
             var peer = ControlAutomationPeer.CreatePeerForElement(control);
             return new AtSpiAccessibleHandler(server, server.GetOrCreateNode(peer));
+        }
+
+        private sealed class PositionedItemAutomationPeer(ListBoxItem owner, int positionInSet, int sizeOfSet)
+            : ListItemAutomationPeer(owner)
+        {
+            protected override int GetPositionInSetCore() => positionInSet;
+            protected override int GetSizeOfSetCore() => sizeOfSet;
         }
     }
 }

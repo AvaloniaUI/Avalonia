@@ -191,7 +191,8 @@ namespace Avalonia.X11
             if (_useRenderWindow)
             {
                 var renderValueMask = SetWindowValuemask.BorderPixel | SetWindowValuemask.BitGravity |
-                                      SetWindowValuemask.WinGravity | SetWindowValuemask.BackingStore;
+                                      SetWindowValuemask.WinGravity | SetWindowValuemask.BackingStore |
+                                      SetWindowValuemask.BackPixel;
                 // A window with a non-default visual must be created with a matching colormap, otherwise X11
                 // raises BadMatch. This is required by nvidia when a custom visual is selected for the EGL config.
                 if (visualInfo != null)
@@ -669,7 +670,12 @@ namespace Avalonia.X11
                                 : new Vector(-1, 0);
                     ScheduleInput(new RawMouseWheelEventArgs(_mouse, (ulong)ev.ButtonEvent.time.ToInt64(),
                         _inputRoot, new Point(ev.ButtonEvent.x, ev.ButtonEvent.y), delta,
-                        ev.ButtonEvent.state.ToRawInputModifiers()), ref ev);
+                        ev.ButtonEvent.state.ToRawInputModifiers())
+                    {
+                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                            KnownPointerWheelPlatformDeltaFormats.X11,
+                            delta, PointerWheelPlatformDeltaUnit.Detents)
+                    }, ref ev);
                 }
                 
             }

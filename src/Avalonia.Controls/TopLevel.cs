@@ -130,6 +130,7 @@ namespace Avalonia.Controls
         private Border? _transparencyFallbackBorder;
         private VisualLayerManager? _visualLayerManager;
         private TargetWeakEventSubscriber<TopLevel, ResourcesChangedEventArgs>? _resourcesChangesSubscriber;
+        private readonly TargetWeakEventSubscriber<TopLevel, AvaloniaPropertyChangedEventArgs> _backgroundBrushSubscriber;
         private IStorageProvider? _storageProvider;
         private Screens? _screens;
         private List<Popup>? _openedPopups;
@@ -268,6 +269,12 @@ namespace Avalonia.Controls
             {
                 PlatformImpl?.SetFrameThemeVariant((PlatformThemeVariant?)variant);
             });
+
+            _backgroundBrushSubscriber = new TargetWeakEventSubscriber<TopLevel, AvaloniaPropertyChangedEventArgs>(
+                this, static (target, _, _, _) => target.UpdateRenderBackground());
+            SubscribeToBackgroundBrush(Background);
+            SubscribeToBackgroundBrush(TransparencyBackgroundFallback);
+            UpdateRenderBackground();
 
             ClientSize = impl.ClientSize;
 
@@ -435,6 +442,47 @@ namespace Avalonia.Controls
         /// could not be retrieved.
         /// </returns>
         public IPlatformHandle? TryGetPlatformHandle() => PlatformImpl?.Handle;
+
+        private void SubscribeToBackgroundBrush(IBrush? brush)
+        {
+            if (brush is AvaloniaObject brushObject)
+                WeakEvents.AvaloniaPropertyChanged.Subscribe(brushObject, _backgroundBrushSubscriber);
+        }
+
+        private void UnsubscribeFromBackgroundBrush(IBrush? brush)
+        {
+            if (brush is AvaloniaObject brushObject)
+                WeakEvents.AvaloniaPropertyChanged.Unsubscribe(brushObject, _backgroundBrushSubscriber);
+        }
+
+        private void UpdateRenderBackground()
+        {
+            var color = BrushColor(Background);
+            if (_transparencyFallbackBorder != null && ActualTransparencyLevel == WindowTransparencyLevel.None)
+                color = BlendOver(color, BrushColor(TransparencyBackgroundFallback));
+            Renderer.CompositionTarget.BackgroundColor = color;
+        }
+
+        private static Color BrushColor(IBrush? brush)
+        {
+            if (brush is not ISolidColorBrush solid)
+                return default;
+            var color = solid.Color;
+            return Color.FromArgb((byte)Math.Round(color.A * Math.Clamp(solid.Opacity, 0, 1)), color.R, color.G, color.B);
+        }
+
+        private static Color BlendOver(Color top, Color bottom)
+        {
+            if (top.A == 255 || bottom.A == 0)
+                return top;
+            var topAlpha = top.A / 255.0;
+            var bottomAlpha = bottom.A / 255.0 * (1 - topAlpha);
+            var alpha = topAlpha + bottomAlpha;
+            if (alpha <= 0)
+                return default;
+            byte Channel(byte t, byte b) => (byte)Math.Round((t * topAlpha + b * bottomAlpha) / alpha);
+            return Color.FromArgb((byte)Math.Round(alpha * 255), Channel(top.R, bottom.R), Channel(top.G, bottom.G), Channel(top.B, bottom.B));
+        }
 
         private protected void CreatePlatformImplBinding<TValue>(StyledProperty<TValue> property, Action<TValue> onValue)
         {
@@ -643,6 +691,15 @@ namespace Avalonia.Controls
             {
                 InvalidateChildInsetsPadding();
             }
+            else if (change.Property == BackgroundProperty || change.Property == TransparencyBackgroundFallbackProperty)
+            {
+                UnsubscribeFromBackgroundBrush(change.GetOldValue<IBrush?>());
+                if (!_isClosed)
+                {
+                    SubscribeToBackgroundBrush(change.GetNewValue<IBrush?>());
+                    UpdateRenderBackground();
+                }
+            }
             else if (_platformImplBindings.TryGetValue(change.Property, out var bindingAction))
             {
                 bindingAction();
@@ -734,6 +791,8 @@ namespace Avalonia.Controls
 
             LayoutManager.Dispose();
             _platformImplBindings.Clear();
+            UnsubscribeFromBackgroundBrush(Background);
+            UnsubscribeFromBackgroundBrush(TransparencyBackgroundFallback);
             _openedPopups = null;
         }
 
@@ -786,6 +845,7 @@ namespace Avalonia.Controls
             ActualTransparencyLevel = transparencyLevel;
             Renderer.CompositionTarget.TransparencyLevel =
                 ToCompositionTransparencyLevel(transparencyLevel);
+            UpdateRenderBackground();
         }
 
         private void HandlePlatformSpecificSceneInfoChanged(object? sceneInfo)
