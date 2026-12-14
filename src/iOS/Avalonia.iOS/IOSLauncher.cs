@@ -10,9 +10,10 @@ internal class IOSLauncher : DefaultLauncher
 {
     protected override Task<bool> LaunchUriCoreAsync(Uri uri)
     {
-        if (UIApplication.SharedApplication.CanOpenUrl(uri))
+        var nsUrl = new NSUrl(uri.AbsoluteUri);
+        if (UIApplication.SharedApplication.CanOpenUrl(nsUrl))
         {
-            return UIApplication.SharedApplication.OpenUrlAsync(uri, new UIApplicationOpenUrlOptions());
+            return UIApplication.SharedApplication.OpenUrlAsync(nsUrl, new UIApplicationOpenUrlOptions());
         }
 
         return Task.FromResult(false);
