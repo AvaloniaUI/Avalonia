@@ -254,24 +254,19 @@ internal abstract partial class WindowBaseImpl : IWindowBaseImpl
             if (HandleDragDropPostDispatch(args))
                 return;
 
-            if (!args.Handled && args is RawKeyEventArgs { KeyText: { } text, Type: RawKeyEventType.KeyDown } && IsPrintableText(text))
+            if (!args.Handled && args is RawKeyEventArgs { KeyText: { } text, Type: RawKeyEventType.KeyDown } && FilterControlChars(text) is string filtered)
             {
-                Parent.Input?.Invoke(new RawTextInputEventArgs(Keyboard, args.Timestamp, InputRoot, text));
+                Parent.Input?.Invoke(new RawTextInputEventArgs(Keyboard, args.Timestamp, InputRoot, filtered));
             }
         }
 
-        private static bool IsPrintableText(string text)
+        private static string? FilterControlChars(string? text)
         {
-            if (text.Length == 0)
-                return false;
-
-            foreach (var rune in text.EnumerateRunes())
-            {
-                if (Rune.IsControl(rune))
-                    return false;
-            }
-            return true;
+            if (text is { Length: 1 } && (text[0] < ' ' || text[0] == 0x7f)) // Control codes or DEL
+                return null;
+            return text;
         }
+
         /// <summary>
         /// Lets a derived sink intercept input before it reaches the framework.
         /// Used by <see cref="WindowImpl.Sink"/> for title-bar move and edge resize chrome.
