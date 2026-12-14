@@ -215,10 +215,8 @@ namespace Avalonia.Controls
                 // - Vertical layouts: U = vertical, V = horizontal
                 var viewport = CalculateMeasureViewport(orientation, items);
 
-                // If the viewport is disjunct then we can recycle everything, unless the anchor was forced
-                // to the start of the list: realizing from item 0 reuses the elements still in range.
-                if (viewport.viewportIsDisjunct &&
-                    !(viewport.anchorIndex == 0 && MathUtilities.IsZero(viewport.anchorU)))
+                // If the viewport is disjunct then we can recycle everything.
+                if (viewport.viewportIsDisjunct)
                     _realizedElements.RecycleAllElements(_recycleElement);
 
                 // Do the measure, creating/recycling elements as necessary to fill the viewport. Don't
@@ -761,6 +759,16 @@ namespace Avalonia.Controls
             // Check if the anchor element is not within the currently realized elements.
             var disjunct = anchorIndex < _realizedElements.FirstIndex ||
                 anchorIndex > _realizedElements.LastIndex;
+
+            // A forced start anchor can precede realized elements that still intersect the viewport.
+            if (disjunct && MathUtilities.IsZero(viewportStart) &&
+                !(_scrollToIndex >= 0 && _scrollToElement is not null) && _realizedElements.Count > 0)
+            {
+                var start = _realizedElements.StartU;
+                var end = _realizedElements.GetElementU(_realizedElements.LastIndex) +
+                    _realizedElements.SizeU[_realizedElements.Count - 1];
+                disjunct = !(start < viewportEnd && end > viewportStart);
+            }
 
             return new MeasureViewport
             {
