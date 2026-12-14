@@ -5,23 +5,15 @@ using Avalonia.Platform.Storage;
 
 namespace Avalonia.Browser.Storage;
 
-internal class BrowserLauncher : ILauncher
+internal class BrowserLauncher : DefaultLauncher
 {
-    public Task<bool> LaunchUriAsync(Uri uri)
+    protected override Task<bool> LaunchUriCoreAsync(Uri uri)
     {
-        _ = uri ?? throw new ArgumentNullException(nameof(uri));
-
-        if (uri.IsAbsoluteUri)
-        {
-            return Task.FromResult(NavigationHelper.WindowOpen(uri.AbsoluteUri, "_blank"));
-        }
-        return Task.FromResult(false);
+        return Task.FromResult(NavigationHelper.WindowOpen(uri.AbsoluteUri, "_blank"));
     }
 
-    public Task<bool> LaunchFileAsync(IStorageItem storageItem)
+    protected override Task<bool> LaunchFileCoreAsync(IStorageItem storageItem)
     {
-        _ = storageItem ?? throw new ArgumentNullException(nameof(storageItem));
-
         return Task.FromResult(false);
     }
 }
