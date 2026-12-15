@@ -46,11 +46,11 @@ namespace Avalonia.Base.UnitTests.Media.Fonts
         }
 
         [Theory]
-        [InlineData(0x09)]   // control characters sit below the symbol range
+        [InlineData(0x09)]   // no glyph at U+F009
         [InlineData(0x1F)]
         [InlineData(0x100)]  // above Latin-1
         [InlineData(0x2022)]
-        public void Code_Points_Outside_Latin1_Printable_Range_Are_Not_Remapped(int codePoint)
+        public void Code_Points_Without_A_Symbol_Glyph_Are_Not_Mapped(int codePoint)
         {
             var map = CreateSymbolTypeface().CharacterToGlyphMap;
 
@@ -64,7 +64,7 @@ namespace Avalonia.Base.UnitTests.Media.Fonts
         {
             // A Unicode (3,1) subtable that happens to map U+F041 must not make 'A' resolve to it.
             var font = SyntheticFont.FromAsset(SyntheticFont.Assets.InterRegular)
-                .Replace("cmap", BuildRangeCmap(encodingId: 1, 0xF041, 0xF041, FirstSymbolGlyph));
+                .ReplaceCmapWithRange(encodingId: 1, 0xF041, 0xF041, FirstSymbolGlyph);
 
             var map = font.TryCreateGlyphTypeface()!.CharacterToGlyphMap;
 
@@ -74,9 +74,9 @@ namespace Avalonia.Base.UnitTests.Media.Fonts
         }
 
         [Fact]
-        public void Symbol_Page_Comes_From_The_High_Byte_Of_First_Char_Index()
+        public void Symbol_Font_Without_A_Space_Glyph_Keeps_Its_Codes_Aligned()
         {
-            // Like Marlett: no space glyph, so usFirstCharIndex is U+F030, yet '0' is still encoded at U+F030.
+            // Like Marlett: the lowest code is U+F030, which is the glyph of '0'.
             var map = CreateSymbolTypeface(0xF030, 0xF0FF).CharacterToGlyphMap;
 
             Assert.Equal(FirstSymbolGlyph, map[0xF030]);
@@ -87,80 +87,40 @@ namespace Avalonia.Base.UnitTests.Media.Fonts
         }
 
         [Fact]
-        public void Symbol_Glyphs_In_Another_Page_Resolve_From_That_Page()
+        public void Symbol_Glyphs_Outside_The_F000_Page_Are_Not_Aliased()
         {
+            // HarfBuzz only looks at U+F000..U+F0FF, so resolving another page would promise glyphs that
+            // shaping does not produce.
             var map = CreateSymbolTypeface(0xF120, 0xF1FF).CharacterToGlyphMap;
 
             Assert.Equal(FirstSymbolGlyph, map[0xF120]);
-            Assert.Equal(map[0xF120], map[' ']);
-            Assert.Equal(map[0xF141], map['A']);
-            Assert.True(map.TryGetGlyph(0xB7, out var glyph));
-            Assert.Equal(map[0xF1B7], glyph);
+            Assert.Equal(0, map[' ']);
+            Assert.False(map.ContainsGlyph('A'));
         }
 
         [Fact]
-        public void Symbol_Font_Without_OS2_Table_Resolves_From_The_F000_Page()
+        public void Only_Codes_Resolved_Through_The_F000_Page_Are_Symbol_Aliases()
         {
-            var font = SyntheticFont.FromAsset(SyntheticFont.Assets.InterRegular)
-                .Replace("cmap", BuildRangeCmap(encodingId: 0, FirstSymbolCode, LastSymbolCode, FirstSymbolGlyph))
-                .Remove("OS/2");
+            var map = CreateSymbolTypeface(0xF030, 0xF0FF).CharacterToGlyphMap;
 
-            var map = font.TryCreateGlyphTypeface()!.CharacterToGlyphMap;
-
-            Assert.Equal(FirstSymbolGlyph, map[' ']);
-            Assert.Equal(map[0xF041], map['A']);
+            Assert.True(map.IsSymbolAlias('A'));
+            Assert.False(map.IsSymbolAlias(0xF041)); // mapped directly
+            Assert.False(map.IsSymbolAlias(' '));    // no glyph at all
+            Assert.False(map.IsSymbolAlias(0x2022));
         }
 
         internal static GlyphTypeface CreateSymbolTypeface() => CreateSymbolTypeface(FirstSymbolCode, LastSymbolCode);
 
         internal static GlyphTypeface CreateSymbolTypeface(int firstCode, int lastCode)
         {
-            // usFirstCharIndex sits at offset 64 of the OS/2 table and is set to the lowest mapped code,
-            // as symbol fonts do.
             var font = SyntheticFont.FromAsset(SyntheticFont.Assets.InterRegular)
-                .Replace("cmap", BuildRangeCmap(encodingId: 0, firstCode, lastCode, FirstSymbolGlyph))
-                .PatchUInt16("OS/2", 64, (ushort)firstCode);
+                .ReplaceCmapWithRange(encodingId: 0, firstCode, lastCode, FirstSymbolGlyph);
 
             var typeface = font.TryCreateGlyphTypeface();
 
             Assert.NotNull(typeface);
 
             return typeface!;
-        }
-
-        /// <summary>
-        /// Builds a cmap with a single Windows-platform Format-4 subtable mapping
-        /// [<paramref name="firstCode"/>, <paramref name="lastCode"/>] to consecutive glyphs
-        /// starting at <paramref name="firstGlyph"/>.
-        /// </summary>
-        private static byte[] BuildRangeCmap(int encodingId, int firstCode, int lastCode, int firstGlyph)
-        {
-            // Two segments: the range and the mandatory terminal [0xFFFF, 0xFFFF]. Glyphs come
-            // from idDelta (idRangeOffset = 0), so there is no glyphIdArray. Total length 32.
-            var subtable = new BigEndianBuffer()
-                .UInt16(4)        // format
-                .UInt16(32)       // length
-                .UInt16(0)        // language
-                .UInt16(4)        // segCountX2 (segCount = 2)
-                .UInt16(4)        // searchRange
-                .UInt16(1)        // entrySelector
-                .UInt16(0)        // rangeShift
-                .UInt16(lastCode).UInt16(0xFFFF)                    // endCode[2]
-                .UInt16(0)                                          // reservedPad
-                .UInt16(firstCode).UInt16(0xFFFF)                   // startCode[2]
-                .UInt16((firstGlyph - firstCode) & 0xFFFF).UInt16(1) // idDelta[2]
-                .UInt16(0).UInt16(0)                                // idRangeOffset[2]
-                .ToArray();
-
-            var cmap = new BigEndianBuffer();
-            cmap.UInt16(0);                  // version
-            cmap.UInt16(1);                  // numTables
-            cmap.UInt16(3);                  // platformID = Windows
-            cmap.UInt16((ushort)encodingId); // 0 = Symbol, 1 = Unicode BMP
-            cmap.UInt32(12);                 // offset: header(4) + one EncodingRecord(8)
-            cmap.Bytes(subtable);
-
-            return cmap.ToArray();
         }
     }
 }
