@@ -9,7 +9,9 @@ using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Threading;
 using Avalonia.UnitTests;
 using Avalonia.VisualTree;
@@ -1256,6 +1258,159 @@ public class DrawerPageTests
 
             dp.DrawerIcon = new EllipseGeometry { Rect = new Rect(0, 0, 20, 20) };
             Assert.NotNull(dp.DrawerIcon);
+        }
+
+        [Theory]
+        [InlineData(DrawerLayoutBehavior.Overlay, DrawerPlacement.Left, false, "PART_PaneIconPresenter")]
+        [InlineData(DrawerLayoutBehavior.Overlay, DrawerPlacement.Left, true, "PART_CompactPaneIconPresenter")]
+        [InlineData(DrawerLayoutBehavior.Overlay, DrawerPlacement.Bottom, false, "PART_BottomPaneIconPresenter")]
+        [InlineData(DrawerLayoutBehavior.Split, DrawerPlacement.Left, false, "PART_PaneIconPresenter")]
+        [InlineData(DrawerLayoutBehavior.Split, DrawerPlacement.Left, true, "PART_CompactPaneIconPresenter")]
+        [InlineData(DrawerLayoutBehavior.CompactOverlay, DrawerPlacement.Left, false, "PART_CompactPaneIconPresenter")]
+        [InlineData(DrawerLayoutBehavior.CompactInline, DrawerPlacement.Bottom, false, "PART_CompactPaneIconPresenter")]
+        public void Control_DrawerIcon_Is_Shown_By_Pane_Button_In_View(
+            DrawerLayoutBehavior layout,
+            DrawerPlacement placement,
+            bool isOpen,
+            string presenterName)
+        {
+            var icon = new Border();
+            var target = IconPresentersTarget.Create(icon);
+            target.Page.DrawerLayoutBehavior = layout;
+            target.Page.DrawerPlacement = placement;
+            target.Page.IsOpen = isOpen;
+            target.Root.ExecuteInitialLayoutPass();
+
+            target.AssertIconOwner(icon, presenterName);
+        }
+
+        [Fact]
+        public void Control_DrawerIcon_Moves_To_Top_Bar_When_Pane_Toggle_Is_Hidden()
+        {
+            var icon = new Border();
+            var target = IconPresentersTarget.Create(icon);
+            target.Page.DrawerLayoutBehavior = DrawerLayoutBehavior.Split;
+            target.Page.IsOpen = true;
+            target.Root.ExecuteInitialLayoutPass();
+
+            target.PaneToggle.IsVisible = false;
+
+            target.AssertIconOwner(icon, "PART_PaneIconPresenter");
+        }
+
+        [Fact]
+        public void Replaced_Control_DrawerIcon_Leaves_Its_Presenter()
+        {
+            var oldIcon = new Border();
+            var target = IconPresentersTarget.Create(oldIcon);
+            target.Root.ExecuteInitialLayoutPass();
+
+            var icon = new Border();
+            target.Page.DrawerIcon = icon;
+
+            Assert.Null(oldIcon.GetVisualParent());
+            target.AssertIconOwner(icon, "PART_PaneIconPresenter");
+        }
+
+        [Fact]
+        public void Value_DrawerIcon_Replacing_Control_Is_Shown_By_Every_Presenter()
+        {
+            var oldIcon = new Border();
+            var target = IconPresentersTarget.Create(oldIcon);
+            target.Root.ExecuteInitialLayoutPass();
+
+            var template = new FuncDataTemplate<Geometry>((_, _) => new PathIcon());
+            var icon = new EllipseGeometry { Rect = new Rect(0, 0, 10, 10) };
+            target.Page.DrawerIconTemplate = template;
+            target.Page.DrawerIcon = icon;
+
+            Assert.Null(oldIcon.GetVisualParent());
+            Assert.All(target.Presenters, x =>
+            {
+                Assert.Same(icon, x.Content);
+                Assert.Same(template, x.ContentTemplate);
+            });
+        }
+
+        [Fact]
+        public void Control_DrawerIcon_Moves_To_Presenter_Of_New_Template()
+        {
+            var icon = new Border();
+            var target = IconPresentersTarget.Create(icon);
+            target.Root.ExecuteInitialLayoutPass();
+
+            target.ApplyNewTemplate();
+            target.Root.LayoutManager.ExecuteLayoutPass();
+
+            target.AssertIconOwner(icon, "PART_PaneIconPresenter");
+        }
+
+        private sealed class IconPresentersTarget
+        {
+            public required DrawerPage Page { get; init; }
+            public required TestRoot Root { get; init; }
+            public ToggleButton PaneToggle { get; private set; } = null!;
+            public List<ContentPresenter> Presenters { get; } = new();
+
+            public static IconPresentersTarget Create(object icon)
+            {
+                var page = new DrawerPage { DrawerIcon = icon };
+                var target = new IconPresentersTarget { Page = page, Root = new TestRoot { Child = page } };
+
+                page.Template = target.CreateTemplate();
+                page.ApplyTemplate();
+
+                return target;
+            }
+
+            public void ApplyNewTemplate()
+            {
+                Presenters.Clear();
+                Page.Template = CreateTemplate();
+                Page.ApplyTemplate();
+            }
+
+            public void AssertIconOwner(Control icon, string presenterName)
+            {
+                Assert.Equal(3, Presenters.Count);
+                Assert.All(Presenters, x => Assert.Equal(x.Name == presenterName ? icon : null, x.Content));
+                Assert.Same(Presenters.Single(x => x.Name == presenterName), icon.GetVisualParent());
+            }
+
+            private FuncControlTemplate<DrawerPage> CreateTemplate()
+            {
+                return new FuncControlTemplate<DrawerPage>((_, scope) =>
+                {
+                    PaneToggle = new ToggleButton
+                    {
+                        Name = "PART_CompactPaneToggle",
+                        Content = CreateIconPresenter("PART_CompactPaneIconPresenter", scope),
+                    }.RegisterInNameScope(scope);
+
+                    return new StackPanel
+                    {
+                        Children =
+                        {
+                            PaneToggle,
+                            CreateIconPresenter("PART_PaneIconPresenter", scope),
+                            CreateIconPresenter("PART_BottomPaneIconPresenter", scope),
+                        }
+                    };
+                });
+            }
+
+            private ContentPresenter CreateIconPresenter(string name, INameScope scope)
+            {
+                var presenter = new ContentPresenter
+                {
+                    Name = name,
+                    [~ContentPresenter.ContentProperty] = new TemplateBinding(DrawerPage.DrawerIconProperty),
+                    [~ContentPresenter.ContentTemplateProperty] = new TemplateBinding(DrawerPage.DrawerIconTemplateProperty),
+                }.RegisterInNameScope(scope);
+
+                Presenters.Add(presenter);
+                return presenter;
+            }
         }
     }
 
