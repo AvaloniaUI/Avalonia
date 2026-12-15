@@ -2506,6 +2506,42 @@ namespace Avalonia.Controls.UnitTests
             Assert.Null(presenter.PreeditText);
         }
 
+        [Fact]
+        public void Touch_Tap_During_Composition_Ends_Composition()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var (textBox, _, presenter, client) = CreateComposingTextBox("abcdef", 2, "xyz");
+            var resetRequested = 0;
+            client.ResetRequested += (_, _) => resetRequested++;
+
+            var touch = new TouchTestHelper();
+            touch.Tap(textBox, GetPointForCombinedPosition(presenter, textBox, 7));
+
+            Assert.Equal(4, textBox.CaretIndex);
+            Assert.Null(presenter.PreeditText);
+            Assert.Equal(1, resetRequested);
+        }
+
+        [Fact]
+        public void Right_Clicking_At_Composition_Start_Ends_Composition()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var (textBox, topLevel, presenter, client) = CreateComposingTextBox("abcdef", 2, "xyz");
+            var resetRequested = 0;
+            client.ResetRequested += (_, _) => resetRequested++;
+
+            var point = GetPointForCombinedPosition(presenter, topLevel, 2);
+            var mouse = new MouseTestHelper();
+            mouse.Down(textBox, MouseButton.Right, point);
+            mouse.Up(textBox, MouseButton.Right, point);
+
+            Assert.Equal(2, textBox.CaretIndex);
+            Assert.Null(presenter.PreeditText);
+            Assert.Equal(1, resetRequested);
+        }
+
         private static (TextBox, TestTopLevel, TextPresenter, TextInputMethodClient) CreateComposingTextBox(
             string text, int caretIndex, string preeditText)
         {

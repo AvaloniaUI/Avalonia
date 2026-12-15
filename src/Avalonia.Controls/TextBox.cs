@@ -1776,7 +1776,7 @@ namespace Avalonia.Controls
                 var position = e.PointerEventArgs.GetPosition(_presenter);
                 var selectionStart = SelectionStart;
                 var selectionEnd = SelectionEnd;
-                _presenter.MoveCaretToPoint(position);
+                MoveCaretToPoint(position);
                 var caretIndex = _presenter.CaretIndex;
                 var isInSelection = selectionStart != selectionEnd &&
                     caretIndex >= selectionStart && caretIndex <= selectionEnd;
@@ -1829,6 +1829,27 @@ namespace Avalonia.Controls
             }
         }
 
+        /// <summary>
+        /// Moves the caret to a pointer position in the presenter, ending any IME composition.
+        /// </summary>
+        internal void MoveCaretToPoint(Point point)
+        {
+            if (_presenter == null)
+            {
+                return;
+            }
+
+            var isComposing = !string.IsNullOrEmpty(_presenter.PreeditText);
+
+            _presenter.MoveCaretToPoint(point);
+
+            if (isComposing)
+            {
+                // The presenter dropped the preedit, so the input method must stop composing too.
+                _imClient.ResetComposition();
+            }
+        }
+
         protected override void OnPointerPressed(PointerPressedEventArgs e)
         {
             if (_presenter == null)
@@ -1852,15 +1873,8 @@ namespace Avalonia.Controls
                     _presenter.TextSelectionHandleCanvas?.Hide();
                     _currentClickCount = e.ClickCount;
                     var point = e.GetPosition(_presenter);
-                    var isComposing = !string.IsNullOrEmpty(_presenter.PreeditText);
 
-                    _presenter.MoveCaretToPoint(point);
-
-                    if (isComposing)
-                    {
-                        // The click dropped the preedit, so the input method must stop composing too.
-                        _imClient.ResetComposition();
-                    }
+                    MoveCaretToPoint(point);
 
                     var caretIndex = _presenter.CaretIndex;
                     var clickToSelect = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
@@ -1910,7 +1924,7 @@ namespace Avalonia.Controls
 
                     if (_isDoubleTapped)
                     {
-                        _presenter.MoveCaretToPoint(_lastPoint);
+                        MoveCaretToPoint(_lastPoint);
                         var caretIndex = _presenter.CaretIndex;
 
                         var selectionStart = SelectionStart;
@@ -1979,7 +1993,7 @@ namespace Avalonia.Controls
 
                     var previousIndex = _presenter.CaretIndex;
 
-                    _presenter.MoveCaretToPoint(point);
+                    MoveCaretToPoint(point);
 
                     var caretIndex = _presenter.CaretIndex;
 
@@ -2020,7 +2034,7 @@ namespace Avalonia.Controls
 
                     var previousIndex = _presenter.CaretIndex;
 
-                    _presenter.MoveCaretToPoint(point);
+                    MoveCaretToPoint(point);
 
                     var caretIndex = _presenter.CaretIndex;
 
@@ -2061,7 +2075,7 @@ namespace Avalonia.Controls
                     if (_isInTouchCaretMode)
                     {
                         e.PreventGestureRecognition();
-                        _presenter.MoveCaretToPoint(point);
+                        MoveCaretToPoint(point);
                         var caretIndex = _presenter.CaretIndex;
                         SetCurrentValue(SelectionStartProperty, caretIndex);
                         SetCurrentValue(SelectionEndProperty, caretIndex);
@@ -2116,7 +2130,7 @@ namespace Avalonia.Controls
                 {
                     var point = e.GetPosition(_presenter);
 
-                    _presenter.MoveCaretToPoint(point);
+                    MoveCaretToPoint(point);
 
                     var caretIndex = _presenter.CaretIndex;
                     SetCurrentValue(CaretIndexProperty, caretIndex);
@@ -2129,7 +2143,7 @@ namespace Avalonia.Controls
             {
                 var point = e.GetPosition(_presenter);
 
-                _presenter.MoveCaretToPoint(point);
+                MoveCaretToPoint(point);
 
                 var caretIndex = _presenter.CaretIndex;
 
@@ -2152,7 +2166,7 @@ namespace Avalonia.Controls
                 // Middle-click pastes the primary selection at the click position on platforms supporting it.
                 if (!IsReadOnly && TopLevel.GetTopLevel(this)?.TryGetClipboard(ClipboardType.PrimarySelection) is { } primarySelection)
                 {
-                    _presenter.MoveCaretToPoint(e.GetPosition(_presenter));
+                    MoveCaretToPoint(e.GetPosition(_presenter));
 
                     var caretIndex = _presenter.CaretIndex;
                     SetCurrentValue(CaretIndexProperty, caretIndex);
