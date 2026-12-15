@@ -6,6 +6,7 @@ using Avalonia.Controls.Metadata;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Controls.Primitives.PopupPositioning;
+using Avalonia.Platform;
 using Avalonia.Reactive;
 using Avalonia.Styling;
 
@@ -410,8 +411,8 @@ namespace Avalonia.Controls
             }
             else if (control.GetValue(ToolTipProperty) is { } toolTip)
             {
-                toolTip.AdornedControl = null;
                 toolTip.Close();
+                toolTip.AdornedControl = null;
             }
         }
 
@@ -436,6 +437,7 @@ namespace Avalonia.Controls
                 _popup.Child = this;
                 _popup.TakesFocusFromNativeControl = false;
                 _popup.WindowManagerAddShadowHint = false;
+                _popup.Kind = PopupKind.ToolTip;
 
                 _popup.Opened += OnPopupOpened;
                 _popup.Closed += OnPopupClosed;
@@ -464,7 +466,7 @@ namespace Avalonia.Controls
         private void Close()
         {
             if (AdornedControl is { } adornedControl
-                && GetIsOpen(adornedControl))
+                && _popup?.IsOpen == true)
             {
                 var args = new RoutedEventArgs(ToolTipClosingEvent);
                 adornedControl.RaiseEvent(args);

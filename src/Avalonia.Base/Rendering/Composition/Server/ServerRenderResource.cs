@@ -60,6 +60,8 @@ internal class SimpleServerRenderResource : SimpleServerObject, IServerRenderRes
 
     public virtual void QueuedInvalidate() => _core.QueuedInvalidate(this);
     void IServerRenderResourceHost.ResourcePropertyChanged() => PropertyChanged();
+
+    internal bool UnitTestHasObserver(IServerRenderResourceObserver observer) => _core.UnitTestHasObserver(observer);
 }
 
 internal class ServerRenderResource : ServerObject, IServerRenderResourceHost, IDisposable
@@ -180,6 +182,14 @@ internal struct ServerRenderResourceCore
         if (_disposed)
             return;
         _observers.Remove(observer);
+    }
+
+    public bool UnitTestHasObserver(IServerRenderResourceObserver observer)
+    {
+        foreach (var o in _observers)
+            if (o.Key == observer)
+                return true;
+        return false;
     }
 
     public void QueuedInvalidate(IServerRenderResource self)
