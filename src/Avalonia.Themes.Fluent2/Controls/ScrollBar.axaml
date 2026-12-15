@@ -383,7 +383,7 @@
                 <RepeatButton Name="PART_LineUpButton"
                               Theme="{StaticResource FluentScrollBarLineButton}"
                               VerticalAlignment="Center"
-                              Padding="{DynamicResource ScrollBarHorizontalIncreaseMargin}"
+                              Padding="{DynamicResource ScrollBarHorizontalDecreaseMargin}"
                               Grid.Column="0"
                               Focusable="False"
                               MinHeight="{DynamicResource ScrollBarSize}"
@@ -402,7 +402,7 @@
                       <Setter Property="RenderTransform" Value="scale(0.875)"/>
                     </Style>
                   </RepeatButton.Styles>
-                  <PathIcon Data="{StaticResource CaretRightIcon}"
+                  <PathIcon Data="{StaticResource CaretLeftIcon}"
                             Classes="Arrow"
                             Width="{DynamicResource ScrollBarButtonArrowIconSize}"
                             Height="{DynamicResource ScrollBarButtonArrowIconSize}"/>
@@ -440,7 +440,7 @@
 
                 <RepeatButton Name="PART_LineDownButton"
                               Theme="{StaticResource FluentScrollBarLineButton}"
-                              Padding="{DynamicResource ScrollBarHorizontalDecreaseMargin}"
+                              Padding="{DynamicResource ScrollBarHorizontalIncreaseMargin}"
                               VerticalAlignment="Center"
                               Grid.Column="2"
                               Focusable="False"
@@ -459,7 +459,7 @@
                       <Setter Property="RenderTransform" Value="scale(0.875)"/>
                     </Style>
                   </RepeatButton.Styles>
-                  <PathIcon Data="{StaticResource CaretLeftIcon}"
+                  <PathIcon Data="{StaticResource CaretRightIcon}"
                             Classes="Arrow"
                             Width="{DynamicResource ScrollBarButtonArrowIconSize}"
                             Height="{DynamicResource ScrollBarButtonArrowIconSize}"/>
