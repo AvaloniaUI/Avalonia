@@ -113,7 +113,7 @@ namespace Avalonia.Base.UnitTests.Media.Fonts
 
         internal static GlyphTypeface CreateSymbolTypeface() => CreateSymbolTypeface(FirstSymbolCode, LastSymbolCode);
 
-        private static GlyphTypeface CreateSymbolTypeface(int firstCode, int lastCode)
+        internal static GlyphTypeface CreateSymbolTypeface(int firstCode, int lastCode)
         {
             // usFirstCharIndex sits at offset 64 of the OS/2 table and is set to the lowest mapped code,
             // as symbol fonts do.

@@ -87,6 +87,32 @@ public class HarfBuzzTextShaperTests
         }
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100)]
+    public void ShapeText_WithTabCharacter_In_Font_Without_Space_Uses_Invisible_Glyph(double incrementalTabWidth)
+    {
+        using (UnitTestApplication.Start(Services))
+        {
+            var glyphTypeface = SymbolCmapTests.CreateSymbolTypeface(0xF030, 0xF0FF);
+
+            Assert.False(glyphTypeface.CharacterToGlyphMap.ContainsGlyph(' '));
+            Assert.True(glyphTypeface.TryGetHorizontalGlyphAdvance(0, out var missingGlyphAdvance));
+
+            var options = new TextShaperOptions(glyphTypeface, 16, incrementalTabWidth: incrementalTabWidth);
+            var result = _shaper.ShapeText("\uF0B7\tA".AsMemory(), options);
+
+            var expectedAdvance = incrementalTabWidth > 0 ?
+                incrementalTabWidth :
+                4 * missingGlyphAdvance * 16.0 / glyphTypeface.Metrics.DesignEmHeight;
+
+            Assert.Equal(3, result.Length);
+            Assert.Equal(0xFFFF, result[1].GlyphIndex);
+            Assert.Equal(1, result[1].GlyphCluster);
+            Assert.Equal(expectedAdvance, result[1].GlyphAdvance, 3);
+        }
+    }
+
     [Fact]
     public void ShapeText_WithCRLF_MergesBreakPair()
     {
