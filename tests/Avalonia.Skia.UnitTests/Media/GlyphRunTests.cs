@@ -453,29 +453,6 @@ namespace Avalonia.Skia.UnitTests.Media
             return rects;
         }
 
-        /// <summary>
-        /// The text shaper emits glyph 0xFFFF, which no font can contain, for a tab in a font without a space glyph.
-        /// </summary>
-        [Fact]
-        public void Glyph_Outside_The_Font_Should_Keep_Its_Advance_And_Draw_Nothing()
-        {
-            using (Start())
-            {
-                using var missingGlyph = CreateTabRun(0);
-                using var invisibleGlyph = CreateTabRun(0xFFFF);
-
-                Assert.NotEqual(default, missingGlyph.InkBounds.Size);
-                Assert.NotEqual(default, missingGlyph.BuildGeometry().Bounds.Size);
-
-                Assert.Equal(default, invisibleGlyph.InkBounds.Size);
-                Assert.Equal(default, invisibleGlyph.BuildGeometry().Bounds.Size);
-                Assert.Equal(40, invisibleGlyph.Bounds.Width);
-            }
-
-            static GlyphRun CreateTabRun(ushort glyphIndex) =>
-                new(Typeface.Default.GlyphTypeface, 32, "\t".AsMemory(), new[] { new GlyphInfo(glyphIndex, 0, 40) });
-        }
-
         private static GlyphRun CreateGlyphRun(ShapedBuffer shapedBuffer)
         {
             return new GlyphRun(

@@ -11,6 +11,9 @@ namespace Avalonia.Media.TextFormatting
     /// </summary>
     public class TextCharacters : TextRun
     {
+        private const char Tab = '\t';
+        private const char Space = ' ';
+
         // NUL characters render nothing but must keep their position in the run. WORD JOINER (U+2060)
         // is a zero-width, default-ignorable, non-breaking filler; unlike ZERO WIDTH SPACE (U+200B)
         // it introduces no line-break opportunity, matching NUL's lack of break semantics.
@@ -367,9 +370,12 @@ namespace Avalonia.Media.TextFormatting
 
                 //Stop at the first cluster this typeface can't render. A cluster that only holds a
                 //default ignorable (a stray variation selector, say) renders nothing whichever font
-                //it lands on, so it never ends the run.
-                if (NeedsGlyph(currentCodepoint) &&
-                    !ClusterIsCovered(clusterText, currentCodepoint, glyphTypeface, requireFullCluster, allowSymbolAlias))
+                //it lands on, so it never ends the run. A tab is drawn with the space glyph, so it ends
+                //the run of a typeface that has none.
+                if (currentCodepoint.Value == Tab
+                    ? !glyphTypeface.CharacterToGlyphMap.ContainsGlyph(Space, allowSymbolAlias)
+                    : NeedsGlyph(currentCodepoint) &&
+                      !ClusterIsCovered(clusterText, currentCodepoint, glyphTypeface, requireFullCluster, allowSymbolAlias))
                 {
                     break;
                 }
@@ -424,6 +430,11 @@ namespace Avalonia.Media.TextFormatting
         private static bool ClusterIsCovered(ReadOnlySpan<char> clusterText, Codepoint firstCodepoint,
             GlyphTypeface glyphTypeface, bool requireFullCluster, bool allowSymbolAlias)
         {
+            if (firstCodepoint.Value == Tab && !glyphTypeface.CharacterToGlyphMap.ContainsGlyph(Space, allowSymbolAlias))
+            {
+                return false;
+            }
+
             var baseLength = firstCodepoint.Value > 0xFFFF ? 2 : 1;
 
             if (!requireFullCluster || clusterText.Length <= baseLength)
@@ -454,7 +465,7 @@ namespace Avalonia.Media.TextFormatting
         /// <paramref name="defaultGlyphTypeface"/> cannot render - the base for an unsupported script,
         /// or a combining mark for an otherwise-supported cluster. Keying the fallback search on this
         /// lets it find a font for the mark, not just the base. Falls back to the cluster's first
-        /// scalar when every scalar is already covered.
+        /// scalar when every scalar is already covered. A tab asks for the space it is drawn with.
         /// </summary>
         private static Codepoint GetFallbackCodepoint(ReadOnlySpan<char> text, GlyphTypeface defaultGlyphTypeface)
         {
@@ -480,7 +491,7 @@ namespace Avalonia.Media.TextFormatting
                 }
             }
 
-            return grapheme.FirstCodepoint;
+            return grapheme.FirstCodepoint.Value == Tab ? new Codepoint(Space) : grapheme.FirstCodepoint;
         }
     }
 }

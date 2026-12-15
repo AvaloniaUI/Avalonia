@@ -27,6 +27,9 @@ namespace Avalonia.Skia.UnitTests.Media.TextFormatting
         // Sorts before the text font, so the cache sweep prefers it whenever it counts as covering.
         private const string SymbolFamily = "A Symbols";
 
+        // Like Marlett, maps no space.
+        private const string NoSpaceFamily = "B Symbols Without Space";
+
         // Like an icon font, maps private-use codes only.
         private const string IconFamily = "C Icons";
 
@@ -108,6 +111,25 @@ namespace Avalonia.Skia.UnitTests.Media.TextFormatting
                 Assert.True(collection.TryMatchCharacter('B', FontStyle.Normal, FontWeight.Normal,
                     FontStretch.Normal, null, CultureInfo.InvariantCulture, out var match));
                 Assert.Contains(TextFamily, match.FontFamily.Name);
+            }
+        }
+
+        [Fact]
+        public void Tab_Falls_Back_When_The_Font_Has_No_Space()
+        {
+            using (Start())
+            {
+                Assert.Equal([(NoSpaceFamily, "0"), (TextFamily, "\t"), (NoSpaceFamily, "r")],
+                    Itemize("0\tr", NoSpaceFamily));
+            }
+        }
+
+        [Fact]
+        public void Tab_Stays_In_A_Font_That_Has_A_Space()
+        {
+            using (Start())
+            {
+                Assert.Equal([(TextFamily, "a\tb")], Itemize("a\tb", TextFamily));
             }
         }
 
@@ -199,6 +221,7 @@ namespace Avalonia.Skia.UnitTests.Media.TextFormatting
             {
                 TryAddFontSource(new Uri(TextFontAsset));
                 TryAddGlyphTypeface(CreateSymbolFont(SymbolFamily, 0xF020));
+                TryAddGlyphTypeface(CreateSymbolFont(NoSpaceFamily, 0xF030));
                 TryAddGlyphTypeface(CreateFont(IconFamily, encodingId: 1, 0xE700, 0xE7FF));
             }
 

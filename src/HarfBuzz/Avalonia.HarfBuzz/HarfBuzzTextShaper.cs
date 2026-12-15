@@ -15,9 +15,6 @@ namespace Avalonia.Harfbuzz
 {
     public class HarfBuzzTextShaper : ITextShaperImpl
     {
-        // A font holds at most 65535 glyphs, so this index is never valid and renders nothing.
-        private const ushort InvisibleGlyph = 0xFFFF;
-
         [ThreadStatic]
         private static Buffer? s_buffer;
 
@@ -99,8 +96,7 @@ namespace Avalonia.Harfbuzz
 
                 if (originalCluster < containingText.Length && containingText[originalCluster] == '\t')
                 {
-                    // Without a space glyph this yields the missing glyph, which only provides the advance.
-                    var hasSpaceGlyph = glyphTypeface.CharacterToGlyphMap.TryGetGlyph(' ', out glyphIndex);
+                    glyphIndex = glyphTypeface.CharacterToGlyphMap[' '];
 
                     if(options.IncrementalTabWidth > 0)
                     {
@@ -111,12 +107,7 @@ namespace Avalonia.Harfbuzz
                         glyphTypeface.TryGetHorizontalGlyphAdvance(glyphIndex, out var advance);
 
                         glyphAdvance = 4 * advance * textScale;
-                    }
-
-                    if (!hasSpaceGlyph)
-                    {
-                        glyphIndex = InvisibleGlyph;
-                    }
+                    }                          
                 }
 
                 shapedBuffer[i] = new Media.TextFormatting.GlyphInfo(glyphIndex, glyphCluster, glyphAdvance, glyphOffset);
