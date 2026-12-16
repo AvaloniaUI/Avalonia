@@ -1242,17 +1242,10 @@ static bool KeyboardInputSourceComposes(NSString* sourceId)
 
 - (void)raiseAccessibilityChildrenChanged
 {
-    auto changed = _accessibilityChildren ? [NSMutableSet setWithArray:_accessibilityChildren] : [NSMutableSet set];
-
     [self recalculateAccessibiltyChildren];
 
-    if (_accessibilityChildren)
-        [changed addObjectsFromArray:_accessibilityChildren];
-
-    NSAccessibilityPostNotificationWithUserInfo(
-        self,
-        NSAccessibilityLayoutChangedNotification,
-        @{ NSAccessibilityUIElementsKey: [changed allObjects]});
+    // No NSAccessibilityUIElementsKey: see -[AvnAccessibilityElement raiseChildrenChanged].
+    NSAccessibilityPostNotification(self, NSAccessibilityLayoutChangedNotification);
 }
 
 - (void)recalculateAccessibiltyChildren
