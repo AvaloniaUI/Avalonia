@@ -2225,6 +2225,106 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Theory]
+        [InlineData(Orientation.Vertical, 0d, 50, 10, true)]
+        [InlineData(Orientation.Vertical, 0.5d, 150, 20, true)]
+        [InlineData(Orientation.Vertical, 1d, 250, 30, true)]
+        [InlineData(Orientation.Vertical, 1d, 411, 31, false)]
+        [InlineData(Orientation.Horizontal, 0d, 50, 10, true)]
+        [InlineData(Orientation.Horizontal, 0.5d, 150, 20, true)]
+        [InlineData(Orientation.Horizontal, 1d, 250, 30, true)]
+        public void Returning_To_Start_Of_List_Reuses_Existing_Containers(
+            Orientation orientation, double cacheLength, double offset, int expectedPoolSize, bool expectOverlap)
+        {
+            using var app = App();
+
+            var vertical = orientation == Orientation.Vertical;
+            var template = new FuncDataTemplate<object>((_, _) => new Canvas
+            {
+                Width = vertical ? 100 : 10,
+                Height = vertical ? 10 : 100,
+            });
+            var (target, scroll, itemsControl) = CreateTarget(
+                itemTemplate: template, orientation: orientation, bufferFactor: cacheLength);
+            var lastAtStart = target.LastRealizedIndex;
+            var containers = new HashSet<Control>(target.GetRealizedContainers()!);
+            var preparations = new List<int>();
+            itemsControl.ContainerPrepared += (_, e) =>
+            {
+                containers.Add(e.Container);
+                preparations.Add(e.Index);
+            };
+
+            scroll.Offset = vertical ? new Vector(0, offset) : new Vector(offset, 0);
+            Layout(target);
+            var first = target.FirstRealizedIndex;
+            Assert.True(first > 0);
+            Assert.Equal(expectedPoolSize, containers.Count);
+
+            var overlapping = new List<(int Index, Control Container)>();
+            for (var i = first; i <= Math.Min(lastAtStart, target.LastRealizedIndex); ++i)
+            {
+                var container = target.ContainerFromIndex(i);
+                Assert.NotNull(container);
+                overlapping.Add((i, container));
+            }
+
+            Assert.Equal(expectOverlap, overlapping.Count > 0);
+            preparations.Clear();
+
+            scroll.Offset = default;
+            Layout(target);
+            Assert.Equal(0, target.FirstRealizedIndex);
+            Assert.Equal(expectedPoolSize, containers.Count);
+            foreach (var (index, container) in overlapping)
+            {
+                Assert.Same(container, target.ContainerFromIndex(index));
+                Assert.DoesNotContain(index, preparations);
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Returning_To_Start_Measures_A_Changed_Offscreen_Prefix(bool shrink)
+        {
+            using var app = App();
+
+            var items = Enumerable.Range(0, 100).Select(i => new ItemWithHeight(i)).ToList();
+            var (target, scroll, _) = CreateTarget(items: items, itemTemplate: CanvasWithHeightTemplate);
+
+            scroll.Offset = new Vector(0, 50);
+            Layout(target);
+            Assert.Equal(5, target.FirstRealizedIndex);
+            // This container is outside the old coordinates of the start viewport.
+            Assert.Equal(100, target.ContainerFromIndex(10)!.Bounds.Top);
+
+            for (var i = 0; i < 5; ++i)
+                items[i].Height = (shrink ? 2 : 20) + (i * 2);
+
+            scroll.Offset = default;
+            Layout(target);
+
+            Assert.Equal(0, target.FirstRealizedIndex);
+            Assert.Equal(shrink, target.LastRealizedIndex >= 10);
+            var realized = new HashSet<Control>();
+            var position = 0d;
+            var index = 0;
+            while (position < 100)
+            {
+                var container = target.ContainerFromIndex(index);
+                Assert.NotNull(container);
+                Assert.True(realized.Add(container));
+                Assert.Same(items[index], Assert.IsAssignableFrom<ContentPresenter>(container).Content);
+                Assert.Equal(position, container.Bounds.Top);
+                Assert.Equal(items[index].Height, container.Bounds.Height);
+                position += items[index].Height;
+                ++index;
+            }
+
+            Assert.Equal(index - 1, target.LastRealizedIndex);
+        }
+
+        [Theory]
         [InlineData(0d)]
         [InlineData(0.5d)]
         public void Jumping_To_Start_Of_List_Reuses_Existing_Containers(double bufferFactor)
