@@ -9,6 +9,7 @@ using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Platform;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.Win32.Automation;
 using Avalonia.Win32.Automation.Marshalling;
@@ -261,9 +262,13 @@ public class AutomationNodeTests
     [Fact]
     public async Task Retained_Root_Provider_Does_Not_Keep_Closed_Window_Alive()
     {
-        var (window, root) = ShowAndCloseWindow();
-        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle,
-            TestContext.Current.CancellationToken);
+        var (window, root, rendered) = ShowAndCloseWindow();
+
+        // Closing the native window doesn't drain queued composition updates. Wait for
+        // the batch and its dispatcher callbacks before testing what the provider retains.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await rendered.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle, cancellationToken);
 
         GC.Collect();
         GC.WaitForPendingFinalizers();
@@ -273,14 +278,15 @@ public class AutomationNodeTests
         Assert.Equal(UIA.UiaCoreTypesApi.UIA_E_ELEMENTNOTAVAILABLE, error.HResult);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static (WeakReference, RootAutomationNode) ShowAndCloseWindow()
+        static (WeakReference, RootAutomationNode, Task) ShowAndCloseWindow()
         {
             var window = new Window();
             window.Show();
+            var compositor = ElementComposition.GetElementVisual(window)!.Compositor;
             var root = Assert.IsType<RootAutomationNode>(
                 AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(window)));
             window.Close();
-            return (new WeakReference(window), root);
+            return (new WeakReference(window), root, compositor.RequestCompositionBatchCommitAsync().Rendered);
         }
     }
 
