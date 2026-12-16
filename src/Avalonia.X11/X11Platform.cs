@@ -37,6 +37,13 @@ namespace Avalonia.X11
         internal AtSpiServer? AtSpiServer => _accessibility?.Server;
         public KeyboardDevice KeyboardDevice => _keyboardDevice.Value;
         public Dictionary<IntPtr, X11WindowInfo> Windows { get; } = new ();
+        private X11ForeignWindowWatcher? _foreignWindowWatcher;
+
+        /// <summary>
+        /// Watches events of a window that belongs to another client.
+        /// </summary>
+        public IDisposable WatchWindowEvents(IntPtr xid, EventMask eventMask, X11EventDispatcher.EventHandler handler) =>
+            (_foreignWindowWatcher ??= new X11ForeignWindowWatcher(this)).Watch(xid, eventMask, handler);
         public XI2Manager? XI2 { get; private set; }
         public X11Info Info { get; private set; } = null!;
         public X11Screens X11Screens { get; private set; } = null!;
