@@ -167,7 +167,7 @@ namespace Avalonia.Native
 
             var hideOthersItem = new NativeMenuItem("Hide Others")
             {
-                Gesture = new KeyGesture(Key.Q, KeyModifiers.Meta | KeyModifiers.Alt)
+                Gesture = new KeyGesture(Key.H, KeyModifiers.Meta | KeyModifiers.Alt)
             };
             hideOthersItem.Click += (_, _) =>
             {
