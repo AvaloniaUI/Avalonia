@@ -57,9 +57,6 @@ namespace Avalonia.Win32.Automation
 
         private static ConditionalWeakTable<AutomationPeer, AutomationNode> s_nodes = new();
 
-        // A UIA client can keep a provider alive long after its control leaves the tree.
-        // The control owns the peer, not the native provider.
-        private readonly WeakReference<AutomationPeer> _peer;
         private readonly int[] _runtimeId;
 
         private static readonly int s_pid = GetProcessId();
@@ -67,17 +64,16 @@ namespace Avalonia.Win32.Automation
         public AutomationNode(AutomationPeer peer)
         {
             _runtimeId = new int[] { 3, GetHashCode() };
-            _peer = new WeakReference<AutomationPeer>(peer);
+            Peer = peer;
             s_nodes.Add(peer, this);
             peer.ChildrenChanged += OnPeerChildrenChanged;
             peer.PropertyChanged += OnPeerPropertyChanged;
 
-            if (peer.GetProvider<AAP.IEmbeddedRootProvider>() is { } embeddedRoot)
+            if (Peer.GetProvider<AAP.IEmbeddedRootProvider>() is { } embeddedRoot)
                 embeddedRoot.FocusChanged += OnEmbeddedRootFocusChanged;
         }
 
-        public AutomationPeer Peer => _peer.TryGetTarget(out var peer) ? peer :
-            throw new COMException("Element not available.", UiaCoreTypesApi.UIA_E_ELEMENTNOTAVAILABLE);
+        public AutomationPeer Peer { get; protected set; }
 
         public virtual Rect GetBoundingRectangle()
         {
@@ -200,14 +196,7 @@ namespace Avalonia.Win32.Automation
             return peer is null ? null : s_nodes.GetValue(peer, Create);
         }
 
-        public static void Release(AutomationPeer peer)
-        {
-            if (s_nodes.TryGetValue(peer, out var node))
-            {
-                UiaCoreProviderApi.UiaDisconnectProvider(node);
-                s_nodes.Remove(peer);
-            }
-        }
+        public static void Release(AutomationPeer peer) => s_nodes.Remove(peer);
 
         IRawElementProviderSimple[]? IRawElementProviderFragment.GetEmbeddedFragmentRoots() => null;
         void IRawElementProviderSimple2.ShowContextMenu() => InvokeSync(() => Peer.ShowContextMenu());

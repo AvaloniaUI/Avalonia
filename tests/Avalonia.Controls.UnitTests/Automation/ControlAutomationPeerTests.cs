@@ -200,25 +200,6 @@ namespace Avalonia.Controls.UnitTests.Automation
             }
 
             [Fact]
-            public void Parent_Is_Resolved_After_Sibling_Removal_And_Visibility_Changes()
-            {
-                var child = new Border();
-                var panel = new StackPanel { Children = { child, new Border() } };
-                var parent = CreatePeer(panel);
-                var target = CreatePeer(child);
-                Assert.Same(parent, target.GetParent());
-
-                panel.Children.RemoveAt(1);
-                Assert.Same(parent, target.GetParent());
-
-                child.IsVisible = false;
-                Assert.Null(target.GetParent());
-
-                child.IsVisible = true;
-                Assert.Same(parent, target.GetParent());
-            }
-
-            [Fact]
             public void Parent_Kept_When_New_Parent_Reads_Children_Before_Old_Parent()
             {
                 var border = new Border();

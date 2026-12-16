@@ -150,12 +150,7 @@ namespace Avalonia.Win32
 
                 case WindowsMessage.WM_DESTROY:
                     {
-                        // Disconnect while the peer can still resolve its platform window.
-                        // UI Automation clients can otherwise retain the closed window.
-                        if (_owner?.FocusRoot is Control destroyedControl &&
-                            ControlAutomationPeer.FromElement(destroyedControl) is { } peer)
-                            AutomationNode.Release(peer);
-
+                        // The first and foremost thing to do - notify the TopLevel
                         Closed?.Invoke();
 
                         UiaCoreProviderApi.UiaReturnRawElementProvider(_hwnd, IntPtr.Zero, IntPtr.Zero, null);
