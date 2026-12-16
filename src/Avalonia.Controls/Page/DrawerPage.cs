@@ -1013,9 +1013,9 @@ namespace Avalonia.Controls
                              DisplayMode == SplitViewDisplayMode.CompactInline;
             bool paneToggleInView = (IsOpen || isCompact) && _compactPaneToggle?.IsVisible != false;
 
-            return paneToggleInView
-                ? _compactPaneIconPresenter ?? barPresenter
-                : barPresenter ?? _paneIconPresenter ?? _compactPaneIconPresenter;
+            var preferredPaneIconPresenter = paneToggleInView ? _compactPaneIconPresenter ?? barPresenter : barPresenter;
+
+            return preferredPaneIconPresenter ?? _paneIconPresenter ?? _bottomPaneIconPresenter ?? _compactPaneIconPresenter;
         }
 
         private static void SetDrawerIcon(ContentPresenter? presenter, object? icon)

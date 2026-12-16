@@ -1293,7 +1293,7 @@ public class DrawerPageTests
             target.Page.IsOpen = true;
             target.Root.ExecuteInitialLayoutPass();
 
-            target.PaneToggle.IsVisible = false;
+            target.PaneToggle!.IsVisible = false;
 
             target.AssertIconOwner(icon, "PART_PaneIconPresenter");
         }
@@ -1345,17 +1345,45 @@ public class DrawerPageTests
             target.AssertIconOwner(icon, "PART_PaneIconPresenter");
         }
 
+        [Theory]
+        [InlineData("PART_PaneIconPresenter", DrawerPlacement.Bottom, false)]
+        [InlineData("PART_PaneIconPresenter", DrawerPlacement.Bottom, true)]
+        [InlineData("PART_BottomPaneIconPresenter", DrawerPlacement.Left, false)]
+        [InlineData("PART_BottomPaneIconPresenter", DrawerPlacement.Left, true)]
+        [InlineData("PART_CompactPaneIconPresenter", DrawerPlacement.Left, false)]
+        public void Control_DrawerIcon_Is_Shown_By_Only_Presenter_Of_Template(
+            string presenterName,
+            DrawerPlacement placement,
+            bool isOpen)
+        {
+            var icon = new Border();
+            var target = IconPresentersTarget.Create(icon, presenterName);
+            target.Page.DrawerPlacement = placement;
+            target.Page.IsOpen = isOpen;
+            target.Root.ExecuteInitialLayoutPass();
+
+            target.AssertIconOwner(icon, presenterName);
+        }
+
         private sealed class IconPresentersTarget
         {
             public required DrawerPage Page { get; init; }
             public required TestRoot Root { get; init; }
-            public ToggleButton PaneToggle { get; private set; } = null!;
+            public ToggleButton? PaneToggle { get; private set; }
             public List<ContentPresenter> Presenters { get; } = new();
+            private string[] PresenterNames { get; init; } = [];
 
-            public static IconPresentersTarget Create(object icon)
+            public static IconPresentersTarget Create(object icon, params string[] presenterNames)
             {
                 var page = new DrawerPage { DrawerIcon = icon };
-                var target = new IconPresentersTarget { Page = page, Root = new TestRoot { Child = page } };
+                var target = new IconPresentersTarget
+                {
+                    Page = page,
+                    Root = new TestRoot { Child = page },
+                    PresenterNames = presenterNames.Length > 0
+                        ? presenterNames
+                        : ["PART_CompactPaneIconPresenter", "PART_PaneIconPresenter", "PART_BottomPaneIconPresenter"],
+                };
 
                 page.Template = target.CreateTemplate();
                 page.ApplyTemplate();
@@ -1372,7 +1400,7 @@ public class DrawerPageTests
 
             public void AssertIconOwner(Control icon, string presenterName)
             {
-                Assert.Equal(3, Presenters.Count);
+                Assert.Equal(PresenterNames.Length, Presenters.Count);
                 Assert.All(Presenters, x => Assert.Equal(x.Name == presenterName ? icon : null, x.Content));
                 Assert.Same(Presenters.Single(x => x.Name == presenterName), icon.GetVisualParent());
             }
@@ -1381,21 +1409,22 @@ public class DrawerPageTests
             {
                 return new FuncControlTemplate<DrawerPage>((_, scope) =>
                 {
-                    PaneToggle = new ToggleButton
-                    {
-                        Name = "PART_CompactPaneToggle",
-                        Content = CreateIconPresenter("PART_CompactPaneIconPresenter", scope),
-                    }.RegisterInNameScope(scope);
+                    var panel = new StackPanel();
 
-                    return new StackPanel
+                    if (PresenterNames.Contains("PART_CompactPaneIconPresenter"))
                     {
-                        Children =
+                        PaneToggle = new ToggleButton
                         {
-                            PaneToggle,
-                            CreateIconPresenter("PART_PaneIconPresenter", scope),
-                            CreateIconPresenter("PART_BottomPaneIconPresenter", scope),
-                        }
-                    };
+                            Name = "PART_CompactPaneToggle",
+                            Content = CreateIconPresenter("PART_CompactPaneIconPresenter", scope),
+                        }.RegisterInNameScope(scope);
+                        panel.Children.Add(PaneToggle);
+                    }
+
+                    foreach (var name in PresenterNames.Where(x => x != "PART_CompactPaneIconPresenter"))
+                        panel.Children.Add(CreateIconPresenter(name, scope));
+
+                    return panel;
                 });
             }
 
