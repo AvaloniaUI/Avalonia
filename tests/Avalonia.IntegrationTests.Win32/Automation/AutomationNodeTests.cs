@@ -372,6 +372,70 @@ public class AutomationNodeTests
         }
     }
 
+    [Fact]
+    public async Task Selecting_One_Item_Raises_ElementSelected_On_That_Item()
+    {
+        var sender = await ChangeSelectionAndGetEventSenderAsync(
+            UIA.UiaEventId.SelectionItem_ElementSelected,
+            listBox => listBox.SelectedIndex = 1);
+
+        Assert.Equal("Bar", sender);
+    }
+
+    [Fact]
+    public async Task Selecting_Several_Items_Raises_Selection_Invalidated_On_The_List()
+    {
+        var sender = await ChangeSelectionAndGetEventSenderAsync(
+            UIA.UiaEventId.Selection_Invalidated,
+            listBox => listBox.SelectAll());
+
+        Assert.Equal("List", sender);
+    }
+
+    [Fact]
+    public async Task Clearing_The_Selection_Raises_Selection_Invalidated_On_The_List()
+    {
+        var sender = await ChangeSelectionAndGetEventSenderAsync(
+            UIA.UiaEventId.Selection_Invalidated,
+            listBox => listBox.UnselectAll());
+
+        Assert.Equal("List", sender);
+    }
+
+    private static async Task<string> ChangeSelectionAndGetEventSenderAsync(
+        UIA.UiaEventId eventId,
+        Action<ListBox> changeSelection)
+    {
+        var listBox = new ListBox
+        {
+            ItemsSource = new[] { "Foo", "Bar", "Baz" },
+            SelectionMode = SelectionMode.Multiple,
+            SelectedIndex = 0,
+        };
+        AutomationProperties.SetName(listBox, "List");
+
+        var window = new Window { Content = listBox };
+
+        try
+        {
+            window.Show();
+            await window.WhenLoadedAsync();
+
+            var windowHandle = Assert.IsAssignableFrom<IPlatformHandle>(window.TryGetPlatformHandle()).Handle;
+            await using var listener = await UiaEventListener.AddAsync(windowHandle, eventId);
+
+            changeSelection(listBox);
+
+            return await listener.SenderName.WaitAsync(
+                TimeSpan.FromSeconds(5),
+                TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     // Standalone test peers don't have a live visual tree to keep them alive.
     private readonly List<AutomationPeer> _peers = new();
 
