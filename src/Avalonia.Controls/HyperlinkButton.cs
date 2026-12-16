@@ -55,6 +55,8 @@ namespace Avalonia.Controls
         /// <br/><br/>
         /// If a URI should not be automatically launched, leave this property unset and use the
         /// <see cref="Button.Click"/> and <see cref="IsVisited"/> members directly.
+        /// <br/><br/>
+        /// The URI is passed to <see cref="ILauncher.LaunchUriAsync"/> as is: check the scheme of untrusted URIs before setting them.
         /// </remarks>
         public Uri? NavigateUri
         {

@@ -195,6 +195,30 @@ public partial class MouseDeviceTests
     }
 
     [Fact]
+    public void Wheel_Event_Has_The_Platform_Delta_Info_Of_The_Raw_Event()
+    {
+        using var app = UnitTestApplication.Start(new TestServices(inputManager: new InputManager()));
+
+        var (impl, renderer, root, a, _, _) = CreateGestureTestRoot();
+        var device = new MouseDevice();
+        var platformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+            KnownPointerWheelPlatformDeltaFormats.Wayland,
+            new Vector(-30, 240), PointerWheelPlatformDeltaUnit.Value120);
+        PointerWheelEventArgs? args = null;
+        root.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) => args = e);
+
+        SetHit(renderer, a);
+        impl.Object.Input!(new RawMouseWheelEventArgs(device, 0, root.PresentationSource, default, new Vector(0, 2), default)
+        {
+            PlatformDeltaInfo = platformDeltaInfo
+        });
+
+        Assert.NotNull(args);
+        Assert.Equal(new Vector(0, 2), args.Delta);
+        Assert.Equal(platformDeltaInfo, args.PlatformDeltaInfo);
+    }
+
+    [Fact]
     public void Wheel_Inertia_Is_Hit_Tested_When_Another_Wheel_Event_Comes_First()
     {
         using var app = UnitTestApplication.Start(new TestServices(inputManager: new InputManager()));

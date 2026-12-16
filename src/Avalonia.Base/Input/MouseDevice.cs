@@ -116,28 +116,25 @@ namespace Avalonia.Input
                 {
                     var wheelArgs = (RawMouseWheelEventArgs)e;
                     e.Handled = ProcessGesture(_wheelTracker, e, props, keyModifiers, wheelArgs.Delta, wheelArgs.Phase,
-                        wheelArgs.IsInertial);
+                        wheelArgs.IsInertial, wheelArgs.PlatformDeltaInfo);
                     break;
                 }
                 case RawPointerEventType.Magnify:
                 {
                     var gestureArgs = (RawPointerGestureEventArgs)e;
-                    e.Handled = ProcessGesture(_magnifyTracker, e, props, keyModifiers, gestureArgs.Delta, gestureArgs.Phase,
-                        false);
+                    e.Handled = ProcessGesture(_magnifyTracker, e, props, keyModifiers, gestureArgs.Delta, gestureArgs.Phase);
                     break;
                 }
                 case RawPointerEventType.Rotate:
                 {
                     var gestureArgs = (RawPointerGestureEventArgs)e;
-                    e.Handled = ProcessGesture(_rotateTracker, e, props, keyModifiers, gestureArgs.Delta, gestureArgs.Phase,
-                        false);
+                    e.Handled = ProcessGesture(_rotateTracker, e, props, keyModifiers, gestureArgs.Delta, gestureArgs.Phase);
                     break;
                 }
                 case RawPointerEventType.Swipe:
                 {
                     var gestureArgs = (RawPointerGestureEventArgs)e;
-                    e.Handled = ProcessGesture(_swipeTracker, e, props, keyModifiers, gestureArgs.Delta, gestureArgs.Phase,
-                        false);
+                    e.Handled = ProcessGesture(_swipeTracker, e, props, keyModifiers, gestureArgs.Delta, gestureArgs.Phase);
                     break;
                 }
                 case RawPointerEventType.SmartMagnify:

@@ -27,6 +27,7 @@ namespace Avalonia.Native
             { ExpandCollapsePatternIdentifiers.ExpandCollapseStateProperty, AvnAutomationProperty.ExpandCollapseProvider_ExpandCollapseState },
             { SelectionItemPatternIdentifiers.IsSelectedProperty, AvnAutomationProperty.SelectionItemProvider_IsSelected },
             { SelectionPatternIdentifiers.SelectionProperty, AvnAutomationProperty.SelectionProvider_Selection },
+            { AutomationElementIdentifiers.IsPasswordProperty, AvnAutomationProperty.AutomationPeer_IsPassword },
         };
 
         private static readonly ConditionalWeakTable<AutomationPeer, AvnAutomationPeer> s_wrappers = new();
@@ -68,6 +69,7 @@ namespace Avalonia.Native
         public int IsControlElement() => _inner.IsControlElement().AsComBool();
         public int IsEnabled() => _inner.IsEnabled().AsComBool();
         public int IsKeyboardFocusable() => _inner.IsKeyboardFocusable().AsComBool();
+        public int IsPassword() => _inner.IsPassword().AsComBool();
         public void SetFocus() => _inner.SetFocus();
         public int ShowContextMenu() => _inner.ShowContextMenu().AsComBool();
 
