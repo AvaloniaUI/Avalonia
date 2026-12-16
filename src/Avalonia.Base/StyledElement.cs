@@ -683,11 +683,10 @@ namespace Avalonia
 
             _stylesApplied = false;
 
-            if (recurse && GetInheritanceChildren() is { } children)
+            if (recurse)
             {
-                var childCount = children.Count;
-                for (var i = 0; i < childCount; ++i)
-                    (children[i] as StyledElement)?.InvalidateStyles(recurse);
+                foreach (var child in GetInheritanceChildren())
+                    (child as StyledElement)?.InvalidateStyles(recurse);
             }
         }
 
