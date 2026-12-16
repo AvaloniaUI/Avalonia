@@ -55,7 +55,6 @@ namespace Avalonia.Controls.Primitives
 
         internal AdornerLayer()
         {
-            Children.CollectionChanged += ChildrenCollectionChanged;
             _trackingHelper.SetVisual(this);
             _trackingHelper.MatrixChanged += delegate { InvalidateMeasure(); };
         }
@@ -305,17 +304,27 @@ namespace Avalonia.Controls.Primitives
             control.Clip = AdornerHelper.CalculateAdornerClip(adorned);
         }
 
-        private void ChildrenCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        /// <inheritdoc />
+        protected override void ChildrenChanged(object? sender, NotifyCollectionChangedEventArgs e)
         {
-            switch (e.Action)
+            // Release removed adorners before the base class detaches them: they still have the composition visual
+            // that points at the adorned one, and their subscription would otherwise keep them alive.
+            if (e.Action is NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace)
             {
-                case NotifyCollectionChangedAction.Add:
-                    foreach (Visual i in e.NewItems!)
-                    {
-                        UpdateAdornedElement(i, i.GetValue(AdornedElementProperty));
-                    }
+                foreach (Visual i in e.OldItems!)
+                {
+                    UpdateAdornedElement(i, null);
+                }
+            }
 
-                    break;
+            base.ChildrenChanged(sender, e);
+
+            if (e.Action is NotifyCollectionChangedAction.Add or NotifyCollectionChangedAction.Replace)
+            {
+                foreach (Visual i in e.NewItems!)
+                {
+                    UpdateAdornedElement(i, i.GetValue(AdornedElementProperty));
+                }
             }
 
             InvalidateArrange();
