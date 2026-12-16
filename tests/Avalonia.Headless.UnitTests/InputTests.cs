@@ -1,91 +1,166 @@
-using System;
 using System.Collections.Generic;
-using System.Reactive.Disposables;
-using System.Threading;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Avalonia.Headless.UnitTests;
 
 public class InputTests
-#if XUNIT
-    : IDisposable
-#endif
 {
-    private Window _window;
-    private Application _setupApp;
-
-#if NUNIT
-    [SetUp]
-    public void SetUp()
-#elif XUNIT
-    public InputTests()
-#endif
+    [Fact]
+    public Task Should_Click_Button_On_Window() => TestSession.Run(() =>
     {
-        _setupApp = Application.Current;
-        Dispatcher.UIThread.VerifyAccess();
-        _window = new Window
-        {
-            Width = 100,
-            Height = 100
-        };
-    }
-    
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Should_Click_Button_On_Window()
-    {
-        AssertHelper.Same(_setupApp, Application.Current);
+        var window = CreateWindow();
         var buttonClicked = false;
         var button = new Button
         {
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch
+        };
+
+        button.Click += (_, _) => buttonClicked = true;
+
+        window.Content = button;
+        window.Show();
+
+        window.MouseDown(new Point(50, 50), MouseButton.Left);
+        window.MouseUp(new Point(50, 50), MouseButton.Left);
+
+        Assert.True(buttonClicked);
+
+        window.Close();
+    });
+
+    [Fact]
+    public Task Pressed_Button_Should_Keep_IsPointerOver_While_Pointer_Moves_Within_It() => TestSession.Run(() =>
+    {
+        var window = CreateWindow();
+        var text = new TextBlock { Text = "Text", Background = Brushes.Green, HorizontalAlignment = HorizontalAlignment.Center };
+        var button = new Button
+        {
+            Padding = new Thickness(20),
+            Content = text,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch
         };
 
-        button.Click += (_, _) => buttonClicked = true;
-        
-        _window.Content = button;
-        _window.Show();
+        window.Content = button;
+        window.Show();
 
-        _window.MouseDown(new Point(50, 50), MouseButton.Left);
-        _window.MouseUp(new Point(50, 50), MouseButton.Left);
+        var onPadding = new Point(5, 5);
+        var onText = text.TranslatePoint(new Point(text.Bounds.Width / 2, text.Bounds.Height / 2), window)!.Value;
 
-        AssertHelper.True(buttonClicked);
-    }
-    
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Change_Window_Position()
+        window.MouseDown(onPadding, MouseButton.Left);
+        window.MouseMove(onText, RawInputModifiers.LeftMouseButton);
+
+        Assert.True(button.IsPointerOver);
+        Assert.False(text.IsPointerOver);
+
+        window.MouseUp(onText, MouseButton.Left);
+
+        Assert.True(text.IsPointerOver);
+
+        window.MouseDown(onText, MouseButton.Left);
+        window.MouseMove(onPadding, RawInputModifiers.LeftMouseButton);
+
+        Assert.True(button.IsPointerOver);
+        Assert.False(text.IsPointerOver);
+
+        window.MouseUp(onPadding, MouseButton.Left);
+
+        window.Close();
+    });
+
+    [Fact]
+    public Task Pressed_Pointer_Should_Not_Set_IsPointerOver_On_Other_Button() => TestSession.Run(() =>
     {
+        var window = CreateWindow();
+        var button = new Button { Width = 40, Height = 40 };
+        var container = new Panel { Background = Brushes.Red, Children = { button } };
+
+        window.Content = container;
+        window.Show();
+
+        var onContainer = new Point(5, 5);
+        var onButton = new Point(50, 50);
+
+        window.MouseDown(onContainer, MouseButton.Left);
+        window.MouseMove(onButton, RawInputModifiers.LeftMouseButton);
+
+        Assert.True(container.IsPointerOver);
+        Assert.False(button.IsPointerOver);
+
+        window.MouseUp(onButton, MouseButton.Left);
+
+        Assert.True(button.IsPointerOver);
+
+        window.Close();
+    });
+
+    [Fact]
+    public Task Dragged_Slider_Should_Keep_IsPointerOver_While_Pointer_Is_Over_Its_Track() => TestSession.Run(() =>
+    {
+        var window = CreateWindow();
+        var slider = new Slider
+        {
+            Maximum = 100,
+            Value = 50,
+            IsSnapToTickEnabled = true,
+            TickFrequency = 50,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var outside = new Panel { Background = Brushes.Red, Children = { slider } };
+
+        window.Content = outside;
+        window.Show();
+
+        var thumb = slider.GetVisualDescendants().OfType<Thumb>().First();
+        var onThumb = thumb.TranslatePoint(new Point(thumb.Bounds.Width / 2, thumb.Bounds.Height / 2), window)!.Value;
+        var onTrack = onThumb + new Point(thumb.Bounds.Width, 0);
+        var outsideSlider = new Point(onThumb.X, 1);
+
+        window.MouseDown(onThumb, MouseButton.Left);
+        window.MouseMove(onTrack, RawInputModifiers.LeftMouseButton);
+
+        Assert.True(slider.IsPointerOver);
+        Assert.False(thumb.IsPointerOver);
+
+        window.MouseMove(outsideSlider, RawInputModifiers.LeftMouseButton);
+
+        Assert.False(slider.IsPointerOver);
+        Assert.True(outside.IsPointerOver);
+
+        window.MouseUp(outsideSlider, MouseButton.Left);
+
+        window.Close();
+    });
+
+    [Fact]
+    public Task Change_Window_Position() => TestSession.Run(() =>
+    {
+        var window = CreateWindow();
         var newWindowPosition = new PixelPoint(100, 150);
-        _window.Position = newWindowPosition;
-        _window.Show();
-        AssertHelper.Equal(newWindowPosition, _window.Position);
-    }
+        window.Position = newWindowPosition;
+        window.Show();
+        Assert.Equal(newWindowPosition, window.Position);
 
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Should_Click_Button_After_Explicit_RunJobs()
+        window.Close();
+    });
+
+    [Fact]
+    public Task Should_Click_Button_After_Explicit_RunJobs() => TestSession.Run(() =>
     {
+        var window = CreateWindow();
         // Regression test for https://github.com/AvaloniaUI/Avalonia/issues/20309
         // Ensure that calling Dispatcher.UIThread.RunJobs() before MouseDown does not throw
         var button = new Button { Content = "Test content" };
-        _window.Content = button;
-        _window.Show();
+        window.Content = button;
+        window.Show();
 
         Dispatcher.UIThread.RunJobs();
 
@@ -93,25 +168,24 @@ public class InputTests
         button.Click += (_, _) => clickCount++;
 
         var point = new Point(button.Bounds.Width / 2, button.Bounds.Height / 2);
-        var translatePoint = button.TranslatePoint(point, _window);
+        var translatePoint = button.TranslatePoint(point, window);
 
         // Move
-        _window.MouseMove(translatePoint!.Value, RawInputModifiers.None);
+        window.MouseMove(translatePoint!.Value);
 
         // Click
-        _window.MouseDown(translatePoint.Value, MouseButton.Left, RawInputModifiers.None);
-        _window.MouseUp(translatePoint.Value, MouseButton.Left, RawInputModifiers.None);
+        window.MouseDown(translatePoint.Value, MouseButton.Left);
+        window.MouseUp(translatePoint.Value, MouseButton.Left);
 
-        AssertHelper.Equal(1, clickCount);
-    }
+        Assert.Equal(1, clickCount);
 
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Touch_Contact_Raises_Touch_Pointer_Events()
+        window.Close();
+    });
+
+    [Fact]
+    public Task Touch_Contact_Raises_Touch_Pointer_Events() => TestSession.Run(() =>
     {
+        var window = CreateWindow();
         var pressedCount = 0;
         var movedCount = 0;
         var releasedCount = 0;
@@ -126,49 +200,47 @@ public class InputTests
         border.PointerMoved += (_, _) => movedCount++;
         border.PointerReleased += (_, _) => releasedCount++;
 
-        _window.Content = border;
-        _window.Show();
+        window.Content = border;
+        window.Show();
 
-        var touch = _window.TouchBegin(new Point(50, 50));
-        _window.TouchMove(touch, new Point(60, 60));
-        _window.TouchEnd(touch, new Point(60, 60));
+        var touch = window.TouchBegin(new Point(50, 50));
+        window.TouchMove(touch, new Point(60, 60));
+        window.TouchEnd(touch, new Point(60, 60));
 
-        AssertHelper.Equal(1, pressedCount);
-        AssertHelper.Equal(1, movedCount);
-        AssertHelper.Equal(1, releasedCount);
-        AssertHelper.Equal(PointerType.Touch, pressedPointerType);
-    }
+        Assert.Equal(1, pressedCount);
+        Assert.Equal(1, movedCount);
+        Assert.Equal(1, releasedCount);
+        Assert.Equal(PointerType.Touch, pressedPointerType);
 
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Multiple_Touch_Contacts_Are_Distinct_Pointers()
+        window.Close();
+    });
+
+    [Fact]
+    public Task Multiple_Touch_Contacts_Are_Distinct_Pointers() => TestSession.Run(() =>
     {
+        var window = CreateWindow();
         var pointerIds = new HashSet<int>();
 
         var border = new Border { Background = Brushes.Red };
         border.PointerPressed += (_, e) => pointerIds.Add(e.Pointer.Id);
 
-        _window.Content = border;
-        _window.Show();
+        window.Content = border;
+        window.Show();
 
-        var touch1 = _window.TouchBegin(new Point(30, 30));
-        var touch2 = _window.TouchBegin(new Point(70, 70));
-        _window.TouchEnd(touch1, new Point(30, 30));
-        _window.TouchEnd(touch2, new Point(70, 70));
+        var touch1 = window.TouchBegin(new Point(30, 30));
+        var touch2 = window.TouchBegin(new Point(70, 70));
+        window.TouchEnd(touch1, new Point(30, 30));
+        window.TouchEnd(touch2, new Point(70, 70));
 
-        AssertHelper.Equal(2, pointerIds.Count);
-    }
+        Assert.Equal(2, pointerIds.Count);
 
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Disposing_Touch_Pointer_Cancels_Contact()
+        window.Close();
+    });
+
+    [Fact]
+    public Task Disposing_Touch_Pointer_Cancels_Contact() => TestSession.Run(() =>
     {
+        var window = CreateWindow();
         var captureLostCount = 0;
         var releasedCount = 0;
 
@@ -176,27 +248,18 @@ public class InputTests
         border.PointerCaptureLost += (_, _) => captureLostCount++;
         border.PointerReleased += (_, _) => releasedCount++;
 
-        _window.Content = border;
-        _window.Show();
+        window.Content = border;
+        window.Show();
 
-        using (_window.TouchBegin(new Point(50, 50)))
+        using (window.TouchBegin(new Point(50, 50)))
         {
         }
 
-        AssertHelper.Equal(1, captureLostCount);
-        AssertHelper.Equal(0, releasedCount);
-    }
+        Assert.Equal(1, captureLostCount);
+        Assert.Equal(0, releasedCount);
 
-#if NUNIT
-    [TearDown]
-    public void TearDown()
-#elif XUNIT
-    public void Dispose()
-#endif
-    {
-        AssertHelper.Same(_setupApp, Application.Current);
+        window.Close();
+    });
 
-        Dispatcher.UIThread.VerifyAccess();
-        _window.Close();
-    }
+    private static Window CreateWindow() => new() { Width = 100, Height = 100 };
 }
