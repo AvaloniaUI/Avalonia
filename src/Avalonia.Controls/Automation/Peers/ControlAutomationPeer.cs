@@ -14,7 +14,6 @@ namespace Avalonia.Automation.Peers
     public class ControlAutomationPeer : AutomationPeer
     {
         private IReadOnlyList<AutomationPeer>? _children;
-        private bool _childrenValid;
         private AutomationPeer? _parent;
         private bool _parentValid;
 
@@ -62,24 +61,14 @@ namespace Avalonia.Automation.Peers
 
         protected override IReadOnlyList<AutomationPeer> GetOrCreateChildrenCore()
         {
-            var children = _children ?? Array.Empty<AutomationPeer>();
+            if (_children is not null)
+                return _children;
 
-            if (_childrenValid)
-                return children;
-
-            var newChildren = GetChildrenCore() ?? Array.Empty<AutomationPeer>();
-
-            foreach (var peer in children.Except(newChildren))
-            {
-                if (peer.GetParent() == this)
-                    peer.TrySetParent(null);
-            }
-
-            foreach (var peer in newChildren)
+            var children = GetChildrenCore() ?? Array.Empty<AutomationPeer>();
+            foreach (var peer in children)
                 peer.TrySetParent(this);
 
-            _childrenValid = true;
-            return _children = newChildren;
+            return _children = children;
         }
 
         protected virtual IReadOnlyList<AutomationPeer>? GetChildrenCore()
@@ -172,7 +161,23 @@ namespace Avalonia.Automation.Peers
         /// </summary>
         protected void InvalidateChildren()
         {
-            _childrenValid = false;
+            // Clients may never query the children again. Drop the old snapshot now, without
+            // calling GetParent on control peers (which would rebuild the tree during invalidation).
+            if (_children is { } children)
+            {
+                _children = null;
+                foreach (var peer in children)
+                {
+                    if (peer is ControlAutomationPeer controlPeer)
+                    {
+                        if (controlPeer._parent == this)
+                            controlPeer.InvalidateParent();
+                    }
+                    else if (peer.GetParent() == this)
+                        peer.TrySetParent(null);
+                }
+            }
+
             RaiseChildrenChangedEvent();
         }
 
@@ -293,9 +298,11 @@ namespace Avalonia.Automation.Peers
         {
             if (e.Property == Visual.IsVisibleProperty)
             {
-                var parent = GetVisualParent();
-                if (parent is Control c)
+                if (GetVisualParent() is Control c)
+                {
+                    InvalidateParent();
                     (GetOrCreate(c) as ControlAutomationPeer)?.InvalidateChildren();
+                }
             }
             else if (e.Property == Visual.BoundsProperty || 
                      e.Property == Visual.RenderTransformProperty ||
