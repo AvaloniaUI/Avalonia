@@ -94,7 +94,14 @@ internal class TypedBindingExpression<TSource, TValue> : BindingExpressionBase,
             WriteValueToSource(value!);
     }
 
-    public override void UpdateTarget() => WriteSourceValueToTarget();
+    public override void UpdateTarget()
+    {
+        // As with BindingExpression, an explicit update also refreshes a OneTime binding.
+        if (_mode is BindingMode.OneTime)
+            _shouldUpdateOneTimeBindingTarget = true;
+
+        WriteSourceValueToTarget();
+    }
 
     internal override void Start(bool produceValue)
     {
