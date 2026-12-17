@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Avalonia.Media;
@@ -315,6 +316,72 @@ public class SceneBrushSnapshotTests : ScopedTestBase
             ctx.DrawRectangle(asPen ? null : content, asPen ? new ImmutablePen(content) : null, s_rect)));
     }
 
+    [Fact]
+    public void Snapshot_Of_Bound_Recording_Shares_One_Copy_Of_A_Reused_Brush_And_Pen()
+    {
+        var fill = new SolidColorBrush(Colors.Red);
+        var pen = new Pen(fill, 2);
+        using var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            ctx.DrawRectangle(fill, pen, s_rect);
+            ctx.DrawRectangle(fill, pen, s_rect);
+        });
+
+        using var snapshot = Assert.IsAssignableFrom<ISceneBrushContent>(
+            new DrawingRecordingBrush(recording).ToImmutable());
+        var draws = RenderAndCaptureRectangles(snapshot);
+
+        Assert.Equal(2, draws.Count);
+        Assert.NotSame(fill, draws[0].Brush);
+        Assert.Same(draws[0].Brush, draws[1].Brush);
+        Assert.Same(draws[0].Pen, draws[1].Pen);
+        Assert.Same(draws[0].Brush, draws[0].Pen!.Brush);
+    }
+
+    [Fact]
+    public void Snapshot_Of_Bound_Recording_Resolves_A_Reused_Scene_Brush_Once()
+    {
+        var image = new BrushImage(Brushes.Red);
+        var fill = new DrawingBrush(new ImageDrawing { ImageSource = image, Rect = s_rect });
+        using var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            ctx.DrawRectangle(fill, new Pen(fill, 2), s_rect);
+            ctx.DrawRectangle(fill, null, s_rect);
+        });
+        image.DrawCount = 0;
+
+        using var snapshot = Assert.IsAssignableFrom<ISceneBrushContent>(
+            new DrawingRecordingBrush(recording).ToImmutable());
+
+        Assert.Equal(1, image.DrawCount);
+        var draws = RenderAndCaptureRectangles(snapshot);
+        Assert.Same(draws[0].Brush, draws[1].Brush);
+        var nested = Assert.IsAssignableFrom<ISceneBrushContent>(draws[1].Brush);
+        Assert.Equal(Colors.Red, Assert.IsAssignableFrom<ISolidColorBrush>(RenderAndCaptureBrush(nested)).Color);
+    }
+
+    [Fact]
+    public void Immutable_Recording_Captures_A_Brush_And_Pen_Changed_Between_Draws()
+    {
+        var fill = new SolidColorBrush(Colors.Red);
+        var pen = new Pen(fill, 1);
+        using var recording = DrawingRecording.Create(ctx =>
+        {
+            ctx.DrawRectangle(fill, pen, s_rect);
+            fill.Color = Colors.Blue;
+            pen.Thickness = 2;
+            ctx.DrawRectangle(fill, pen, s_rect);
+        });
+
+        using var snapshot = Assert.IsAssignableFrom<ISceneBrushContent>(
+            new DrawingRecordingBrush(recording).ToImmutable());
+        var draws = RenderAndCaptureRectangles(snapshot);
+
+        Assert.Equal([Colors.Red, Colors.Blue], draws.Select(x => ((ISolidColorBrush)x.Brush!).Color));
+        Assert.Equal([Colors.Red, Colors.Blue], draws.Select(x => ((ISolidColorBrush)x.Pen!.Brush!).Color));
+        Assert.Equal([1d, 2d], draws.Select(x => x.Pen!.Thickness));
+    }
+
     private static ISceneBrushContent Snapshot(IBrush fill) =>
         Assert.IsAssignableFrom<ISceneBrushContent>(
             new DrawingBrush(new ImageDrawing { ImageSource = new BrushImage(fill), Rect = s_rect }).ToImmutable());
@@ -326,13 +393,16 @@ public class SceneBrushSnapshotTests : ScopedTestBase
         return context;
     }
 
-    private static IBrush? RenderAndCaptureBrush(ISceneBrushContent content)
+    private static IBrush? RenderAndCaptureBrush(ISceneBrushContent content) =>
+        RenderAndCaptureRectangles(content).LastOrDefault().Brush;
+
+    private static List<(IBrush? Brush, IPen? Pen)> RenderAndCaptureRectangles(ISceneBrushContent content)
     {
         var context = CreateContext();
-        IBrush? captured = null;
+        var captured = new List<(IBrush?, IPen?)>();
         context.Setup(x => x.DrawRectangle(
                 It.IsAny<IBrush?>(), It.IsAny<IPen?>(), It.IsAny<RoundedRect>(), It.IsAny<BoxShadows>()))
-            .Callback<IBrush?, IPen?, RoundedRect, BoxShadows>((b, _, _, _) => captured = b);
+            .Callback<IBrush?, IPen?, RoundedRect, BoxShadows>((b, p, _, _) => captured.Add((b, p)));
 
         content.Render(context.Object, null);
         return captured;
@@ -341,9 +411,14 @@ public class SceneBrushSnapshotTests : ScopedTestBase
     /// <summary>Fills its destination with the given brush.</summary>
     private sealed class BrushImage(IBrush brush) : IImage
     {
+        public int DrawCount { get; set; }
+
         public Size Size => new(10, 10);
 
-        public void Draw(DrawingContext context, Rect sourceRect, Rect destRect) =>
+        public void Draw(DrawingContext context, Rect sourceRect, Rect destRect)
+        {
+            DrawCount++;
             context.DrawRectangle(brush, null, destRect);
+        }
     }
 }
