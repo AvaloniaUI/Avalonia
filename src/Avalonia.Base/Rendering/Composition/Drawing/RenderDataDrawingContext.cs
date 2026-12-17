@@ -142,6 +142,11 @@ internal partial class RenderDataDrawingContext : DrawingContext
     {
         switch (brush)
         {
+            case ImmediateRenderDataSceneBrushContent:
+                // Declared immutable like all scene-brush content, but it draws live resources.
+                throw new InvalidOperationException(
+                    "Content returned by ISceneBrush.CreateContent() is only valid for immediate drawing. " +
+                    "Draw with the scene brush itself, or with the result of its ToImmutable().");
             case IImmutableBrush immutable:
                 return immutable;
             case IMutableBrush:
@@ -168,6 +173,9 @@ internal partial class RenderDataDrawingContext : DrawingContext
         switch (pen)
         {
             case ImmutablePen immutable:
+                // Throws for a brush that is not safe to keep; any other is returned unchanged.
+                if (immutable.Brush is { } immutableBrush)
+                    SnapshotBrush(immutableBrush);
                 return immutable;
             case Pen:
                 return new ImmutablePen(pen.Brush is { } brush ? SnapshotBrush(brush) : null, pen.Thickness,
