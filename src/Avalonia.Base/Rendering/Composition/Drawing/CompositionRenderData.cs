@@ -104,6 +104,14 @@ internal class CompositionRenderData : ICompositorSerializable, IDisposable
     /// </summary>
     public void Render(IDrawingContextImpl context) => _stream.Replay(context, useClientResources: true);
 
+    /// <summary>
+    /// Walks the recorded operations on the UI thread with their live client resources.
+    /// </summary>
+    public void VisitClient<TVisitor, TScope>(ref TVisitor visitor)
+        where TVisitor : struct, IRenderDataVisitor<TScope>
+        where TScope : unmanaged
+        => _stream.Visit<TVisitor, TScope>(ref visitor, useClientResources: true);
+
     public bool HitTest(Point pt) => _stream.HitTest(pt);
 
     public IntersectionResult HitTest(Geometry geometry) => _stream.HitTest(geometry);

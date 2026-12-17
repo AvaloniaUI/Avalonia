@@ -43,10 +43,10 @@ public sealed class DrawingRecording : IDisposable
     /// <summary>
     /// Creates a new <see cref="DrawingRecording"/> with immutable resources.
     /// No compositor is required. Mutable brushes, pens and effects are snapshotted
-    /// at record time (scene brushes via their current content), so later mutations
-    /// do not affect the recording. Resources that cannot be snapshotted, and any
-    /// reference to a compositor-bound recording (directly or through a brush's
-    /// content), throw <see cref="InvalidOperationException"/> - use
+    /// at record time (scene brushes via their current content, including any compositor-bound
+    /// recording in it), so later mutations do not affect the recording. Resources that
+    /// cannot be snapshotted, and a compositor-bound recording or composition brush drawn
+    /// directly, throw <see cref="InvalidOperationException"/> - use
     /// <see cref="Create(Compositor, System.Action{DrawingContext})"/> for such content.
     /// </summary>
     public static DrawingRecording Create(Action<DrawingContext> record)

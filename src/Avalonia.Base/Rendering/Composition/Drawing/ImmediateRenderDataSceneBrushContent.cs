@@ -8,26 +8,17 @@ internal class ImmediateRenderDataSceneBrushContent : ISceneBrushContent
     private RenderDataStream? _stream;
 
     public ImmediateRenderDataSceneBrushContent(ITileBrush brush, RenderDataStream stream, Rect? rect,
-        bool useScalableRasterization, bool containsCompositorResources = false)
+        bool useScalableRasterization)
     {
         Brush = brush;
         _stream = stream;
         UseScalableRasterization = useScalableRasterization;
-        ContainsCompositorResources = containsCompositorResources;
         Rect = rect ?? ServerCompositionRenderData.ApplyRenderBoundsRounding(
             stream.CalculateBounds(useClientResources: true, Matrix.Identity)) ?? default;
     }
 
     public ITileBrush Brush { get; }
     public Rect Rect { get; }
-
-    /// <summary>
-    /// True when the recorded content references compositor-bound render data
-    /// (a compositor-bound <see cref="Rendering.Composition.DrawingRecording"/> was
-    /// drawn into the content). Such content is only valid transiently on the UI
-    /// thread and must not be embedded into an immutable recording.
-    /// </summary>
-    public bool ContainsCompositorResources { get; }
 
     public double Opacity => Brush.Opacity;
     public ITransform? Transform => Brush.Transform;
@@ -78,12 +69,7 @@ internal sealed class EmbeddedSceneBrushContent : ISceneBrushContent
     {
         _inner = inner;
         _brush = new ImmutableSceneBrush(inner.Brush);
-        if (inner is ImmediateRenderDataSceneBrushContent immediate)
-            ContainsCompositorResources = immediate.ContainsCompositorResources;
     }
-
-    /// <summary>Pass-through of the wrapped content's resource flag; false for foreign content types.</summary>
-    public bool ContainsCompositorResources { get; }
 
     public ITileBrush Brush => _brush;
     public Rect Rect => _inner.Rect;

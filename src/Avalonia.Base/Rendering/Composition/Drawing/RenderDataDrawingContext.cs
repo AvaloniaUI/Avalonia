@@ -11,7 +11,7 @@ using Avalonia.Utilities;
 
 namespace Avalonia.Rendering.Composition.Drawing;
 
-internal class RenderDataDrawingContext : DrawingContext
+internal partial class RenderDataDrawingContext : DrawingContext
 {
     private readonly Compositor? _compositor;
     private readonly RenderDataCapture _capture;
@@ -21,7 +21,6 @@ internal class RenderDataDrawingContext : DrawingContext
     private Stack<PushEntry>? _pushStack;
     private List<DrawingRecording>? _ownedRecordings;
     private HashSet<DrawingRecording>? _ownedRecordingsDedup;
-    private bool _containsCompositorResources;
     private static readonly ThreadSafeObjectPool<HashSet<object>> s_hashSetPool = new();
     private static readonly ThreadSafeObjectPool<Stack<PushEntry>> s_pushStackPool = new();
 
@@ -137,8 +136,7 @@ internal class RenderDataDrawingContext : DrawingContext
     /// <see cref="BrushExtensions.ToImmutable(IBrush)"/> (mutable brushes are cloned;
     /// scene brushes are resolved to their current content), so no
     /// <see cref="AvaloniaObject"/> is touched at replay time. Throws for brushes
-    /// that cannot be made immutable and for scene-brush content that references
-    /// compositor-bound resources.
+    /// that cannot be made immutable.
     /// </summary>
     private IImmutableBrush SnapshotBrush(IBrush brush)
     {
@@ -147,19 +145,7 @@ internal class RenderDataDrawingContext : DrawingContext
             case IImmutableBrush immutable:
                 return immutable;
             case IMutableBrush:
-            {
-                var snapshot = brush.ToImmutable();
-                try
-                {
-                    ThrowIfRestrictedSceneContent(snapshot, brush);
-                }
-                catch
-                {
-                    (snapshot as IDisposable)?.Dispose();
-                    throw;
-                }
-                return snapshot;
-            }
+                return brush.ToImmutable();
             case CompositionBrush composition when _capture == RenderDataCapture.Snapshot:
                 return composition.ToImmutable();
             case CompositionBrush:
@@ -191,19 +177,6 @@ internal class RenderDataDrawingContext : DrawingContext
                     pen.GetType() + " cannot be captured by an immutable DrawingRecording or brush snapshot. " +
                     "Use ImmutablePen.");
         }
-    }
-
-    /// <summary>
-    /// Rejects scene-brush content snapshots that an immutable recording must not
-    /// embed: content referencing compositor-bound render data, which could be neither
-    /// retained nor tracked.
-    /// </summary>
-    private static void ThrowIfRestrictedSceneContent(IBrush? snapshot, object source)
-    {
-        if (snapshot is EmbeddedSceneBrushContent { ContainsCompositorResources: true })
-            throw new InvalidOperationException(
-                source.GetType().Name + " content references compositor-bound resources and cannot be " +
-                "captured by an immutable DrawingRecording. Use DrawingRecording.Create(Compositor, ...) instead.");
     }
 
     private void PushedScope(int positionBefore, bool keepWhenEmpty = false) =>
@@ -350,7 +323,12 @@ internal class RenderDataDrawingContext : DrawingContext
                         "An immutable DrawingRecording cannot reference a compositor-bound DrawingRecording: " +
                         "it would neither retain nor track the compositor-bound content. " +
                         "Use DrawingRecording.Create(Compositor, ...) for the enclosing recording instead.");
-                _containsCompositorResources = true;
+
+                if (_capture == RenderDataCapture.Snapshot)
+                {
+                    Stream.DrawRecording(SnapshotRecording(recording.RenderData!), transform);
+                    return;
+                }
             }
 
             recording.EnsureRegisteredForSerialization();
@@ -546,8 +524,7 @@ internal class RenderDataDrawingContext : DrawingContext
 
         var stream = _stream;
         _stream = null;
-        return new ImmediateRenderDataSceneBrushContent(brush, stream, rect, useScalableRasterization,
-            _containsCompositorResources);
+        return new ImmediateRenderDataSceneBrushContent(brush, stream, rect, useScalableRasterization);
     }
 
     // A stream this context never handed off is still solely its own, so the resources it took
@@ -584,7 +561,7 @@ internal class RenderDataDrawingContext : DrawingContext
         _stream = null;
         _pushStack?.Clear();
         _resourcesHashSet?.Clear();
-        _containsCompositorResources = false;
+        ReleaseRecordingSnapshots();
     }
 
     protected override void DisposeCore()
