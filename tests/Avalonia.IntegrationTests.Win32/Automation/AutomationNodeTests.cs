@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using Avalonia.Automation;
@@ -7,6 +9,7 @@ using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Platform;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.Win32.Automation;
 using Avalonia.Win32.Automation.Marshalling;
@@ -58,7 +61,7 @@ public class AutomationNodeTests
                     Dispatcher.UIThread.PushFrame(frame);
                 };
 
-                return (new AutomationNode(new ButtonAutomationPeer(button)), frame);
+                return (CreateNode(new ButtonAutomationPeer(button)), frame);
             },
             DispatcherPriority.Normal,
             TestContext.Current.CancellationToken);
@@ -82,7 +85,7 @@ public class AutomationNodeTests
     public async Task Invoke_Throws_ElementNotEnabled_For_Disabled_Button()
     {
         var node = await Dispatcher.UIThread.InvokeAsync(
-            () => new AutomationNode(new ButtonAutomationPeer(new Button { IsEnabled = false })),
+            () => CreateNode(new ButtonAutomationPeer(new Button { IsEnabled = false })),
             DispatcherPriority.Normal,
             TestContext.Current.CancellationToken);
 
@@ -96,7 +99,7 @@ public class AutomationNodeTests
     public async Task Toggle_Throws_ElementNotEnabled_For_Disabled_ToggleButton()
     {
         var node = await Dispatcher.UIThread.InvokeAsync(
-            () => new AutomationNode(new ToggleButtonAutomationPeer(new ToggleButton { IsEnabled = false })),
+            () => CreateNode(new ToggleButtonAutomationPeer(new ToggleButton { IsEnabled = false })),
             DispatcherPriority.Normal,
             TestContext.Current.CancellationToken);
 
@@ -104,6 +107,44 @@ public class AutomationNodeTests
             () => Task.Run(() => ((UIA.IToggleProvider)node).Toggle(), TestContext.Current.CancellationToken));
 
         Assert.Equal(UIA.UiaCoreProviderApi.UIA_E_ELEMENTNOTENABLED, exception.HResult);
+    }
+
+    [Theory]
+    [InlineData('\0', false, false)]
+    [InlineData('*', false, true)]
+    [InlineData('*', true, false)]
+    public async Task GetPropertyValue_IsPassword_Reflects_TextBox_Masking(char passwordChar, bool revealPassword, bool expected)
+    {
+        var node = await Dispatcher.UIThread.InvokeAsync(
+            () => CreateNode(new TextBoxAutomationPeer(
+                new TextBox { PasswordChar = passwordChar, RevealPassword = revealPassword })),
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        var value = await Task.Run(
+            () => node.GetPropertyValue((int)UIA.UiaPropertyId.IsPassword),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, value);
+    }
+
+    [Theory]
+    [InlineData('\0', false, "secret")]
+    [InlineData('*', false, "")]
+    [InlineData('*', true, "secret")]
+    public async Task Value_Of_TextBox_Is_Empty_While_Masked(char passwordChar, bool revealPassword, string expected)
+    {
+        var node = await Dispatcher.UIThread.InvokeAsync(
+            () => CreateNode(new TextBoxAutomationPeer(
+                new TextBox { PasswordChar = passwordChar, RevealPassword = revealPassword, Text = "secret" })),
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        var value = await Task.Run(
+            () => ((UIA.IValueProvider)node).GetValue(),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, value);
     }
 
     [Fact]
@@ -116,8 +157,8 @@ public class AutomationNodeTests
                 var textBox = new TextBox();
                 AutomationProperties.SetLabeledBy(textBox, label);
 
-                var textBoxNode = AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(textBox));
-                var labelNode = AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(label));
+                var textBoxNode = CreateNode(ControlAutomationPeer.CreatePeerForElement(textBox));
+                var labelNode = CreateNode(ControlAutomationPeer.CreatePeerForElement(label));
                 return (textBoxNode, labelNode);
             },
             DispatcherPriority.Normal,
@@ -145,7 +186,7 @@ public class AutomationNodeTests
     public async Task GetPropertyValue_LabeledBy_Returns_Null_When_Not_Set()
     {
         var textBoxNode = await Dispatcher.UIThread.InvokeAsync(
-            () => AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(new TextBox())),
+            () => CreateNode(ControlAutomationPeer.CreatePeerForElement(new TextBox())),
             DispatcherPriority.Normal,
             TestContext.Current.CancellationToken);
 
@@ -160,7 +201,7 @@ public class AutomationNodeTests
     public async Task GetPropertyValue_PositionInSet_And_SizeOfSet_Return_Values_Provided_By_Peer()
     {
         var node = await Dispatcher.UIThread.InvokeAsync(
-            () => AutomationNode.GetOrCreate(new PositionedItemAutomationPeer(new ListBoxItem(), 4213, 100000)),
+            () => CreateNode(new PositionedItemAutomationPeer(new ListBoxItem(), 4213, 100000)),
             DispatcherPriority.Normal,
             TestContext.Current.CancellationToken);
 
@@ -178,7 +219,7 @@ public class AutomationNodeTests
     public async Task GetPropertyValue_PositionInSet_And_SizeOfSet_Return_Null_When_Not_Set()
     {
         var node = await Dispatcher.UIThread.InvokeAsync(
-            () => AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(new ListBoxItem())),
+            () => CreateNode(ControlAutomationPeer.CreatePeerForElement(new ListBoxItem())),
             DispatcherPriority.Normal,
             TestContext.Current.CancellationToken);
 
@@ -203,7 +244,7 @@ public class AutomationNodeTests
                 var item = new ListBoxItem();
                 AutomationProperties.SetPositionInSet(item, value);
                 AutomationProperties.SetSizeOfSet(item, value);
-                return AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(item));
+                return CreateNode(ControlAutomationPeer.CreatePeerForElement(item));
             },
             DispatcherPriority.Normal,
             TestContext.Current.CancellationToken);
@@ -216,6 +257,90 @@ public class AutomationNodeTests
 
         Assert.Null(position);
         Assert.Null(size);
+    }
+
+    [Fact]
+    public async Task Retained_Root_Provider_Does_Not_Keep_Closed_Window_Alive()
+    {
+        var (window, root, rendered) = ShowAndCloseWindow();
+
+        // Closing the native window doesn't drain queued composition updates. Wait for
+        // the batch and its dispatcher callbacks before testing what the provider retains.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await rendered.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle, cancellationToken);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.False(window.IsAlive);
+        var error = Assert.Throws<COMException>(() => root.GetFocus());
+        Assert.Equal(UIA.UiaCoreTypesApi.UIA_E_ELEMENTNOTAVAILABLE, error.HResult);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static (WeakReference, RootAutomationNode, Task) ShowAndCloseWindow()
+        {
+            var window = new Window();
+            window.Show();
+            var compositor = ElementComposition.GetElementVisual(window)!.Compositor;
+            var root = Assert.IsType<RootAutomationNode>(
+                AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(window)));
+            window.Close();
+            return (new WeakReference(window), root, compositor.RequestCompositionBatchCommitAsync().Rendered);
+        }
+    }
+
+    [Fact]
+    public async Task Retained_Providers_Do_Not_Keep_Removed_Page_Alive()
+    {
+        var host = new StackPanel();
+        var window = new Window { Content = host };
+
+        try
+        {
+            window.Show();
+            await window.WhenLoadedAsync();
+            var root = Assert.IsType<RootAutomationNode>(
+                AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(window)));
+            var (page, pageNode, buttonNode) = ShowAndRemovePage(host, root);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle,
+                TestContext.Current.CancellationToken);
+
+            // A client can retain the focused provider and its ancestors without navigating again.
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Assert.False(page.IsAlive);
+            foreach (var node in new[] { pageNode, buttonNode })
+            {
+                var error = await Assert.ThrowsAsync<COMException>(() => Task.Run(
+                    () => node.GetPropertyValue((int)UIA.UiaPropertyId.Name), TestContext.Current.CancellationToken));
+                Assert.Equal(UIA.UiaCoreTypesApi.UIA_E_ELEMENTNOTAVAILABLE, error.HResult);
+            }
+
+            var next = new Button();
+            host.Children.Add(next);
+            Assert.True(next.Focus());
+            Assert.Same(AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(next)), root.GetFocus());
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static (WeakReference, AutomationNode, AutomationNode) ShowAndRemovePage(StackPanel host, RootAutomationNode root)
+        {
+            var button = new Button();
+            var page = new Border { Child = button };
+            host.Children.Add(page);
+            Assert.True(button.Focus());
+            var buttonNode = Assert.IsType<AutomationNode>(root.GetFocus());
+            var pageNode = Assert.IsType<AutomationNode>(buttonNode.Navigate(UIA.NavigateDirection.Parent));
+            Assert.Same(ControlAutomationPeer.CreatePeerForElement(page), pageNode.Peer);
+            host.Children.Remove(page);
+            return (new WeakReference(page), pageNode, buttonNode);
+        }
     }
 
     [Fact]
@@ -247,10 +372,19 @@ public class AutomationNodeTests
         }
     }
 
-    private static async Task<AutomationNode> CreateMenuItemNodeAsync(bool isChecked)
+    // Standalone test peers don't have a live visual tree to keep them alive.
+    private readonly List<AutomationPeer> _peers = new();
+
+    private AutomationNode CreateNode(AutomationPeer peer)
+    {
+        _peers.Add(peer);
+        return AutomationNode.GetOrCreate(peer);
+    }
+
+    private async Task<AutomationNode> CreateMenuItemNodeAsync(bool isChecked)
     {
         return await Dispatcher.UIThread.InvokeAsync(
-            () => new AutomationNode(new MenuItemAutomationPeer(new MenuItem
+            () => CreateNode(new MenuItemAutomationPeer(new MenuItem
             {
                 ToggleType = MenuItemToggleType.CheckBox,
                 IsChecked = isChecked
