@@ -330,7 +330,7 @@ namespace Avalonia.Media
                         typeface = new Typeface(fallback.FontFamily, fontStyle, fontWeight, fontStretch);
 
                         if (TryGetGlyphTypeface(typeface, out var glyphTypeface) &&
-                            glyphTypeface.CharacterToGlyphMap.TryGetGlyph(codepoint, out _) &&
+                            glyphTypeface.CharacterToGlyphMap.ContainsGlyph(codepoint, allowSymbolAlias: false) &&
                             (shapingScript == Script.Unknown || glyphTypeface.CanShapeScript(shapingScript)))
                         {
                             return true;
