@@ -281,8 +281,6 @@
 
 -(void)becomeKeyWindow
 {
-    [self showWindowMenuWithAppMenu];
-
     auto parent = _parent.tryGet();
     if(parent != nullptr)
     {
@@ -417,9 +415,18 @@
     if(parent)
         parent->BaseEvents->Deactivated();
 
-    [self showAppMenuOnly];
-    
     [self invalidateShadow];
+}
+
+// Main, not key: a file picker sheet takes key but the window stays main.
+- (void)windowDidBecomeMain:(NSNotification *_Nonnull)notification
+{
+    [self showWindowMenuWithAppMenu];
+}
+
+- (void)windowDidResignMain:(NSNotification *_Nonnull)notification
+{
+    [self showAppMenuOnly];
 }
 
 - (void)windowDidMove:(NSNotification *_Nonnull)notification
