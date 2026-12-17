@@ -33,7 +33,7 @@ using Avalonia.X11.XShm;
 
 namespace Avalonia.X11
 {
-    internal unsafe partial class X11Window : IWindowImpl, IPopupImpl, IXI2Client,
+    internal unsafe partial class X11Window : IWindowImpl, IPopupWithKindImpl, IXI2Client,
         IX11OptionsToplevelImplFeature, IXdndWindow
     {
         private readonly AvaloniaX11Platform _platform;
@@ -191,7 +191,8 @@ namespace Avalonia.X11
             if (_useRenderWindow)
             {
                 var renderValueMask = SetWindowValuemask.BorderPixel | SetWindowValuemask.BitGravity |
-                                      SetWindowValuemask.WinGravity | SetWindowValuemask.BackingStore;
+                                      SetWindowValuemask.WinGravity | SetWindowValuemask.BackingStore |
+                                      SetWindowValuemask.BackPixel;
                 // A window with a non-default visual must be created with a matching colormap, otherwise X11
                 // raises BadMatch. This is required by nvidia when a custom visual is selected for the EGL config.
                 if (visualInfo != null)
@@ -235,6 +236,13 @@ namespace Avalonia.X11
                 XSetWMProtocols(_x11.Display, _handle, protocols, protocols.Length);
                 SetNetWmWindowType(X11NetWmWindowType.Normal);
                 
+                SetWmClass(_handle, _platform.Options.WmClass);
+            }
+            else if (_popup)
+            {
+                // Window managers ignore override-redirect windows, but XWayland compositors (e.g. Hyprland) focus
+                // them when they are mapped unless they have a popup window type.
+                SetNetWmWindowType(_x11.Atoms._NET_WM_WINDOW_TYPE_POPUP_MENU);
                 SetWmClass(_handle, _platform.Options.WmClass);
             }
 
@@ -669,7 +677,12 @@ namespace Avalonia.X11
                                 : new Vector(-1, 0);
                     ScheduleInput(new RawMouseWheelEventArgs(_mouse, (ulong)ev.ButtonEvent.time.ToInt64(),
                         _inputRoot, new Point(ev.ButtonEvent.x, ev.ButtonEvent.y), delta,
-                        ev.ButtonEvent.state.ToRawInputModifiers()), ref ev);
+                        ev.ButtonEvent.state.ToRawInputModifiers())
+                    {
+                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                            KnownPointerWheelPlatformDeltaFormats.X11,
+                            delta, PointerWheelPlatformDeltaUnit.Detents)
+                    }, ref ev);
                 }
                 
             }
@@ -1849,9 +1862,20 @@ namespace Avalonia.X11
                 _ => _x11.Atoms._NET_WM_WINDOW_TYPE_NORMAL
             };
 
+            SetNetWmWindowType(atom);
+        }
+
+        private void SetNetWmWindowType(IntPtr atom)
+        {
             XChangeProperty(_x11.Display, _handle, _x11.Atoms._NET_WM_WINDOW_TYPE, _x11.Atoms.ATOM,
                 32, PropertyMode.Replace, new[] { atom }, 1);
+        }
 
+        public void SetPopupKind(PopupKind kind)
+        {
+            SetNetWmWindowType(kind == PopupKind.ToolTip
+                ? _x11.Atoms._NET_WM_WINDOW_TYPE_TOOLTIP
+                : _x11.Atoms._NET_WM_WINDOW_TYPE_POPUP_MENU);
         }
 
         public void TakeFocus()

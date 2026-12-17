@@ -9,6 +9,7 @@ namespace Avalonia.Headless
 {
     internal interface IHeadlessWindow
     {
+        bool RunJobsOnInput { get; }
         WriteableBitmap? GetLastRenderedFrame();
         void KeyPress(Key key, RawInputModifiers modifiers, PhysicalKey physicalKey, string? keySymbol);
         void KeyRelease(Key key, RawInputModifiers modifiers, PhysicalKey physicalKey, string? keySymbol);

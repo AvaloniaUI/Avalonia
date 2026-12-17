@@ -181,6 +181,11 @@ namespace Avalonia.Controls.Primitives
         internal IPopupHost? Host => _openState?.PopupHost;
 
         /// <summary>
+        /// Gets or sets what the popup is used for, which is passed to the platform popup window.
+        /// </summary>
+        internal PopupKind Kind { get; set; }
+
+        /// <summary>
         /// Gets the popups that are currently open directly inside this popup, in the order they were opened.
         /// </summary>
         public IReadOnlyList<Popup> OpenedPopups => _openedPopups ?? (IReadOnlyList<Popup>)[];
@@ -435,6 +440,9 @@ namespace Avalonia.Controls.Primitives
                 return;
             }
 
+            if (((ILogical)this).IsAttachedToLogicalTree)
+                ApplyStyling();
+
             var placementTarget = PlacementTarget ?? this.FindLogicalAncestorOfType<Control>();
 
             if (placementTarget == null)
@@ -585,6 +593,9 @@ namespace Avalonia.Controls.Primitives
 
             WindowManagerAddShadowHintChanged(popupHost, WindowManagerAddShadowHint);
 
+            if (popupHost is PopupRoot { PlatformImpl: IPopupWithKindImpl popupWithKind })
+                popupWithKind.SetPopupKind(Kind);
+
             popupHost.Show();
             IsUsingOverlayLayer = popupHost is OverlayPopupHost;
 
@@ -634,6 +645,7 @@ namespace Avalonia.Controls.Primitives
         /// <returns>A size of 0,0 as Popup itself takes up no space.</returns>
         protected override Size MeasureCore(Size availableSize)
         {
+            ApplyStyling();
             return new Size();
         }
 
