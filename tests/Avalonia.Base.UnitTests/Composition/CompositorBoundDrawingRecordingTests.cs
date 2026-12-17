@@ -399,6 +399,51 @@ public class CompositorBoundDrawingRecordingTests : ScopedTestBase
     }
 
     [Fact]
+    public void Compositor_Bound_Recording_Renders_Mutable_Brush_Via_PlatformDrawingContext_Before_Commit()
+    {
+        var mockImpl = new Mock<IDrawingContextImpl>();
+        mockImpl.Setup(x => x.Transform).Returns(Matrix.Identity);
+        IBrush? drawn = null;
+        mockImpl.Setup(x => x.DrawRectangle(
+                It.IsAny<IBrush?>(), It.IsAny<IPen?>(), It.IsAny<RoundedRect>(), It.IsAny<BoxShadows>()))
+            .Callback<IBrush?, IPen?, RoundedRect, BoxShadows>((b, _, _, _) => drawn = b);
+
+        var brush = new SolidColorBrush(Colors.Red);
+        using var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            ctx.DrawRectangle(brush, null, new Rect(0, 0, 100, 50));
+        });
+
+        using (var platformCtx = new PlatformDrawingContext(mockImpl.Object, false))
+            platformCtx.DrawRecording(recording);
+
+        var solid = Assert.IsAssignableFrom<ISolidColorBrush>(drawn);
+        Assert.Equal(Colors.Red, solid.Color);
+    }
+
+    [Fact]
+    public void Compositor_Bound_Geometry_Bounds_Available_Before_Commit()
+    {
+        using var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            ctx.DrawGeometry(Brushes.Red, null, new EllipseGeometry(new Rect(0, 0, 100, 100)));
+        });
+
+        Assert.Equal(new Rect(0, 0, 100, 100), recording.Bounds);
+    }
+
+    [Fact]
+    public void Compositor_Bound_Geometry_HitTest_Works_Before_Commit()
+    {
+        using var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            ctx.DrawGeometry(Brushes.Red, null, new EllipseGeometry(new Rect(0, 0, 100, 100)));
+        });
+
+        Assert.True(recording.HitTest(new Point(50, 50)));
+    }
+
+    [Fact]
     public void Immutable_Recording_Embeds_In_Compositor_Context()
     {
         var recording = DrawingRecording.Create(ctx =>
