@@ -200,9 +200,19 @@ internal static unsafe class BrowserInputQueue
             _ => (1.0, 1.0)
         };
 
+        var rawDeltaMode = record->DeltaMode switch
+        {
+            DomDeltaLine => PointerWheelPlatformDeltaUnit.Lines,
+            DomDeltaPage => PointerWheelPlatformDeltaUnit.Pages,
+            _ => PointerWheelPlatformDeltaUnit.Pixels
+        };
+
         return topLevel.InputHandler.OnQueuedWheelEvent((ulong)record->TimeStamp,
             new Point(record->OffsetX, record->OffsetY),
             new Vector(record->DeltaX * scaleX, record->DeltaY * scaleY),
+            new PointerWheelPlatformDeltaInfo(
+                KnownPointerWheelPlatformDeltaFormats.Browser,
+                new Vector(record->DeltaX, record->DeltaY), rawDeltaMode),
             ToModifiers(record->KeyModifiers, record->Buttons, BrowserPointerType.Mouse));
     }
 

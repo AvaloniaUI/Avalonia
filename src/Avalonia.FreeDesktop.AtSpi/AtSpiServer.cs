@@ -423,6 +423,10 @@ namespace Avalonia.FreeDesktop.AtSpi
 
         private async Task<string> GetAccessibilityBusAddressAsync()
         {
+            var address = Environment.GetEnvironmentVariable("AT_SPI_BUS_ADDRESS");
+            if (!string.IsNullOrWhiteSpace(address))
+                return address;
+
             try
             {
                 await using var connection = await DBusConnection.ConnectSessionAsync();

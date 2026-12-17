@@ -2208,20 +2208,232 @@ namespace Avalonia.Controls.UnitTests
             Assert.True(target.Measured == 1, "should be measured only once even though we are at the start of the list");
             Assert.True(target.Arranged == 1, "should be arranged only once even though we are at the start of the list");
 
-            // the last 5 additional items will be reused when scrolling up, but the remaining 10 visible + 5 additional not touched at all
-            var expectedMeasuredItems = items.Take(20).ToList();
+            // only the 5 items coming into the extended viewport are measured, the realized items are reused
+            var expectedMeasuredItems = items.Take(5).ToList();
             foreach (var itm in expectedMeasuredItems)
             {
                 Assert.True(itm.Measured == 1, $"{itm.Caption} should be measured but was {itm.Measured} times");
                 Assert.True(itm.Arranged == 1, $"{itm.Caption} should be arranged but was {itm.Arranged} times");
             }
 
-            // now that we scrolled up to index 19, items 18,17,16,15 and 14 should be the "additional" ones
-            var untouchedItems = items.Skip(20).ToList();
+            var untouchedItems = items.Skip(5).ToList();
             foreach (var itm in untouchedItems)
             {
                 Assert.True(itm.Measured == 0, $"{itm.Caption} should not be measured but was {itm.Measured} times");
                 Assert.True(itm.Arranged == 0, $"{itm.Caption} should not be measured but was {itm.Arranged} times");
+            }
+        }
+
+        [Theory]
+        [InlineData(Orientation.Vertical, 0d, 50, 10, true)]
+        [InlineData(Orientation.Vertical, 0.5d, 150, 20, true)]
+        [InlineData(Orientation.Vertical, 1d, 250, 30, true)]
+        [InlineData(Orientation.Vertical, 1d, 411, 31, false)]
+        [InlineData(Orientation.Horizontal, 0d, 50, 10, true)]
+        [InlineData(Orientation.Horizontal, 0.5d, 150, 20, true)]
+        [InlineData(Orientation.Horizontal, 1d, 250, 30, true)]
+        public void Returning_To_Start_Of_List_Reuses_Existing_Containers(
+            Orientation orientation, double cacheLength, double offset, int expectedPoolSize, bool expectOverlap)
+        {
+            using var app = App();
+
+            var vertical = orientation == Orientation.Vertical;
+            var template = new FuncDataTemplate<object>((_, _) => new Canvas
+            {
+                Width = vertical ? 100 : 10,
+                Height = vertical ? 10 : 100,
+            });
+            var (target, scroll, itemsControl) = CreateTarget(
+                itemTemplate: template, orientation: orientation, bufferFactor: cacheLength);
+            var lastAtStart = target.LastRealizedIndex;
+            var containers = new HashSet<Control>(target.GetRealizedContainers()!);
+            var preparations = new List<int>();
+            itemsControl.ContainerPrepared += (_, e) =>
+            {
+                containers.Add(e.Container);
+                preparations.Add(e.Index);
+            };
+
+            scroll.Offset = vertical ? new Vector(0, offset) : new Vector(offset, 0);
+            Layout(target);
+            var first = target.FirstRealizedIndex;
+            Assert.True(first > 0);
+            Assert.Equal(expectedPoolSize, containers.Count);
+
+            var overlapping = new List<(int Index, Control Container)>();
+            for (var i = first; i <= Math.Min(lastAtStart, target.LastRealizedIndex); ++i)
+            {
+                var container = target.ContainerFromIndex(i);
+                Assert.NotNull(container);
+                overlapping.Add((i, container));
+            }
+
+            Assert.Equal(expectOverlap, overlapping.Count > 0);
+            preparations.Clear();
+
+            scroll.Offset = default;
+            Layout(target);
+            Assert.Equal(0, target.FirstRealizedIndex);
+            Assert.Equal(expectedPoolSize, containers.Count);
+            foreach (var (index, container) in overlapping)
+            {
+                Assert.Same(container, target.ContainerFromIndex(index));
+                Assert.DoesNotContain(index, preparations);
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Returning_To_Start_Measures_A_Changed_Offscreen_Prefix(bool shrink)
+        {
+            using var app = App();
+
+            var items = Enumerable.Range(0, 100).Select(i => new ItemWithHeight(i)).ToList();
+            var (target, scroll, _) = CreateTarget(items: items, itemTemplate: CanvasWithHeightTemplate);
+
+            scroll.Offset = new Vector(0, 50);
+            Layout(target);
+            Assert.Equal(5, target.FirstRealizedIndex);
+            // This container is outside the old coordinates of the start viewport.
+            Assert.Equal(100, target.ContainerFromIndex(10)!.Bounds.Top);
+
+            for (var i = 0; i < 5; ++i)
+                items[i].Height = (shrink ? 2 : 20) + (i * 2);
+
+            scroll.Offset = default;
+            Layout(target);
+
+            Assert.Equal(0, target.FirstRealizedIndex);
+            Assert.Equal(shrink, target.LastRealizedIndex >= 10);
+            var realized = new HashSet<Control>();
+            var position = 0d;
+            var index = 0;
+            while (position < 100)
+            {
+                var container = target.ContainerFromIndex(index);
+                Assert.NotNull(container);
+                Assert.True(realized.Add(container));
+                Assert.Same(items[index], Assert.IsAssignableFrom<ContentPresenter>(container).Content);
+                Assert.Equal(position, container.Bounds.Top);
+                Assert.Equal(items[index].Height, container.Bounds.Height);
+                position += items[index].Height;
+                ++index;
+            }
+
+            Assert.Equal(index - 1, target.LastRealizedIndex);
+        }
+
+        [Theory]
+        [InlineData(0d)]
+        [InlineData(0.5d)]
+        public void Jumping_To_Start_Of_List_Reuses_Existing_Containers(double bufferFactor)
+        {
+            using var app = App();
+
+            var (target, scroll, itemsControl) = CreateTarget(bufferFactor: bufferFactor);
+            var containers = new HashSet<Control>(target.GetRealizedContainers()!);
+            var initialCount = containers.Count;
+
+            itemsControl.ContainerPrepared += (_, e) => containers.Add(e.Container);
+
+            scroll.Offset = new Vector(0, 500);
+            Layout(target);
+            scroll.Offset = new Vector(0, 0);
+            Layout(target);
+
+            Assert.Equal(0, target.FirstRealizedIndex);
+            Assert.Equal(initialCount, containers.Count);
+        }
+
+        [Theory]
+        [InlineData(Orientation.Vertical, 0d)]
+        [InlineData(Orientation.Vertical, 0.5d)]
+        [InlineData(Orientation.Horizontal, 0d)]
+        [InlineData(Orientation.Horizontal, 0.5d)]
+        public void Repeated_Jumps_To_Start_Keep_Container_Counts_Bounded(Orientation orientation, double bufferFactor)
+        {
+            using var app = App();
+
+            var vertical = orientation == Orientation.Vertical;
+            var template = new FuncDataTemplate<object>((_, _) => new Canvas
+            {
+                Width = vertical ? 100 : 10,
+                Height = vertical ? 10 : 100,
+            });
+            var (target, scroll, itemsControl) = CreateTarget(
+                itemTemplate: template,
+                orientation: orientation,
+                bufferFactor: bufferFactor);
+            var containers = new HashSet<Control>(target.GetRealizedContainers()!);
+            var initialCount = containers.Count;
+            var prepared = 0;
+            var cleared = 0;
+
+            itemsControl.ContainerPrepared += (_, e) =>
+            {
+                containers.Add(e.Container);
+                ++prepared;
+            };
+            itemsControl.ContainerClearing += (_, _) => ++cleared;
+
+            for (var cycle = 0; cycle < 5; ++cycle)
+            {
+                scroll.Offset = vertical ? new Vector(0, 500) : new Vector(500, 0);
+                Layout(target);
+                Assert.NotEqual(0, target.FirstRealizedIndex);
+                Assert.Equal(initialCount, target.GetRealizedContainers()!.Count());
+                Assert.Equal(initialCount, containers.Count);
+
+                scroll.Offset = default;
+                Layout(target);
+                Assert.Equal(0, target.FirstRealizedIndex);
+                Assert.Equal(initialCount, target.GetRealizedContainers()!.Count());
+                Assert.Equal(initialCount, containers.Count);
+                Assert.Equal(initialCount * 2 * (cycle + 1), prepared);
+                Assert.Equal(prepared, cleared);
+            }
+        }
+
+        [Theory]
+        [InlineData(Orientation.Vertical)]
+        [InlineData(Orientation.Horizontal)]
+        public void Scrolling_To_Start_After_Jump_Places_Elements_At_Their_Measured_Positions(Orientation orientation)
+        {
+            using var app = App();
+
+            var vertical = orientation == Orientation.Vertical;
+            var sizes = Enumerable.Range(0, 200).Select(x => x < 100 ? 10d : 20d).ToList();
+            IEnumerable<object> items = vertical
+                ? sizes.Select((size, i) => (object)new ItemWithHeight(i, size)).ToList()
+                : sizes.Select((size, i) => (object)new ItemWithWidth(i, size)).ToList();
+            var (target, scroll, _) = CreateTarget(
+                items: items,
+                itemTemplate: vertical ? CanvasWithHeightTemplate : CanvasWithWidthTemplate,
+                orientation: orientation,
+                bufferFactor: 0.5);
+
+            // The elements realized at the start are smaller than the rest, so after a jump the realized
+            // positions are based on an estimated element size which is too small.
+            scroll.Offset = vertical ? new Vector(0, 1500) : new Vector(1500, 0);
+            Layout(target);
+
+            while ((vertical ? scroll.Offset.Y : scroll.Offset.X) > 0)
+            {
+                var offset = Math.Max(0, (vertical ? scroll.Offset.Y : scroll.Offset.X) - 25);
+                scroll.Offset = vertical ? new Vector(0, offset) : new Vector(offset, 0);
+                Layout(target);
+            }
+
+            Assert.Equal(0, target.FirstRealizedIndex);
+
+            var expected = 0d;
+            for (var i = 0; i <= target.LastRealizedIndex; i++)
+            {
+                var container = target.ContainerFromIndex(i);
+                Assert.NotNull(container);
+                Assert.Equal(expected, vertical ? container.Bounds.Top : container.Bounds.Left);
+                expected += sizes[i];
             }
         }
 
@@ -2442,16 +2654,15 @@ namespace Avalonia.Controls.UnitTests
             Assert.True(target.Measured == 1, "should be measured only once even though we are at the start of the list");
             Assert.True(target.Arranged == 1, "should be arranged only once even though we are at the start of the list");
 
-            // the last 5 additional items will be reused when scrolling up, but the remaining 10 visible + 5 additional not touched at all
-            var expectedMeasuredItems = items.Take(20).ToList();
+            // only the 5 items coming into the extended viewport are measured, the realized items are reused
+            var expectedMeasuredItems = items.Take(5).ToList();
             foreach (var itm in expectedMeasuredItems)
             {
                 Assert.True(itm.Measured == 1, $"{itm.Caption} should be measured but was {itm.Measured} times");
                 Assert.True(itm.Arranged == 1, $"{itm.Caption} should be arranged but was {itm.Arranged} times");
             }
 
-            // now that we scrolled up to index 19, items 18,17,16,15 and 14 should be the "additional" ones
-            var untouchedItems = items.Skip(20).ToList();
+            var untouchedItems = items.Skip(5).ToList();
             foreach (var itm in untouchedItems)
             {
                 Assert.True(itm.Measured == 0, $"{itm.Caption} should not be measured but was {itm.Measured} times");
