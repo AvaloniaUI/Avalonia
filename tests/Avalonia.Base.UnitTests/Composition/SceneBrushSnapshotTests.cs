@@ -95,6 +95,19 @@ public class SceneBrushSnapshotTests : ScopedTestBase
         Assert.Equal(s_rect, content!.Rect);
     }
 
+    [Fact]
+    public void DrawingRecordingBrush_Content_Of_Bound_Recording_Paints_Before_Commit()
+    {
+        var fill = new SolidColorBrush(Colors.Red);
+        using var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+            ctx.DrawRectangle(fill, null, s_rect));
+
+        using var content = ((ISceneBrush)new DrawingRecordingBrush(recording)).CreateContent();
+
+        var solid = Assert.IsAssignableFrom<ISolidColorBrush>(RenderAndCaptureBrush(content!));
+        Assert.Equal(Colors.Red, solid.Color);
+    }
+
     private static Mock<IDrawingContextImpl> CreateContext()
     {
         var context = new Mock<IDrawingContextImpl>();
