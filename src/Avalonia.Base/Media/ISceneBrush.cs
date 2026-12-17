@@ -13,12 +13,13 @@ namespace Avalonia.Media
         ISceneBrushContent? CreateContent();
 
         /// <summary>
-        /// Snapshots a scene brush as its current content, or a transparent brush when it
-        /// has none. The content wrapper captures the tile-brush properties, so nothing
-        /// reads the live <see cref="AvaloniaObject"/> after this returns.
+        /// Wraps content captured with <see cref="RenderDataCapture.Snapshot"/> as an immutable
+        /// brush, or returns a transparent brush when there is none. The wrapper captures the
+        /// tile-brush properties, so nothing reads the live <see cref="AvaloniaObject"/> after
+        /// this returns.
         /// </summary>
-        internal static IImmutableBrush Snapshot(ISceneBrush brush) =>
-            brush.CreateContent() is { } content
+        internal static IImmutableBrush Snapshot(ISceneBrushContent? content) =>
+            content != null
                 ? new EmbeddedSceneBrushContent(content)
                 : Brushes.Transparent;
     }

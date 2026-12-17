@@ -53,7 +53,7 @@ public sealed class DrawingRecording : IDisposable
     {
         _ = record ?? throw new ArgumentNullException(nameof(record));
 
-        using var context = new RenderDataDrawingContext(null, buildingRecording: true);
+        using var context = new RenderDataDrawingContext(null, RenderDataCapture.Recording);
         record(context);
 
         var stream = context.GetRenderStream();
@@ -70,7 +70,7 @@ public sealed class DrawingRecording : IDisposable
         _ = compositor ?? throw new ArgumentNullException(nameof(compositor));
         _ = record ?? throw new ArgumentNullException(nameof(record));
 
-        using var context = new RenderDataDrawingContext(compositor, buildingRecording: true);
+        using var context = new RenderDataDrawingContext(compositor, RenderDataCapture.Recording);
         record(context);
 
         var renderData = context.GetRenderResultsWithoutRegistration()

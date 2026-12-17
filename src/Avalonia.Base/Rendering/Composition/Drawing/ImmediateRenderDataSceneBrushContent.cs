@@ -8,13 +8,12 @@ internal class ImmediateRenderDataSceneBrushContent : ISceneBrushContent
     private RenderDataStream? _stream;
 
     public ImmediateRenderDataSceneBrushContent(ITileBrush brush, RenderDataStream stream, Rect? rect,
-        bool useScalableRasterization, bool containsCompositorResources = false, bool containsMutableResources = false)
+        bool useScalableRasterization, bool containsCompositorResources = false)
     {
         Brush = brush;
         _stream = stream;
         UseScalableRasterization = useScalableRasterization;
         ContainsCompositorResources = containsCompositorResources;
-        ContainsMutableResources = containsMutableResources;
         Rect = rect ?? ServerCompositionRenderData.ApplyRenderBoundsRounding(
             stream.CalculateBounds(useClientResources: true, Matrix.Identity)) ?? default;
     }
@@ -29,13 +28,6 @@ internal class ImmediateRenderDataSceneBrushContent : ISceneBrushContent
     /// thread and must not be embedded into an immutable recording.
     /// </summary>
     public bool ContainsCompositorResources { get; }
-
-    /// <summary>
-    /// True when the recorded content captured mutable (non-immutable) brushes or
-    /// pens. Such content reads live objects when rendered and must not be
-    /// embedded into an immutable recording replayed on the render thread.
-    /// </summary>
-    public bool ContainsMutableResources { get; }
 
     public double Opacity => Brush.Opacity;
     public ITransform? Transform => Brush.Transform;
@@ -87,17 +79,11 @@ internal sealed class EmbeddedSceneBrushContent : ISceneBrushContent
         _inner = inner;
         _brush = new ImmutableSceneBrush(inner.Brush);
         if (inner is ImmediateRenderDataSceneBrushContent immediate)
-        {
             ContainsCompositorResources = immediate.ContainsCompositorResources;
-            ContainsMutableResources = immediate.ContainsMutableResources;
-        }
     }
 
-    /// <summary>Pass-through of the wrapped content's resource flags; false for foreign content types.</summary>
+    /// <summary>Pass-through of the wrapped content's resource flag; false for foreign content types.</summary>
     public bool ContainsCompositorResources { get; }
-
-    /// <inheritdoc cref="ContainsCompositorResources"/>
-    public bool ContainsMutableResources { get; }
 
     public ITileBrush Brush => _brush;
     public Rect Rect => _inner.Rect;

@@ -43,17 +43,20 @@ namespace Avalonia.Media
             set { SetValue(DrawingProperty, value); }
         }
 
-        ISceneBrushContent? ISceneBrush.CreateContent()
+        ISceneBrushContent? ISceneBrush.CreateContent() => CreateContent(RenderDataCapture.Live);
+
+        private ISceneBrushContent? CreateContent(RenderDataCapture capture)
         {
             if (Drawing == null)
                 return null;
 
-            using var recorder = new RenderDataDrawingContext(null);
+            using var recorder = new RenderDataDrawingContext(null, capture);
             Drawing?.Draw(recorder);
             return recorder.GetImmediateSceneBrushContent(this, null, true);
         }
 
-        IImmutableBrush IMutableBrush.ToImmutable() => ISceneBrush.Snapshot(this);
+        IImmutableBrush IMutableBrush.ToImmutable() =>
+            ISceneBrush.Snapshot(CreateContent(RenderDataCapture.Snapshot));
 
         internal override Func<Compositor, ServerCompositionSimpleBrush> Factory =>
             static c => new ServerCompositionSimpleContentBrush(c.Server);

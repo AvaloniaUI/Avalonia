@@ -14,7 +14,7 @@ namespace Avalonia.Rendering.Composition.Drawing;
 internal class RenderDataDrawingContext : DrawingContext
 {
     private readonly Compositor? _compositor;
-    private readonly bool _buildingRecording;
+    private readonly RenderDataCapture _capture;
     private RenderDataStream? _stream;
     private CompositionRenderData? _renderData;
     private HashSet<object>? _resourcesHashSet;
@@ -22,7 +22,6 @@ internal class RenderDataDrawingContext : DrawingContext
     private List<DrawingRecording>? _ownedRecordings;
     private HashSet<DrawingRecording>? _ownedRecordingsDedup;
     private bool _containsCompositorResources;
-    private bool _containsMutableResources;
     private static readonly ThreadSafeObjectPool<HashSet<object>> s_hashSetPool = new();
     private static readonly ThreadSafeObjectPool<Stack<PushEntry>> s_pushStackPool = new();
 
@@ -37,17 +36,12 @@ internal class RenderDataDrawingContext : DrawingContext
 
     /// <param name="compositor">The compositor whose server resources the recorded
     /// content binds to, or null for content that only uses immutable resources.</param>
-    /// <param name="buildingRecording">True when this context builds a long-lived
-    /// <see cref="DrawingRecording"/>. Recording-building contexts honor
-    /// <see cref="DrawingRecordingOwnership.Owned"/> registrations, and - when
-    /// <paramref name="compositor"/> is null - enforce that captured resources are
-    /// (or can be snapshotted to) immutable so the recording can be replayed on the
-    /// render thread. Transient contexts (the visual-content recorder, immediate
-    /// scene-brush content) capture resources as-is.</param>
-    public RenderDataDrawingContext(Compositor? compositor, bool buildingRecording = false)
+    /// <param name="capture">How captured resources are treated.</param>
+    public RenderDataDrawingContext(Compositor? compositor, RenderDataCapture capture = RenderDataCapture.Live)
     {
         _compositor = compositor;
-        _buildingRecording = buildingRecording;
+        Debug.Assert(compositor == null || capture != RenderDataCapture.Snapshot);
+        _capture = capture;
     }
 
     private RenderDataStream Stream => _stream ??= new RenderDataStream();
@@ -86,10 +80,9 @@ internal class RenderDataDrawingContext : DrawingContext
     /// <summary>
     /// Captures a brush for the recorded stream. Compositor-bound contexts register the
     /// brush as a composition resource and store its server-side counterpart. Contexts
-    /// building an immutable <see cref="DrawingRecording"/> snapshot the brush (see
-    /// <see cref="SnapshotBrush"/>) so the recording stays valid and thread-safe when
-    /// replayed on the render thread. Transient contexts capture the brush as-is and
-    /// only track whether non-immutable resources were seen.
+    /// building immutable content snapshot the brush (see <see cref="SnapshotBrush"/>)
+    /// so the content stays valid and thread-safe when replayed on the render thread.
+    /// Live contexts without a compositor capture the brush as-is.
     /// </summary>
     private IBrush? CaptureBrush(IBrush? brush)
     {
@@ -102,15 +95,11 @@ internal class RenderDataDrawingContext : DrawingContext
             return brush.GetServer(_compositor);
         }
 
-        if (!_buildingRecording)
-        {
-            if (brush is not IImmutableBrush)
-                _containsMutableResources = true;
+        if (_capture == RenderDataCapture.Live)
             return brush;
-        }
 
         var snapshot = SnapshotBrush(brush);
-        // A snapshot made here exists for this recording alone, so the stream owns it.
+        // A snapshot made here exists for this content alone, so the stream owns it.
         if (!ReferenceEquals(snapshot, brush) && snapshot is IDisposable owned)
             Stream.AddOwned(owned);
         return snapshot;
@@ -132,12 +121,8 @@ internal class RenderDataDrawingContext : DrawingContext
             return (pen, pen.GetServer(_compositor));
         }
 
-        if (!_buildingRecording)
-        {
-            if (pen is not ImmutablePen)
-                _containsMutableResources = true;
+        if (_capture == RenderDataCapture.Live)
             return (pen, pen);
-        }
 
         var snapshot = SnapshotPen(pen);
         // As for brushes: a brush snapshot made for this pen belongs to this recording alone.
@@ -147,15 +132,15 @@ internal class RenderDataDrawingContext : DrawingContext
     }
 
     /// <summary>
-    /// Snapshots a brush for capture into an immutable <see cref="DrawingRecording"/>.
+    /// Snapshots a brush for capture into immutable content.
     /// Immutable brushes pass through; everything else converts via
     /// <see cref="BrushExtensions.ToImmutable(IBrush)"/> (mutable brushes are cloned;
     /// scene brushes are resolved to their current content), so no
     /// <see cref="AvaloniaObject"/> is touched at replay time. Throws for brushes
     /// that cannot be made immutable and for scene-brush content that references
-    /// compositor-bound or mutable resources.
+    /// compositor-bound resources.
     /// </summary>
-    private static IImmutableBrush SnapshotBrush(IBrush brush)
+    private IImmutableBrush SnapshotBrush(IBrush brush)
     {
         switch (brush)
         {
@@ -175,52 +160,43 @@ internal class RenderDataDrawingContext : DrawingContext
                 }
                 return snapshot;
             }
+            case CompositionBrush composition when _capture == RenderDataCapture.Snapshot:
+                return composition.ToImmutable();
             case CompositionBrush:
                 throw new InvalidOperationException(
                     brush.GetType() + " is compositor-bound and cannot be captured by an immutable " +
                     "DrawingRecording. Use DrawingRecording.Create(Compositor, Action<DrawingContext>) instead.");
             default:
                 throw new InvalidOperationException(
-                    brush.GetType() + " cannot be captured by an immutable DrawingRecording. Use an immutable brush.");
+                    brush.GetType() + " cannot be captured by an immutable DrawingRecording or brush snapshot. " +
+                    "Use an immutable brush.");
         }
     }
 
     /// <summary>
-    /// Snapshots a pen for capture into an immutable <see cref="DrawingRecording"/>
-    /// via <see cref="BrushExtensions.ToImmutable(IPen)"/>.
+    /// Snapshots a pen for capture into immutable content, with the same rules for its
+    /// brush as <see cref="SnapshotBrush"/>.
     /// </summary>
-    private static IPen SnapshotPen(IPen pen)
+    private IPen SnapshotPen(IPen pen)
     {
         switch (pen)
         {
             case ImmutablePen immutable:
                 return immutable;
             case Pen:
-            {
-                var snapshot = pen.ToImmutable();
-                try
-                {
-                    ThrowIfRestrictedSceneContent(snapshot.Brush, pen);
-                }
-                catch
-                {
-                    if (!ReferenceEquals(snapshot.Brush, pen.Brush))
-                        (snapshot.Brush as IDisposable)?.Dispose();
-                    throw;
-                }
-                return snapshot;
-            }
+                return new ImmutablePen(pen.Brush is { } brush ? SnapshotBrush(brush) : null, pen.Thickness,
+                    pen.DashStyle?.ToImmutable(), pen.LineCap, pen.LineJoin, pen.MiterLimit);
             default:
                 throw new InvalidOperationException(
-                    pen.GetType() + " cannot be captured by an immutable DrawingRecording. Use ImmutablePen.");
+                    pen.GetType() + " cannot be captured by an immutable DrawingRecording or brush snapshot. " +
+                    "Use ImmutablePen.");
         }
     }
 
     /// <summary>
     /// Rejects scene-brush content snapshots that an immutable recording must not
-    /// embed: content referencing compositor-bound render data (could be neither
-    /// retained nor tracked) or live mutable resources (unsafe to read at replay
-    /// time on the render thread).
+    /// embed: content referencing compositor-bound render data, which could be neither
+    /// retained nor tracked.
     /// </summary>
     private static void ThrowIfRestrictedSceneContent(IBrush? snapshot, object source)
     {
@@ -228,10 +204,6 @@ internal class RenderDataDrawingContext : DrawingContext
             throw new InvalidOperationException(
                 source.GetType().Name + " content references compositor-bound resources and cannot be " +
                 "captured by an immutable DrawingRecording. Use DrawingRecording.Create(Compositor, ...) instead.");
-        if (snapshot is EmbeddedSceneBrushContent { ContainsMutableResources: true })
-            throw new InvalidOperationException(
-                source.GetType().Name + " content references mutable resources and cannot be captured " +
-                "by an immutable DrawingRecording. Use immutable brushes and pens inside the brush content.");
     }
 
     private void PushedScope(int positionBefore, bool keepWhenEmpty = false) =>
@@ -340,8 +312,8 @@ internal class RenderDataDrawingContext : DrawingContext
     {
         // Ownership is honored only when this context builds a DrawingRecording
         // (per the DrawingRecordingOwnership contract). The shared visual-content
-        // recorder and transient scene-brush contents leave disposal to the caller.
-        if (!_buildingRecording)
+        // recorder and scene-brush contents leave disposal to the caller.
+        if (_capture != RenderDataCapture.Recording)
             return;
         _ownedRecordingsDedup ??= new();
         if (!_ownedRecordingsDedup.Add(recording))
@@ -373,7 +345,7 @@ internal class RenderDataDrawingContext : DrawingContext
 
             if (_compositor == null)
             {
-                if (_buildingRecording)
+                if (_capture == RenderDataCapture.Recording)
                     throw new InvalidOperationException(
                         "An immutable DrawingRecording cannot reference a compositor-bound DrawingRecording: " +
                         "it would neither retain nor track the compositor-bound content. " +
@@ -575,7 +547,7 @@ internal class RenderDataDrawingContext : DrawingContext
         var stream = _stream;
         _stream = null;
         return new ImmediateRenderDataSceneBrushContent(brush, stream, rect, useScalableRasterization,
-            _containsCompositorResources, _containsMutableResources);
+            _containsCompositorResources);
     }
 
     // A stream this context never handed off is still solely its own, so the resources it took
@@ -613,7 +585,6 @@ internal class RenderDataDrawingContext : DrawingContext
         _pushStack?.Clear();
         _resourcesHashSet?.Clear();
         _containsCompositorResources = false;
-        _containsMutableResources = false;
     }
 
     protected override void DisposeCore()
