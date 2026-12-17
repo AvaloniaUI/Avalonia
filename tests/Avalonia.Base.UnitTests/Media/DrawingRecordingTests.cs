@@ -788,15 +788,15 @@ public class DrawingRecordingTests : ScopedTestBase
         Assert.Equal(1, bitmap.RefCount);
     }
 
-    /// <summary>Draws a counted bitmap together with a mutable brush.</summary>
-    private sealed class MutableContentImage(IRef<IBitmapImpl> bitmap) : IImage
+    /// <summary>Draws a counted bitmap together with a brush that cannot be snapshotted.</summary>
+    private sealed class RejectedContentImage(IRef<IBitmapImpl> bitmap) : IImage
     {
         public Size Size => new(10, 10);
 
         public void Draw(DrawingContext context, Rect sourceRect, Rect destRect)
         {
             context.DrawBitmap(bitmap, 1, sourceRect, destRect);
-            context.DrawRectangle(new SolidColorBrush(Colors.Red), null, destRect);
+            context.DrawRectangle(new FakeBrush(), null, destRect);
         }
     }
 
@@ -805,10 +805,9 @@ public class DrawingRecordingTests : ScopedTestBase
     {
         var bitmap = RefCountable.Create(Mock.Of<IBitmapImpl>());
         var rect = new Rect(0, 0, 10, 10);
-        var brush = new DrawingBrush(new ImageDrawing { ImageSource = new MutableContentImage(bitmap), Rect = rect });
+        var brush = new DrawingBrush(new ImageDrawing { ImageSource = new RejectedContentImage(bitmap), Rect = rect });
 
-        // An immutable recording refuses content that uses a mutable brush, after it has
-        // already snapshotted that content.
+        // The snapshot has already taken its reference to the bitmap when it refuses the brush.
         Assert.Throws<InvalidOperationException>(() =>
             DrawingRecording.Create(ctx => ctx.DrawRectangle(brush, null, rect)));
 
@@ -820,7 +819,7 @@ public class DrawingRecordingTests : ScopedTestBase
     {
         var bitmap = RefCountable.Create(Mock.Of<IBitmapImpl>());
         var rect = new Rect(0, 0, 10, 10);
-        var brush = new DrawingBrush(new ImageDrawing { ImageSource = new MutableContentImage(bitmap), Rect = rect });
+        var brush = new DrawingBrush(new ImageDrawing { ImageSource = new RejectedContentImage(bitmap), Rect = rect });
         var pen = new Pen(brush, 4);
 
         Assert.Throws<InvalidOperationException>(() =>
