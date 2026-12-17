@@ -77,13 +77,21 @@ internal class BrowserInputHandler
         return args;
     }
 
-    internal RawInputEventArgs? OnQueuedWheelEvent(ulong timestamp, Point position, Vector deltaPixels, RawInputModifiers modifiers)
+    internal RawInputEventArgs? OnQueuedWheelEvent(
+        ulong timestamp,
+        Point position,
+        Vector deltaPixels,
+        PointerWheelPlatformDeltaInfo platformDeltaInfo,
+        RawInputModifiers modifiers)
     {
         if (_inputRoot is null)
             return null;
 
         var args = new RawMouseWheelEventArgs(_wheelMouseDevice, timestamp, _inputRoot, position,
-            -deltaPixels / 50, modifiers);
+            -deltaPixels / 50, modifiers)
+        {
+            PlatformDeltaInfo = platformDeltaInfo
+        };
 
         _rawEventGrouper.HandleEvent(args);
         return args;

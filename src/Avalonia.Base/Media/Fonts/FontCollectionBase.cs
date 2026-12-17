@@ -70,7 +70,7 @@ namespace Avalonia.Media.Fonts
             // --- Tier A: requested family, coverage-checked, culture-compatible ---
             if (familyName != null &&
                 _glyphTypefaceCache.TryGetValue(familyName, out var requestedFamily) &&
-                TryGetCoveringMatchForFamily(familyName, requestedFamily, key, codepoint, culture, shapingScript, out var requestedGlyphTypeface) &&
+                TryGetCoveringMatchForFamily(familyName, requestedFamily, key, codepoint, culture, shapingScript, allowSymbolAlias: true, out var requestedGlyphTypeface) &&
                 IsCultureCompatible(requestedGlyphTypeface, culture, script))
             {
                 match = BuildTypefaceWithSynthesis(requestedGlyphTypeface, key);
@@ -84,7 +84,7 @@ namespace Avalonia.Media.Fonts
                     cachedFamily != null &&
                     !string.Equals(cachedFamily, familyName, StringComparison.OrdinalIgnoreCase) &&
                     _glyphTypefaceCache.TryGetValue(cachedFamily, out var cachedTypefaces) &&
-                    TryGetCoveringMatchForFamily(cachedFamily, cachedTypefaces, key, codepoint, culture, shapingScript, out var cachedGlyphTypeface))
+                    TryGetCoveringMatchForFamily(cachedFamily, cachedTypefaces, key, codepoint, culture, shapingScript, allowSymbolAlias: false, out var cachedGlyphTypeface))
                 {
                     match = BuildTypefaceWithSynthesis(cachedGlyphTypeface, key);
                     return true;
@@ -101,7 +101,7 @@ namespace Avalonia.Media.Fonts
                 if (_glyphTypefaceCache.TryGetValue(bestFamilyName, out var bestFamily))
                 {
                     bestGt = PreferPlatformMatch(bestGt, bestFamilyName, bestFamily, key, codepoint, culture,
-                        shapingScript);
+                        shapingScript, allowSymbolAlias: false);
                 }
 
                 if (FontFallbackScriptHints.IsLocaleSensitive(refinedScript) || culture != null)
@@ -128,8 +128,14 @@ namespace Avalonia.Media.Fonts
                 var hasCacheEntry = _scriptFallbackCache.TryGetValue(scriptKey, out var cachedFamily);
                 var platformAlreadyAttempted = hasCacheEntry && cachedFamily is null;
 
+                // A symbol font the text did not ask for is no match, but says nothing about the rest of the
+                // bucket either, so it must not leave a negative entry behind.
+                var rejectedSymbolFont = false;
+
                 if (!platformAlreadyAttempted &&
-                    TryMatchCharacterFromPlatform(codepoint, key, familyName, culture, out var platformGt))
+                    TryMatchCharacterFromPlatform(codepoint, key, familyName, culture, out var platformGt) &&
+                    !(rejectedSymbolFont = platformGt.CharacterToGlyphMap.IsSymbolAlias(codepoint) &&
+                        (familyName == null || !IsOfFamily(platformGt, familyName))))
                 {
                     // Keep any existing positive hint (TryAdd won't overwrite); registering the match
                     // lets later lookups for this codepoint be served by Tier C without the platform.
@@ -148,7 +154,7 @@ namespace Avalonia.Media.Fonts
 
                 // Record a negative only when nothing was cached for the bucket yet, so a positive hint
                 // for one codepoint isn't downgraded to a negative by another the platform can't place.
-                if (!hasCacheEntry)
+                if (!hasCacheEntry && !rejectedSymbolFont)
                 {
                     _scriptFallbackCache.TryAdd(scriptKey, null);
                 }
@@ -197,7 +203,7 @@ namespace Avalonia.Media.Fonts
                     continue;
                 }
 
-                if (!TryGetCoveringMatch(glyphTypefaces, key, codepoint, isLastResort, shapingScript, out var candidate))
+                if (!TryGetCoveringMatch(glyphTypefaces, key, codepoint, isLastResort, shapingScript, allowSymbolAlias: false, out var candidate))
                 {
                     continue;
                 }
@@ -354,15 +360,16 @@ namespace Avalonia.Media.Fonts
             int codepoint,
             CultureInfo? culture,
             Script shapingScript,
+            bool allowSymbolAlias,
             [NotNullWhen(true)] out GlyphTypeface? glyphTypeface)
         {
-            if (!TryGetCoveringMatch(glyphTypefaces, key, codepoint, isLastResort: false, shapingScript, out glyphTypeface))
+            if (!TryGetCoveringMatch(glyphTypefaces, key, codepoint, isLastResort: false, shapingScript, allowSymbolAlias, out glyphTypeface))
             {
                 return false;
             }
 
             glyphTypeface = PreferPlatformMatch(glyphTypeface, familyName, glyphTypefaces, key, codepoint, culture,
-                shapingScript);
+                shapingScript, allowSymbolAlias);
             return true;
         }
 
@@ -389,7 +396,8 @@ namespace Avalonia.Media.Fonts
             FontCollectionKey key,
             int codepoint,
             CultureInfo? culture,
-            Script shapingScript)
+            Script shapingScript,
+            bool allowSymbolAlias)
         {
             // A face cached under the requested key is the answer chosen for that key, so the platform
             // would only return it again.
@@ -404,7 +412,7 @@ namespace Avalonia.Media.Fonts
             }
 
             if (TryMatchCharacterFromPlatform(codepoint, key, familyName, culture, out var platformMatch) &&
-                platformMatch.CharacterToGlyphMap.TryGetGlyph(codepoint, out _) &&
+                platformMatch.CharacterToGlyphMap.ContainsGlyph(codepoint, allowSymbolAlias && IsOfFamily(platformMatch, familyName)) &&
                 CanShape(platformMatch, shapingScript))
             {
                 if (IsOfFamily(platformMatch, familyName))
@@ -443,13 +451,14 @@ namespace Avalonia.Media.Fonts
             int codepoint,
             bool isLastResort,
             Script shapingScript,
+            bool allowSymbolAlias,
             [NotNullWhen(true)] out GlyphTypeface? glyphTypeface)
         {
             // Exact key first.
             if (glyphTypefaces.TryGetValue(key, out glyphTypeface) &&
                 glyphTypeface != null &&
                 glyphTypeface.IsLastResort == isLastResort &&
-                glyphTypeface.CharacterToGlyphMap.TryGetGlyph(codepoint, out _) &&
+                glyphTypeface.CharacterToGlyphMap.ContainsGlyph(codepoint, allowSymbolAlias) &&
                 CanShape(glyphTypeface, shapingScript))
             {
                 return true;
@@ -471,7 +480,7 @@ namespace Avalonia.Media.Fonts
                     continue;
                 }
 
-                if (!candidate.CharacterToGlyphMap.TryGetGlyph(codepoint, out _) ||
+                if (!candidate.CharacterToGlyphMap.ContainsGlyph(codepoint, allowSymbolAlias) ||
                     !CanShape(candidate, shapingScript))
                 {
                     continue;

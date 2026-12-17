@@ -6,24 +6,21 @@ using UIKit;
 
 namespace Avalonia.iOS;
 
-internal class IOSLauncher : ILauncher
+internal class IOSLauncher : DefaultLauncher
 {
-    public Task<bool> LaunchUriAsync(Uri uri)
+    protected override Task<bool> LaunchUriCoreAsync(Uri uri)
     {
-        _ = uri ?? throw new ArgumentNullException(nameof(uri));
-
-        if (uri.IsAbsoluteUri && UIApplication.SharedApplication.CanOpenUrl(uri!))
+        var nsUrl = new NSUrl(uri.AbsoluteUri);
+        if (UIApplication.SharedApplication.CanOpenUrl(nsUrl))
         {
-            return UIApplication.SharedApplication.OpenUrlAsync(uri!, new UIApplicationOpenUrlOptions());
+            return UIApplication.SharedApplication.OpenUrlAsync(nsUrl, new UIApplicationOpenUrlOptions());
         }
 
         return Task.FromResult(false);
     }
 
-    public Task<bool> LaunchFileAsync(IStorageItem storageItem)
+    protected override Task<bool> LaunchFileCoreAsync(IStorageItem storageItem)
     {
-        _ = storageItem ?? throw new ArgumentNullException(nameof(storageItem));
-
 #if !TVOS
         var uri = (storageItem as Storage.IOSStorageItem)?.Url
                   ?? (storageItem.TryGetLocalPath() is { } localPath ? NSUrl.FromFilename(localPath) : null);
