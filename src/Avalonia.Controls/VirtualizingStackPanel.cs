@@ -358,6 +358,7 @@ namespace Avalonia.Controls
                     break;
                 case NotifyCollectionChangedAction.Remove:
                     _realizedElements.ItemsRemoved(e.OldStartingIndex, e.OldItems!.Count, _updateElementIndex, _recycleElementOnItemRemoved);
+                    InvalidateScrollAnchorArrange(e.OldStartingIndex, _realizedElements);
                     break;
                 case NotifyCollectionChangedAction.Replace:
                     _realizedElements.ItemsReplaced(e.OldStartingIndex, e.OldItems!.Count, _recycleElementOnItemRemoved);
@@ -381,6 +382,33 @@ namespace Avalonia.Controls
                 case NotifyCollectionChangedAction.Reset:
                     _realizedElements.ItemsReset(_recycleElementOnItemRemoved);
                     break;
+            }
+        }
+
+        private void InvalidateScrollAnchorArrange(int removedIndex, RealizedStackElements realized)
+        {
+            if (removedIndex > realized.LastIndex ||
+                _scrollAnchorProvider is not Layoutable provider ||
+                provider is IScrollable scrollable && scrollable.Offset == default)
+                return;
+
+            // Only look up the surviving anchor if the removal could be after it.
+            // A nested anchor may not itself be one of our containers.
+            if (removedIndex > realized.FirstIndex && _scrollAnchorProvider.CurrentAnchor is { } anchor)
+            {
+                var anchorIndex = realized.GetIndex(anchor);
+                if (anchorIndex >= 0 && anchorIndex < removedIndex)
+                    return;
+            }
+
+            // A removal can move anchor candidates without changing DesiredSize if items are
+            // also appended before layout. The provider must arrange the panel through each
+            // intermediate parent to observe that movement and adjust the scroll offset.
+            Layoutable current = this;
+            while (current != provider && current.GetVisualParent() is Layoutable parent)
+            {
+                parent.InvalidateArrange();
+                current = parent;
             }
         }
 
