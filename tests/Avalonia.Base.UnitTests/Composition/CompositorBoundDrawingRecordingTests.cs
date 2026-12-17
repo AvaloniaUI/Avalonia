@@ -444,6 +444,34 @@ public class CompositorBoundDrawingRecordingTests : ScopedTestBase
     }
 
     [Fact]
+    public void Compositor_Bound_Geometry_Clip_Excludes_Points_Outside_It_Before_Commit()
+    {
+        using var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            using (ctx.PushGeometryClip(new EllipseGeometry(new Rect(0, 0, 10, 10))))
+                ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 100, 100));
+        });
+
+        Assert.True(recording.HitTest(new Point(5, 5)));
+        Assert.False(recording.HitTest(new Point(90, 90)));
+    }
+
+    [Fact]
+    public void Compositor_Bound_Bounds_Follow_A_Geometry_Change_Before_The_Next_Commit()
+    {
+        var geometry = new EllipseGeometry(new Rect(0, 0, 100, 100));
+        using var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            ctx.DrawGeometry(Brushes.Red, null, geometry);
+        });
+        ForceCommitAndRender();
+
+        geometry.Rect = new Rect(0, 0, 200, 200);
+
+        Assert.Equal(new Rect(0, 0, 200, 200), recording.Bounds);
+    }
+
+    [Fact]
     public void Immutable_Recording_Embeds_In_Compositor_Context()
     {
         var recording = DrawingRecording.Create(ctx =>
