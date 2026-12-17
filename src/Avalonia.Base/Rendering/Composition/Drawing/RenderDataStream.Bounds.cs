@@ -56,7 +56,7 @@ internal partial class RenderDataStream
                 Union(LineBoundsHelper.CalculateBounds(p1, p2, pen));
         }
 
-        public void OnDrawRectangle(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, RoundedRect rect,
+        public void OnDrawRectangle(IBrush? brush, IPen? serverPen, IPen? clientPen, RoundedRect rect,
             BoxShadows boxShadows)
         {
             var bounds = boxShadows.TransformBounds(rect.Rect)
@@ -64,13 +64,13 @@ internal partial class RenderDataStream
             Union(bounds);
         }
 
-        public void OnDrawEllipse(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, Rect rect)
+        public void OnDrawEllipse(IBrush? brush, IPen? serverPen, IPen? clientPen, Rect rect)
             => Union(rect.Inflate(EffectivePen(serverPen, clientPen)?.Thickness ?? 0));
 
-        public void OnDrawGeometry(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, IGeometryImpl? geometry)
+        public void OnDrawGeometry(IBrush? brush, IPen? serverPen, IPen? clientPen, IGeometryImpl? geometry)
             => Union(geometry?.GetRenderBounds(EffectivePen(serverPen, clientPen)) ?? default);
 
-        public void OnDrawGlyphRun(IBrush? serverBrush, IRef<IGlyphRunImpl>? glyphRun)
+        public void OnDrawGlyphRun(IBrush? brush, IRef<IGlyphRunImpl>? glyphRun)
             => Union(glyphRun?.Item?.Bounds ?? default);
 
         public void OnDrawBitmap(IRef<IBitmapImpl>? bitmap, double opacity, Rect sourceRect, Rect destRect)

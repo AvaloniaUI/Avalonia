@@ -11,10 +11,10 @@ internal interface IRenderDataVisitor<TScope> where TScope : unmanaged
     bool StopVisiting { get; }
 
     void OnDrawLine(IPen? serverPen, IPen? clientPen, Point p1, Point p2);
-    void OnDrawRectangle(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, RoundedRect rect, BoxShadows boxShadows);
-    void OnDrawEllipse(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, Rect rect);
-    void OnDrawGeometry(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, IGeometryImpl? geometry);
-    void OnDrawGlyphRun(IBrush? serverBrush, IRef<IGlyphRunImpl>? glyphRun);
+    void OnDrawRectangle(IBrush? brush, IPen? serverPen, IPen? clientPen, RoundedRect rect, BoxShadows boxShadows);
+    void OnDrawEllipse(IBrush? brush, IPen? serverPen, IPen? clientPen, Rect rect);
+    void OnDrawGeometry(IBrush? brush, IPen? serverPen, IPen? clientPen, IGeometryImpl? geometry);
+    void OnDrawGlyphRun(IBrush? brush, IRef<IGlyphRunImpl>? glyphRun);
     void OnDrawBitmap(IRef<IBitmapImpl>? bitmap, double opacity, Rect sourceRect, Rect destRect);
     void OnDrawCustom(ICustomDrawOperation? operation);
     void OnDrawRecording(ServerCompositionRenderData? server, CompositionRenderData? client,

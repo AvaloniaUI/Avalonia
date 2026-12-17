@@ -276,7 +276,8 @@ internal class RenderDataDrawingContext : DrawingContext
             return;
         var serverBrush = CaptureBrush(brush);
         var (clientPen, serverPen) = CapturePen(pen);
-        Stream.DrawGeometry(serverBrush, serverPen, clientPen, geometry);
+        Stream.DrawGeometry(serverBrush, serverPen, clientPen, geometry,
+            clientBrush: ClientResource(brush));
     }
 
     protected override void DrawGeometryCore(IBrush? brush, IPen? pen, Geometry geometry)
@@ -292,7 +293,7 @@ internal class RenderDataDrawingContext : DrawingContext
         // which is an immutable snapshot; later geometry mutations don't reach
         // the recorded content.
         Stream.DrawGeometry(serverBrush, serverPen, clientPen, geometry.GetServer(_compositor),
-            ClientResource(geometry));
+            ClientResource(geometry), ClientResource(brush));
     }
 
     protected override void DrawRectangleCore(IBrush? brush, IPen? pen, RoundedRect rrect, BoxShadows boxShadows = default)
@@ -303,7 +304,8 @@ internal class RenderDataDrawingContext : DrawingContext
             return;
         var serverBrush = CaptureBrush(brush);
         var (clientPen, serverPen) = CapturePen(pen);
-        Stream.DrawRectangle(serverBrush, serverPen, clientPen, rrect, boxShadows);
+        Stream.DrawRectangle(serverBrush, serverPen, clientPen, rrect, boxShadows,
+            ClientResource(brush));
     }
 
     protected override void DrawEllipseCore(IBrush? brush, IPen? pen, Rect rect)
@@ -314,7 +316,7 @@ internal class RenderDataDrawingContext : DrawingContext
             return;
         var serverBrush = CaptureBrush(brush);
         var (clientPen, serverPen) = CapturePen(pen);
-        Stream.DrawEllipse(serverBrush, serverPen, clientPen, rect);
+        Stream.DrawEllipse(serverBrush, serverPen, clientPen, rect, ClientResource(brush));
     }
 
     public override void Custom(ICustomDrawOperation custom) => Stream.DrawCustom(custom);
@@ -323,7 +325,8 @@ internal class RenderDataDrawingContext : DrawingContext
     {
         if (foreground == null || glyphRun == null)
             return;
-        Stream.DrawGlyphRun(CaptureBrush(foreground), glyphRun.PlatformImpl.Clone());
+        Stream.DrawGlyphRun(CaptureBrush(foreground), glyphRun.PlatformImpl.Clone(),
+            ClientResource(foreground));
     }
 
     internal override void DrawBitmap(IRef<IBitmapImpl>? source, double opacity, Rect sourceRect, Rect destRect)
@@ -439,7 +442,7 @@ internal class RenderDataDrawingContext : DrawingContext
         }
 
         var before = Stream.OpcodeLength;
-        Stream.PushOpacityMask(CaptureBrush(mask), bounds);
+        Stream.PushOpacityMask(CaptureBrush(mask), bounds, ClientResource(mask));
         PushedScope(before);
     }
 

@@ -50,7 +50,7 @@ internal partial class RenderDataStream
                         var p = reader.ReadPayload<DrawRectanglePayload>();
                         var shadows = ReadBoxShadows(ref reader, p.BoxShadowCount);
                         visitor.OnDrawRectangle(
-                            (IBrush?)_resources[p.ServerBrush],
+                            GetBrush(p.ServerBrush, useClientResources),
                             (IPen?)_resources[p.ServerPen],
                             (IPen?)_resources[p.ClientPen],
                             p.Rect, shadows);
@@ -60,7 +60,7 @@ internal partial class RenderDataStream
                     {
                         var p = reader.ReadPayload<DrawEllipsePayload>();
                         visitor.OnDrawEllipse(
-                            (IBrush?)_resources[p.ServerBrush],
+                            GetBrush(p.ServerBrush, useClientResources),
                             (IPen?)_resources[p.ServerPen],
                             (IPen?)_resources[p.ClientPen],
                             p.Rect);
@@ -70,7 +70,7 @@ internal partial class RenderDataStream
                     {
                         var p = reader.ReadPayload<DrawGeometryPayload>();
                         visitor.OnDrawGeometry(
-                            (IBrush?)_resources[p.ServerBrush],
+                            GetBrush(p.ServerBrush, useClientResources),
                             (IPen?)_resources[p.ServerPen],
                             (IPen?)_resources[p.ClientPen],
                             GetGeometryImpl(p.Geometry, useClientResources));
@@ -80,7 +80,7 @@ internal partial class RenderDataStream
                     {
                         var p = reader.ReadPayload<DrawGlyphRunPayload>();
                         visitor.OnDrawGlyphRun(
-                            (IBrush?)_resources[p.ServerBrush],
+                            GetBrush(p.ServerBrush, useClientResources),
                             (IRef<IGlyphRunImpl>?)_resources[p.GlyphRun]);
                         break;
                     }
@@ -131,7 +131,7 @@ internal partial class RenderDataStream
                     {
                         var p = reader.ReadPayload<PushOpacityMaskPayload>();
                         scopes[depth++] = visitor.OnPushOpacityMask(
-                            (IBrush?)_resources[p.Brush], p.Bounds);
+                            GetBrush(p.Brush, useClientResources), p.Bounds);
                         break;
                     }
                     case RenderDataOpcode.PushTransform:
@@ -189,6 +189,9 @@ internal partial class RenderDataStream
             rest[i] = reader.Read<BoxShadow>();
         return new BoxShadows(first, rest);
     }
+
+    private IBrush? GetBrush(int handle, bool useClientResources)
+        => (IBrush?)(useClientResources ? _resources.GetClient(handle) : _resources[handle]);
 
     private IGeometryImpl? GetGeometryImpl(int handle, bool useClientResources)
     {

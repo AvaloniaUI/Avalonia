@@ -84,11 +84,11 @@ internal partial class RenderDataStream : IDisposable
     }
 
     public void DrawRectangle(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, RoundedRect rect,
-        BoxShadows boxShadows)
+        BoxShadows boxShadows, IBrush? clientBrush = null)
     {
         _writer.WritePayload(new DrawRectanglePayload
         {
-            ServerBrush = _resources.Intern(serverBrush),
+            ServerBrush = _resources.Intern(serverBrush, clientBrush),
             ServerPen = _resources.Intern(serverPen),
             ClientPen = _resources.Intern(clientPen),
             Rect = rect,
@@ -98,11 +98,12 @@ internal partial class RenderDataStream : IDisposable
             _writer.Write(boxShadows[i]);
     }
 
-    public void DrawEllipse(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, Rect rect)
+    public void DrawEllipse(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, Rect rect,
+        IBrush? clientBrush = null)
     {
         _writer.WritePayload(new DrawEllipsePayload
         {
-            ServerBrush = _resources.Intern(serverBrush),
+            ServerBrush = _resources.Intern(serverBrush, clientBrush),
             ServerPen = _resources.Intern(serverPen),
             ClientPen = _resources.Intern(clientPen),
             Rect = rect
@@ -110,22 +111,22 @@ internal partial class RenderDataStream : IDisposable
     }
 
     public void DrawGeometry(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, IRenderDataGeometry? geometry,
-        Geometry? clientGeometry = null)
+        Geometry? clientGeometry = null, IBrush? clientBrush = null)
     {
         _writer.WritePayload(new DrawGeometryPayload
         {
-            ServerBrush = _resources.Intern(serverBrush),
+            ServerBrush = _resources.Intern(serverBrush, clientBrush),
             ServerPen = _resources.Intern(serverPen),
             ClientPen = _resources.Intern(clientPen),
             Geometry = _resources.Intern(geometry, clientGeometry)
         });
     }
 
-    public void DrawGlyphRun(IBrush? serverBrush, IRef<IGlyphRunImpl>? glyphRun)
+    public void DrawGlyphRun(IBrush? serverBrush, IRef<IGlyphRunImpl>? glyphRun, IBrush? clientBrush = null)
     {
         _writer.WritePayload(new DrawGlyphRunPayload
         {
-            ServerBrush = _resources.Intern(serverBrush),
+            ServerBrush = _resources.Intern(serverBrush, clientBrush),
             GlyphRun = _resources.Intern(glyphRun)
         });
     }
@@ -197,11 +198,11 @@ internal partial class RenderDataStream : IDisposable
         EnterScope();
     }
 
-    public void PushOpacityMask(IBrush? serverBrush, Rect bounds)
+    public void PushOpacityMask(IBrush? serverBrush, Rect bounds, IBrush? clientBrush = null)
     {
         _writer.WritePayload(new PushOpacityMaskPayload
         {
-            Brush = _resources.Intern(serverBrush),
+            Brush = _resources.Intern(serverBrush, clientBrush),
             Bounds = bounds
         });
         EnterScope();

@@ -79,51 +79,51 @@ internal partial class RenderDataStream
                 Hit(intersectionDetail);
         }
 
-        public void OnDrawRectangle(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, RoundedRect rect,
+        public void OnDrawRectangle(IBrush? brush, IPen? serverPen, IPen? clientPen, RoundedRect rect,
             BoxShadows boxShadows)
         {
             if (!Live)
                 return;
 
-            if (CurrentPoint is { } point && HitTestRectangle(serverBrush, clientPen, rect, point))
+            if (CurrentPoint is { } point && HitTestRectangle(brush, clientPen, rect, point))
                 Hit();
 
-            else if (_currentGeometry is { } geometry && HitTestRectangle(serverBrush, clientPen, rect, geometry) is { } intersectionDetail)
+            else if (_currentGeometry is { } geometry && HitTestRectangle(brush, clientPen, rect, geometry) is { } intersectionDetail)
                 Hit(intersectionDetail);
         }
 
-        public void OnDrawEllipse(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, Rect rect)
+        public void OnDrawEllipse(IBrush? brush, IPen? serverPen, IPen? clientPen, Rect rect)
         {
             if (!Live)
                 return;
 
-            if (CurrentPoint is { } point && HitTestEllipse(serverBrush, clientPen, rect, point))
+            if (CurrentPoint is { } point && HitTestEllipse(brush, clientPen, rect, point))
                 Hit();
 
-            else if (_currentGeometry is { } geometry && HitTestEllipse(serverBrush, clientPen, rect, geometry) is { } intersectionDetail)
+            else if (_currentGeometry is { } geometry && HitTestEllipse(brush, clientPen, rect, geometry) is { } intersectionDetail)
                 Hit(intersectionDetail);
         }
 
-        public void OnDrawGeometry(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, IGeometryImpl? geometry)
+        public void OnDrawGeometry(IBrush? brush, IPen? serverPen, IPen? clientPen, IGeometryImpl? geometry)
         {
             if (!Live || geometry == null)
                 return;
 
             if (CurrentPoint is { } point &&
-                ((serverBrush != null && geometry.FillContains(point)) ||
+                ((brush != null && geometry.FillContains(point)) ||
                  (clientPen != null && geometry.StrokeContains(clientPen, point))))
                 Hit();
 
             else if (_currentGeometry is { } currentGeometry &&
                 currentGeometry.PlatformImpl is { } currentGeometryImpl &&
-                HitTestGeometry(serverBrush, clientPen, currentGeometryImpl, geometry) is { } intersectionResult &&
+                HitTestGeometry(brush, clientPen, currentGeometryImpl, geometry) is { } intersectionResult &&
                 intersectionResult > IntersectionResult.Empty)
             {
                 Hit(intersectionResult);
             }
         }
 
-        public void OnDrawGlyphRun(IBrush? serverBrush, IRef<IGlyphRunImpl>? glyphRun)
+        public void OnDrawGlyphRun(IBrush? brush, IRef<IGlyphRunImpl>? glyphRun)
         {
             if (!Live || glyphRun == null)
                 return;
@@ -344,7 +344,7 @@ internal partial class RenderDataStream
         return HitTestGeometry(null, clientPen, geometry.PlatformImpl, new LineGeometry(p1, p2).PlatformImpl);
     }
 
-    private static bool HitTestRectangle(IBrush? serverBrush, IPen? clientPen, RoundedRect rect, Point p)
+    private static bool HitTestRectangle(IBrush? brush, IPen? clientPen, RoundedRect rect, Point p)
     {
         var strokeThicknessAdjustment = (clientPen?.Thickness / 2) ?? 0;
 
@@ -353,7 +353,7 @@ internal partial class RenderDataStream
             var outer = rect.Inflate(strokeThicknessAdjustment, strokeThicknessAdjustment);
             if (outer.ContainsExclusive(p))
             {
-                if (serverBrush != null)
+                if (brush != null)
                     return true;
 
                 var inner = rect.Deflate(strokeThicknessAdjustment, strokeThicknessAdjustment);
@@ -365,7 +365,7 @@ internal partial class RenderDataStream
             var outer = rect.Rect.Inflate(strokeThicknessAdjustment);
             if (outer.ContainsExclusive(p))
             {
-                if (serverBrush != null)
+                if (brush != null)
                     return true;
 
                 var inner = rect.Rect.Deflate(strokeThicknessAdjustment);
@@ -376,28 +376,28 @@ internal partial class RenderDataStream
         return false;
     }
 
-    private static IntersectionResult? HitTestRectangle(IBrush? serverBrush, IPen? clientPen, RoundedRect rect, Geometry geometry)
+    private static IntersectionResult? HitTestRectangle(IBrush? brush, IPen? clientPen, RoundedRect rect, Geometry geometry)
     {
         if (rect.IsRounded)
         {
-            return HitTestGeometry(serverBrush, clientPen, geometry.PlatformImpl, new RectangleGeometry(rect.Rect, rect.RadiiTopLeft.X, rect.RadiiTopLeft.Y).PlatformImpl);
+            return HitTestGeometry(brush, clientPen, geometry.PlatformImpl, new RectangleGeometry(rect.Rect, rect.RadiiTopLeft.X, rect.RadiiTopLeft.Y).PlatformImpl);
         }
         else
         {
-            return HitTestGeometry(serverBrush, clientPen, geometry.PlatformImpl, new RectangleGeometry(rect.Rect).PlatformImpl);
+            return HitTestGeometry(brush, clientPen, geometry.PlatformImpl, new RectangleGeometry(rect.Rect).PlatformImpl);
         }
     }
 
-    private static IntersectionResult? HitTestGeometry(IBrush? serverBrush, IPen? clientPen, IGeometryImpl? currentGeometry, IGeometryImpl? targetGeometry)
+    private static IntersectionResult? HitTestGeometry(IBrush? brush, IPen? clientPen, IGeometryImpl? currentGeometry, IGeometryImpl? targetGeometry)
     {
         if (targetGeometry == null || currentGeometry == null)
             return IntersectionResult.Empty;
 
-        if (serverBrush == null && clientPen != null)
+        if (brush == null && clientPen != null)
         {
             return currentGeometry.GetFillIntersectionResult(targetGeometry.GetWidenedGeometry(clientPen));
         }
-        else if (serverBrush != null)
+        else if (brush != null)
         {
             if (clientPen != null && clientPen.Thickness > 0)
             {
@@ -415,7 +415,7 @@ internal partial class RenderDataStream
         return IntersectionResult.Empty;
     }
 
-    private static bool HitTestEllipse(IBrush? serverBrush, IPen? clientPen, Rect rect, Point p)
+    private static bool HitTestEllipse(IBrush? brush, IPen? clientPen, Rect rect, Point p)
     {
         var center = rect.Center;
         var strokeThickness = clientPen?.Thickness ?? 0;
@@ -429,7 +429,7 @@ internal partial class RenderDataStream
         if (Math.Abs(dx) > rx || Math.Abs(dy) > ry)
             return false;
 
-        if (serverBrush != null)
+        if (brush != null)
             return EllipseContains(dx, dy, rx, ry);
 
         if (strokeThickness > 0)
@@ -447,9 +447,9 @@ internal partial class RenderDataStream
         return false;
     }
 
-    private static IntersectionResult? HitTestEllipse(IBrush? serverBrush, IPen? clientPen, Rect rect, Geometry geometry)
+    private static IntersectionResult? HitTestEllipse(IBrush? brush, IPen? clientPen, Rect rect, Geometry geometry)
     {
-        return HitTestGeometry(serverBrush, clientPen, geometry.PlatformImpl, new EllipseGeometry(rect).PlatformImpl);
+        return HitTestGeometry(brush, clientPen, geometry.PlatformImpl, new EllipseGeometry(rect).PlatformImpl);
     }
 
     private static bool EllipseContains(double dx, double dy, double radiusX, double radiusY)

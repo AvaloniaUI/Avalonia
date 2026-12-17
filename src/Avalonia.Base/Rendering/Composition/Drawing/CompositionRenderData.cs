@@ -98,7 +98,11 @@ internal class CompositionRenderData : ICompositorSerializable, IDisposable
         => ServerCompositionRenderData.ApplyRenderBoundsRounding(
             _stream.CalculateBounds(useClientResources: true, transform));
 
-    public void Render(IDrawingContextImpl context) => _stream.Replay(context);
+    /// <summary>
+    /// Draws the recorded content immediately on the UI thread, using the live client resources.
+    /// Values animated on the render thread are drawn as last set here.
+    /// </summary>
+    public void Render(IDrawingContextImpl context) => _stream.Replay(context, useClientResources: true);
 
     public bool HitTest(Point pt) => _stream.HitTest(pt);
 
