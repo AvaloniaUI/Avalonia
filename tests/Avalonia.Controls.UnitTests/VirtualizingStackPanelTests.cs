@@ -1386,20 +1386,25 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Theory]
-        [InlineData(true, 0d, 0)]
-        [InlineData(false, 0d, 0)]
-        [InlineData(true, 0.5d, 0)]
-        [InlineData(false, 0.5d, 0)]
-        [InlineData(false, 0.5d, 3)]
+        [InlineData(Orientation.Vertical, true, 0d, 0)]
+        [InlineData(Orientation.Vertical, false, 0d, 0)]
+        [InlineData(Orientation.Vertical, true, 0.5d, 0)]
+        [InlineData(Orientation.Vertical, false, 0.5d, 0)]
+        [InlineData(Orientation.Vertical, false, 0.5d, 3)]
+        [InlineData(Orientation.Horizontal, true, 0d, 0)]
+        [InlineData(Orientation.Horizontal, false, 0.5d, 3)]
         public void Removing_And_Appending_Before_Layout_Preserves_First_Visible_Item(
-            bool appendFirst, double bufferFactor, int removedIndex)
+            Orientation orientation, bool appendFirst, double bufferFactor, int removedIndex)
         {
             using var app = App();
-            var (target, scroll, itemsControl) = CreateTarget(bufferFactor: bufferFactor);
+            var template = new FuncDataTemplate<object>((_, _) => new Canvas { Width = 10, Height = 10 });
+            var (target, scroll, itemsControl) = CreateTarget(
+                itemTemplate: template, orientation: orientation, bufferFactor: bufferFactor);
             var items = (IList)itemsControl.ItemsSource!;
+            var step = orientation == Orientation.Horizontal ? new Vector(10, 0) : new Vector(0, 10);
 
-            // Item 4 is at the top. With a cache, the item being removed is still realized.
-            scroll.Offset = new Vector(0, 40);
+            // Item 4 is first in the viewport. With a cache, the removed item is still realized.
+            scroll.Offset = step * 4;
             Layout(target);
 
             if (appendFirst)
@@ -1409,9 +1414,9 @@ namespace Avalonia.Controls.UnitTests
                 items.Add("Item 100");
             Layout(target);
 
-            Assert.Equal(new Vector(0, 30), scroll.Offset);
+            Assert.Equal(step * 3, scroll.Offset);
             var firstVisible = itemsControl.GetRealizedContainers()
-                .Single(x => x.TranslatePoint(default, scroll)?.Y == 0);
+                .Single(x => x.TranslatePoint(default, scroll) == default(Point));
             Assert.Equal("Item 4", firstVisible.DataContext);
         }
 
@@ -1436,6 +1441,27 @@ namespace Avalonia.Controls.UnitTests
             var firstVisible = itemsControl.GetRealizedContainers()
                 .Single(x => x.TranslatePoint(default, scroll)?.Y == 0);
             Assert.Equal(offset == 0 ? "Item 1" : "Item 4", firstVisible.DataContext);
+        }
+
+        [Fact]
+        public void Removing_And_Appending_Then_Scrolling_Before_Layout_Uses_New_Viewport()
+        {
+            using var app = App();
+            var (target, scroll, itemsControl) = CreateTarget();
+            var items = (IList)itemsControl.ItemsSource!;
+            scroll.Offset = new Vector(0, 40);
+            Layout(target);
+
+            items.RemoveAt(6);
+            items.Add("Item 100");
+            // The removal is below the old anchor (item 4) but above the new one (item 8).
+            scroll.Offset = new Vector(0, 80);
+            Layout(target);
+
+            Assert.Equal(new Vector(0, 70), scroll.Offset);
+            var firstVisible = itemsControl.GetRealizedContainers()
+                .Single(x => x.TranslatePoint(default, scroll)?.Y == 0);
+            Assert.Equal("Item 8", firstVisible.DataContext);
         }
 
         [Fact]
