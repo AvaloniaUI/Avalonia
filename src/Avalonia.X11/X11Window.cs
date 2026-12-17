@@ -380,36 +380,30 @@ namespace Avalonia.X11
                 || _windowDecorations == WindowDecorations.None) 
                 decorations = 0;
 
-            // Disabling the owner while a modal dialog is open must not remove its maximize
-            // capabilities nor pin its size: window managers (openbox, for one) treat
-            // "cannot maximize" + "PMinSize == PMaxSize" as a request to leave the maximized
-            // state, so a maximized owner is restored to its previous geometry while keeping
-            // the maximized size, and then reports WindowState.Normal even though the user
-            // never asked for it. Blocking input is already expressed by WM_HINTS.input in
-            // UpdateWMHints(), so no geometry restrictions are needed for a disabled window
-            // that is currently maximized or fullscreen.
-            var isDisabled = !IsEnabled &&
-                             _lastWindowState is not (WindowState.Maximized or WindowState.FullScreen);
+            // Don't restrict a maximized or fullscreen window: some window managers (e.g. openbox)
+            // leave the maximized state when the window can no longer be resized or maximized.
+            var restrictGeometry = !IsEnabled &&
+                                   _lastWindowState is not (WindowState.Maximized or WindowState.FullScreen);
 
-            if (!_canResize || isDisabled)
+            if (!_canResize || restrictGeometry)
             {
                 functions &= ~MotifFunctions.Resize;
                 decorations &= ~MotifDecorations.ResizeH;
             }
 
-            if (!_canMinimize || isDisabled)
+            if (!_canMinimize || restrictGeometry)
             {
                 functions &= ~MotifFunctions.Minimize;
                 decorations &= ~MotifDecorations.Minimize;
             }
 
-            if (!_canMaximize || isDisabled)
+            if (!_canMaximize || restrictGeometry)
             {
                 functions &= ~MotifFunctions.Maximize;
                 decorations &= ~MotifDecorations.Maximize;
             }
 
-            UpdateSizeHints(null, isDisabled);
+            UpdateSizeHints(null, restrictGeometry);
 
             var hints = new MotifWmHints
             {
