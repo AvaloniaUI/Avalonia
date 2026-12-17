@@ -286,6 +286,20 @@ public class SceneBrushSnapshotTests : ScopedTestBase
         Assert.Equal([Colors.Red, Colors.Lime], linear.GradientStops.Select(x => x.Color));
     }
 
+    [Fact]
+    public void DrawingRecordingBrush_Content_Of_Bound_Recording_Survives_Disposing_The_Recording()
+    {
+        var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+            ctx.DrawRectangle(Brushes.Red, null, s_rect));
+        using var content = ((ISceneBrush)new DrawingRecordingBrush(recording)).CreateContent();
+
+        recording.Dispose();
+        CommitAndRender();
+
+        var solid = Assert.IsAssignableFrom<ISolidColorBrush>(RenderAndCaptureBrush(content!));
+        Assert.Equal(Colors.Red, solid.Color);
+    }
+
     private static ISceneBrushContent Snapshot(IBrush fill) =>
         Assert.IsAssignableFrom<ISceneBrushContent>(
             new DrawingBrush(new ImageDrawing { ImageSource = new BrushImage(fill), Rect = s_rect }).ToImmutable());
