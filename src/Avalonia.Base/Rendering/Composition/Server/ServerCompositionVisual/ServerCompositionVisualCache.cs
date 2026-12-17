@@ -1,4 +1,5 @@
 using System;
+using Avalonia.Logging;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Utilities;
@@ -36,7 +37,25 @@ internal class ServerCompositionVisualCache
 
     public void FreeResources()
     {
-        _layer?.Dispose();
+        if (_layer != null)
+        {
+            // Called while batches are applied, outside a frame: a GPU layer is only freed with the context current
+            IDisposable? current = null;
+            try
+            {
+                current = Compositor.RenderInterface.EnsureCurrent();
+            }
+            catch (Exception ex)
+            {
+                Logger.TryGet(LogEventLevel.Error, LogArea.Visual)?.Log(TargetVisual,
+                    "Unable to make the render interface current to free a bitmap cache layer: {Error}", ex);
+            }
+
+            // Still dispose it here on the render thread: an orphaned layer would be released by the finalizer
+            using (current)
+                _layer.Dispose();
+            _layer = null;
+        }
         _layerCreatedWithContext = null;
     }
 

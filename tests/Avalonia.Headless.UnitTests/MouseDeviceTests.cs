@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -8,12 +9,8 @@ namespace Avalonia.Headless.UnitTests;
 
 public class MouseDeviceTests
 {
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Pointer_Is_Shared_Between_Windows_When_Requested()
+    [Theory, InlineData(true), InlineData(false)]
+    public Task Pointer_Is_Shared_Between_Windows_When_Requested(bool sharedMouseDevice) => TestSession.Run(() =>
     {
         var firstWindow = CreateWindow(out var firstTarget);
         var secondWindow = CreateWindow(out var secondTarget);
@@ -25,34 +22,25 @@ public class MouseDeviceTests
         Click(firstWindow);
         Click(secondWindow);
 
-        AssertHelper.NotNull(firstPointer);
-        AssertHelper.NotNull(secondPointer);
+        Assert.NotNull(firstPointer);
+        Assert.NotNull(secondPointer);
 
-        if (TestApplication.UsesSharedMouseDevice)
-            AssertHelper.Same(firstPointer, secondPointer);
+        if (sharedMouseDevice)
+            Assert.Same(firstPointer, secondPointer);
         else
-            AssertHelper.NotSame(firstPointer, secondPointer);
+            Assert.NotSame(firstPointer, secondPointer);
 
         firstWindow.Close();
         secondWindow.Close();
-    }
+    }, TestApplication.Options(o => o.UseSharedMouseDevice = sharedMouseDevice));
 
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Pointer_Capture_Crosses_TopLevels_When_Device_Is_Shared()
+    [Theory, InlineData(true), InlineData(false)]
+    public Task Pointer_Capture_Crosses_TopLevels_When_Device_Is_Shared(bool sharedMouseDevice) => TestSession.Run(() =>
     {
         var popupChild = new Border { Width = 80, Height = 30, Background = Brushes.Blue };
         var target = new Border { Background = Brushes.Red };
         var popup = new Popup { PlacementTarget = target, Child = popupChild };
-        var window = new Window
-        {
-            Width = 100,
-            Height = 100,
-            Content = new Panel { Children = { target, popup } }
-        };
+        var window = new Window { Width = 100, Height = 100, Content = new Panel { Children = { target, popup } } };
         window.Show();
         Dispatcher.UIThread.RunJobs();
 
@@ -67,15 +55,15 @@ public class MouseDeviceTests
         window.MouseDown(new Point(50, 50), MouseButton.Left);
 
         var popupRoot = PopupTests.GetPopupTopLevel(popup);
-        AssertHelper.NotNull(popupRoot);
+        Assert.NotNull(popupRoot);
 
         popupRoot.MouseMove(new Point(40, 15));
 
-        AssertHelper.Same(TestApplication.UsesSharedMouseDevice ? target : popupChild, moveTarget);
+        Assert.Same(sharedMouseDevice ? target : popupChild, moveTarget);
 
         window.MouseUp(new Point(50, 50), MouseButton.Left);
         window.Close();
-    }
+    }, TestApplication.Options(o => o.UseSharedMouseDevice = sharedMouseDevice));
 
     private static Window CreateWindow(out Border target)
     {
