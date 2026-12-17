@@ -93,7 +93,10 @@ partial class WindowBaseImpl
             {
                 if (keyArgs.Type == RawKeyEventType.KeyDown)
                 {
-                    StartKeyRepeat(keyArgs);
+                    if (Parent.IsEnabled)
+                        StartKeyRepeat(keyArgs);
+                    else
+                        StopKeyRepeat();
                 }
                 else if (keyArgs.Type == RawKeyEventType.KeyUp
                          && _repeatKey?.PlatformKeyInfo.ScanCode == keyArgs.PlatformKeyInfo?.ScanCode)
@@ -149,7 +152,7 @@ partial class WindowBaseImpl
 
         private void OnKeyRepeatTick(object? sender, EventArgs e)
         {
-            if (InputRoot is null || _keyRepeatTimer == null || _repeatKey == null)
+            if (IsDisposed || InputRoot is null || _keyRepeatTimer == null || _repeatKey == null)
             {
                 StopKeyRepeat();
                 return;

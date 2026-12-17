@@ -3,14 +3,17 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Reactive.Disposables;
+using Avalonia.Automation.Peers;
 using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Diagnostics;
 using Avalonia.Input;
+using Avalonia.Input.GestureRecognizers;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
@@ -25,6 +28,28 @@ namespace Avalonia.LeakTests
 {
     public class ControlTests : ScopedTestBase
     {
+        [ReleaseFact]
+        public void Automation_Peer_Releases_Removed_Child_Without_Another_GetChildren_Call()
+        {
+            using (Start())
+            {
+                static WeakReference Run(Decorator parent)
+                {
+                    var child = new Border();
+                    parent.Child = child;
+                    Assert.Single(ControlAutomationPeer.CreatePeerForElement(parent).GetChildren());
+                    parent.Child = null;
+                    return new WeakReference(child);
+                }
+
+                var parent = new Decorator();
+                var weakChild = Run(parent);
+                CollectGarbage();
+                Assert.False(weakChild.IsAlive);
+                GC.KeepAlive(parent);
+            }
+        }
+
         [ReleaseFact]
         public void Canvas_Is_Freed()
         {
@@ -1081,6 +1106,66 @@ namespace Avalonia.LeakTests
 
                 Assert.False(weakMenu.IsAlive);
 
+                GC.KeepAlive(window);
+            }
+        }
+
+        [ReleaseFact]
+        public void Detached_AccessText_Does_Not_Keep_Window_Alive()
+        {
+            using (Start())
+            {
+                static (WeakReference, AccessText) Run(string text)
+                {
+                    var accessText = new AccessText { Text = text };
+                    var window = new Window { Content = accessText };
+
+                    window.Show();
+                    window.LayoutManager.ExecuteInitialLayoutPass();
+                    Assert.Same(accessText, window.Presenter!.Child);
+
+                    window.Content = null;
+                    window.LayoutManager.ExecuteLayoutPass();
+                    window.Close();
+
+                    return (new WeakReference(window), accessText);
+                }
+
+                foreach (var text in new[] { "_Add", "+" })
+                {
+                    var (weakWindow, accessText) = Run(text);
+
+                    CollectGarbage();
+
+                    Assert.False(weakWindow.IsAlive, $"Window kept alive by '{text}'");
+                    GC.KeepAlive(accessText);
+                }
+            }
+        }
+
+        [ReleaseFact]
+        public void Removed_GestureRecognizer_Is_Freed()
+        {
+            using (Start())
+            {
+                var border = new Border();
+                var window = new Window { Content = border };
+                window.Show();
+
+                static WeakReference Run(Border border)
+                {
+                    var recognizer = new PinchGestureRecognizer();
+                    border.GestureRecognizers.Add(recognizer);
+                    border.GestureRecognizers.Remove(recognizer);
+                    return new WeakReference(recognizer);
+                }
+
+                var weakRecognizer = Run(border);
+
+                CollectGarbage();
+
+                Assert.False(weakRecognizer.IsAlive);
+                GC.KeepAlive(border);
                 GC.KeepAlive(window);
             }
         }

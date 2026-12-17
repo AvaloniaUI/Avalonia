@@ -81,6 +81,70 @@ public class TextBoxAutomationPeerTests : ScopedTestBase
     }
 
     [Fact]
+    public void IsPassword_Should_Be_False_When_No_PasswordChar_Is_Set()
+    {
+        var peer = ControlAutomationPeer.CreatePeerForElement(new TextBox());
+
+        Assert.False(peer.IsPassword());
+    }
+
+    [Fact]
+    public void IsPassword_Should_Be_True_When_PasswordChar_Is_Set()
+    {
+        var peer = ControlAutomationPeer.CreatePeerForElement(new TextBox { PasswordChar = '*' });
+
+        Assert.True(peer.IsPassword());
+    }
+
+    [Fact]
+    public void IsPassword_Should_Be_False_When_Password_Is_Revealed()
+    {
+        var peer = ControlAutomationPeer.CreatePeerForElement(new TextBox { PasswordChar = '*', RevealPassword = true });
+
+        Assert.False(peer.IsPassword());
+    }
+
+    [Fact]
+    public void Setting_PasswordChar_Should_Raise_IsPassword_Changed_Event()
+    {
+        var target = new TextBox();
+        var peer = ControlAutomationPeer.CreatePeerForElement(target);
+        var changes = RecordChanges(peer, AutomationElementIdentifiers.IsPasswordProperty);
+
+        target.PasswordChar = '*';
+
+        var change = Assert.Single(changes);
+        Assert.Equal(false, change.OldValue);
+        Assert.Equal(true, change.NewValue);
+    }
+
+    [Fact]
+    public void Toggling_RevealPassword_Should_Raise_IsPassword_Changed_Event()
+    {
+        var target = new TextBox { PasswordChar = '*' };
+        var peer = ControlAutomationPeer.CreatePeerForElement(target);
+        var changes = RecordChanges(peer, AutomationElementIdentifiers.IsPasswordProperty);
+
+        target.RevealPassword = true;
+
+        var change = Assert.Single(changes);
+        Assert.Equal(true, change.OldValue);
+        Assert.Equal(false, change.NewValue);
+    }
+
+    [Fact]
+    public void Toggling_RevealPassword_Without_PasswordChar_Should_Not_Raise_IsPassword_Changed_Event()
+    {
+        var target = new TextBox();
+        var peer = ControlAutomationPeer.CreatePeerForElement(target);
+        var changes = RecordChanges(peer, AutomationElementIdentifiers.IsPasswordProperty);
+
+        target.RevealPassword = true;
+
+        Assert.Empty(changes);
+    }
+
+    [Fact]
     public void SetValue_Preserves_Style_Binding()
     {
         var target = new TextBox();
@@ -89,13 +153,16 @@ public class TextBoxAutomationPeerTests : ScopedTestBase
         AutomationPeerAssert.PreservesStyleBinding(target, TextBox.TextProperty, "old", "new", () => peer.SetValue("new"));
     }
 
-    private static List<AutomationPropertyChangedEventArgs> RecordValueChanges(AutomationPeer peer)
+    private static List<AutomationPropertyChangedEventArgs> RecordValueChanges(AutomationPeer peer) =>
+        RecordChanges(peer, ValuePatternIdentifiers.ValueProperty);
+
+    private static List<AutomationPropertyChangedEventArgs> RecordChanges(AutomationPeer peer, AutomationProperty property)
     {
         var result = new List<AutomationPropertyChangedEventArgs>();
 
         peer.PropertyChanged += (_, e) =>
         {
-            if (e.Property == ValuePatternIdentifiers.ValueProperty)
+            if (e.Property == property)
                 result.Add(e);
         };
 
