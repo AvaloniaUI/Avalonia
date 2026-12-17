@@ -461,6 +461,11 @@ static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
             removeObserver:self
             name:@"NSWindowDidResignKeyNotification"
             object: oldWindow];
+
+        [[NSNotificationCenter defaultCenter]
+            removeObserver:self
+            name:NSApplicationDidResignActiveNotification
+            object: NSApp];
     }
 
     if (newWindow != nullptr)
@@ -470,13 +475,33 @@ static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
             selector:@selector(windowDidResignKey:)
             name:@"NSWindowDidResignKeyNotification"
             object: newWindow];
+
+        [[NSNotificationCenter defaultCenter]
+            addObserver:self
+            selector:@selector(applicationDidResignActive:)
+            name:NSApplicationDidResignActiveNotification
+            object: NSApp];
     }
 }
 
 - (void)windowDidResignKey:(NSNotification*)notification
 {
     auto window = [self window];
+
+    // Happens when the emoji picker opens. It needs the focused control to insert into.
+    if ([NSApp keyWindow] == window)
+        return;
+
     if (window != nullptr && notification.object == window && [window firstResponder] == self)
+    {
+        [self onLostFocus];
+    }
+}
+
+// AppKit doesn't send windowDidResignKey again if the emoji picker was open.
+- (void)applicationDidResignActive:(NSNotification*)notification
+{
+    if ([[self window] firstResponder] == self)
     {
         [self onLostFocus];
     }
