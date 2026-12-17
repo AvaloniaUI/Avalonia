@@ -11,6 +11,7 @@ internal class VulkanContext : IVulkanPlatformGraphicsContext
     private readonly IVulkanKhrSurfacePlatformSurfaceFactory? _surfaceFactory;
     private readonly VulkanExternalObjectsFeature? _externalObjectsFeature;
     private readonly bool _ownsDevice;
+    private bool _isDisposed;
     public IVulkanDevice Device { get; }
     public IVulkanInstance Instance => Device.Instance;
 
@@ -42,8 +43,16 @@ internal class VulkanContext : IVulkanPlatformGraphicsContext
     
     public void Dispose()
     {
-        if (_ownsDevice)
-            Device.Dispose();
+        using (Device.Lock())
+        {
+            if (_isDisposed)
+                return;
+
+            _isDisposed = true;
+            _externalObjectsFeature?.Dispose();
+            if (_ownsDevice)
+                Device.Dispose();
+        }
     }
 
     public object? TryGetFeature(Type featureType)

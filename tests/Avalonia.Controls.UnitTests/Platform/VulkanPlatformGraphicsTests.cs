@@ -14,10 +14,14 @@ public class VulkanPlatformGraphicsTests : ScopedTestBase
         var factory = new FakeDeviceFactory();
         var graphics = new VulkanPlatformGraphics(factory, new VulkanPlatformSpecificOptions());
 
-        graphics.CreateContext().Dispose();
+        var context = graphics.CreateContext();
+        context.Dispose();
+        context.Dispose();
 
         var device = Assert.Single(factory.CreatedDevices);
-        Assert.True(device.IsDisposed);
+        Assert.Equal(1, device.DisposeCount);
+        Assert.True(device.DisposedUnderLock);
+        Assert.False(device.IsLocked);
     }
 
     [Fact]
@@ -28,7 +32,7 @@ public class VulkanPlatformGraphicsTests : ScopedTestBase
 
         graphics.GetSharedContext().Dispose();
 
-        Assert.False(factory.SharedDevice.IsDisposed);
+        Assert.Equal(0, factory.SharedDevice.DisposeCount);
     }
 
     private sealed class FakeDeviceFactory : VulkanPlatformGraphics.IVulkanDeviceFactory
@@ -49,23 +53,32 @@ public class VulkanPlatformGraphicsTests : ScopedTestBase
 
     private sealed class FakeDevice : IVulkanDevice
     {
-        public bool IsDisposed { get; private set; }
+        public int DisposeCount { get; private set; }
+        public bool DisposedUnderLock { get; private set; }
+        public bool IsLocked { get; private set; }
         public IntPtr Handle => new(1);
         public IntPtr PhysicalDeviceHandle => new(1);
         public IntPtr MainQueueHandle => new(1);
         public uint GraphicsQueueFamilyIndex => 0;
         public IVulkanInstance Instance { get; } = new FakeInstance();
         public bool IsLost => false;
-        public IDisposable Lock() => new Unlocker();
+        public IDisposable Lock()
+        {
+            IsLocked = true;
+            return new Unlocker(this);
+        }
+
         public IEnumerable<string> EnabledExtensions => Array.Empty<string>();
         public object? TryGetFeature(Type featureType) => null;
-        public void Dispose() => IsDisposed = true;
-
-        private sealed class Unlocker : IDisposable
+        public void Dispose()
         {
-            public void Dispose()
-            {
-            }
+            DisposeCount++;
+            DisposedUnderLock = IsLocked;
+        }
+
+        private sealed class Unlocker(FakeDevice device) : IDisposable
+        {
+            public void Dispose() => device.IsLocked = false;
         }
     }
 
