@@ -5,7 +5,9 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
+using Avalonia.Rendering.SceneGraph;
 using Avalonia.UnitTests;
+using Avalonia.Utilities;
 using Moq;
 using Xunit;
 
@@ -73,17 +75,132 @@ public class SceneBrushSnapshotTests : ScopedTestBase
     }
 
     [Fact]
-    public void Immutable_Recording_Rejects_A_Nested_Snapshot_Of_Bound_Content()
+    public void Immutable_Recording_Keeps_A_Nested_Snapshot_Of_Bound_Content()
     {
-        using var bound = DrawingRecording.Create(_services.Compositor, ctx =>
+        var bound = DrawingRecording.Create(_services.Compositor, ctx =>
             ctx.DrawRectangle(Brushes.Red, null, s_rect));
+        var snapshot = Snapshot(new DrawingRecordingBrush(bound).ToImmutable());
+        using var recording = DrawingRecording.Create(ctx => ctx.DrawRectangle(snapshot, null, s_rect));
 
-        Assert.Throws<InvalidOperationException>(() =>
+        bound.Dispose();
+        CommitAndRender();
+
+        IBrush? outer = null;
+        var context = CreateContext();
+        context.Setup(x => x.DrawRectangle(
+                It.IsAny<IBrush?>(), It.IsAny<IPen?>(), It.IsAny<RoundedRect>(), It.IsAny<BoxShadows>()))
+            .Callback<IBrush?, IPen?, RoundedRect, BoxShadows>((b, _, _, _) => outer = b);
+        recording.Render(context.Object);
+
+        var inner = RenderAndCaptureBrush(Assert.IsAssignableFrom<ISceneBrushContent>(outer));
+        var fill = RenderAndCaptureBrush(Assert.IsAssignableFrom<ISceneBrushContent>(inner));
+        Assert.Equal(Colors.Red, Assert.IsAssignableFrom<ISolidColorBrush>(fill).Color);
+    }
+
+    [Fact]
+    public void Snapshot_Of_Bound_Recording_Does_Not_Follow_Later_Changes()
+    {
+        var fill = new SolidColorBrush(Colors.Red);
+        var pen = new Pen(fill, 2);
+        var geometry = new EllipseGeometry(s_rect);
+        using var recording = DrawingRecording.Create(_services.Compositor, ctx =>
         {
-            var inner = new DrawingRecordingBrush(bound).ToImmutable();
-            var outer = new DrawingBrush(new ImageDrawing { ImageSource = new BrushImage(inner), Rect = s_rect });
-            using var _ = DrawingRecording.Create(ctx => ctx.DrawRectangle(outer, null, s_rect));
+            ctx.DrawRectangle(fill, pen, s_rect);
+            ctx.DrawGeometry(fill, null, geometry);
         });
+        var shape = geometry.PlatformImpl;
+
+        var snapshot = Assert.IsAssignableFrom<ISceneBrushContent>(
+            new DrawingRecordingBrush(recording).ToImmutable());
+        fill.Color = Colors.Blue;
+        pen.Thickness = 20;
+        geometry.Rect = new Rect(0, 0, 200, 200);
+        CommitAndRender();
+
+        var context = CreateContext();
+        snapshot.Render(context.Object, null);
+
+        Assert.Equal(new Rect(-1, -1, 12, 12), snapshot.Rect);
+        context.Verify(x => x.DrawRectangle(
+            It.Is<IBrush>(b => ((ImmutableSolidColorBrush)b).Color == Colors.Red),
+            It.Is<IPen>(p => p is ImmutablePen && p.Thickness == 2),
+            It.IsAny<RoundedRect>(), It.IsAny<BoxShadows>()), Times.Once);
+        context.Verify(x => x.DrawGeometry(
+            It.Is<IBrush>(b => ((ImmutableSolidColorBrush)b).Color == Colors.Red), null, shape!), Times.Once);
+    }
+
+    [Fact]
+    public void Snapshot_Of_Bound_Recording_Copies_Scopes_And_Nested_Children()
+    {
+        using var child = DrawingRecording.Create(_services.Compositor, ctx =>
+            ctx.DrawRectangle(new SolidColorBrush(Colors.Red), null, s_rect));
+        var clip = new RoundedRect(new Rect(0, 0, 50, 50));
+        var mask = new SolidColorBrush(Colors.White);
+        using var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            using (ctx.PushClip(clip))
+            using (ctx.PushOpacity(0.5))
+            using (ctx.PushOpacityMask(mask, s_rect))
+            using (ctx.PushGeometryClip(new EllipseGeometry(s_rect)))
+            {
+                ctx.DrawRecording(child, Matrix.CreateTranslation(20, 0));
+                ctx.DrawRecording(child, Matrix.CreateTranslation(40, 0));
+            }
+        });
+
+        var snapshot = Assert.IsAssignableFrom<ISceneBrushContent>(
+            new DrawingRecordingBrush(recording).ToImmutable());
+        var context = CreateContext();
+        snapshot.Render(context.Object, null);
+
+        Assert.Equal(new Rect(20, 0, 30, 10), snapshot.Rect);
+        context.Verify(x => x.PushClip(clip), Times.Once);
+        context.Verify(x => x.PushOpacity(0.5, null), Times.Once);
+        context.Verify(x => x.PushOpacityMask(It.IsAny<ImmutableSolidColorBrush>(), s_rect), Times.Once);
+        context.Verify(x => x.PushGeometryClip(It.IsAny<IGeometryImpl>()), Times.Once);
+        context.Verify(x => x.DrawRectangle(
+            It.IsAny<ImmutableSolidColorBrush>(), null, It.IsAny<RoundedRect>(), It.IsAny<BoxShadows>()),
+            Times.Exactly(2));
+        context.Verify(x => x.PopClip(), Times.Once);
+        context.Verify(x => x.PopOpacity(), Times.Once);
+        context.Verify(x => x.PopOpacityMask(), Times.Once);
+        context.Verify(x => x.PopGeometryClip(), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Snapshot_Of_Bound_Recording_Shares_Bitmaps_And_Custom_Operations(bool committed)
+    {
+        var bitmap = RefCountable.Create(Mock.Of<IBitmapImpl>());
+        var operation = new Mock<ICustomDrawOperation>();
+        operation.Setup(x => x.Bounds).Returns(s_rect);
+        var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            ctx.DrawBitmap(bitmap, 1, s_rect, s_rect);
+            ctx.Custom(operation.Object);
+        });
+        if (committed)
+        {
+            recording.EnsureRegisteredForSerialization();
+            CommitAndRender();
+        }
+
+        var snapshot = Assert.IsAssignableFrom<ISceneBrushContent>(
+            new DrawingRecordingBrush(recording).ToImmutable());
+        recording.Dispose();
+        CommitAndRender();
+
+        // The snapshot's reference is next to the one this test owns.
+        Assert.Equal(2, bitmap.RefCount);
+        operation.Verify(x => x.Dispose(), Times.Never);
+        snapshot.Render(CreateContext().Object, null);
+        operation.Verify(x => x.Render(It.IsAny<ImmediateDrawingContext>()), Times.Once);
+
+        snapshot.Dispose();
+
+        Assert.Equal(1, bitmap.RefCount);
+        operation.Verify(x => x.Dispose(), Times.Once);
     }
 
     [Fact]

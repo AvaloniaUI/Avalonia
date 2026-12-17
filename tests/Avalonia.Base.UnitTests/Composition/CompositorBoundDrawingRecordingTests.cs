@@ -421,7 +421,14 @@ public class CompositorBoundDrawingRecordingTests : ScopedTestBase
         Assert.Equal(Colors.Red, solid.Color);
     }
 
-    private static List<(IBrush? Brush, IPen? Pen)> DrawImmediately(DrawingRecording recording)
+    private static List<(IBrush? Brush, IPen? Pen)> DrawImmediately(DrawingRecording recording) =>
+        DrawImmediately(impl =>
+        {
+            using var platformCtx = new PlatformDrawingContext(impl, false);
+            platformCtx.DrawRecording(recording);
+        });
+
+    private static List<(IBrush? Brush, IPen? Pen)> DrawImmediately(Action<IDrawingContextImpl> draw)
     {
         var drawn = new List<(IBrush?, IPen?)>();
         var mockImpl = new Mock<IDrawingContextImpl>();
@@ -430,8 +437,7 @@ public class CompositorBoundDrawingRecordingTests : ScopedTestBase
                 It.IsAny<IBrush?>(), It.IsAny<IPen?>(), It.IsAny<RoundedRect>(), It.IsAny<BoxShadows>()))
             .Callback<IBrush?, IPen?, RoundedRect, BoxShadows>((b, p, _, _) => drawn.Add((b, p)));
 
-        using (var platformCtx = new PlatformDrawingContext(mockImpl.Object, false))
-            platformCtx.DrawRecording(recording);
+        draw(mockImpl.Object);
 
         return drawn;
     }
@@ -576,22 +582,26 @@ public class CompositorBoundDrawingRecordingTests : ScopedTestBase
     }
 
     [Fact]
-    public void Immutable_Create_Throws_On_Scene_Brush_With_Compositor_Bound_Source()
+    public void Immutable_Create_Snapshots_A_Scene_Brush_With_Compositor_Bound_Source()
     {
+        var fill = new SolidColorBrush(Colors.Red);
         var source = DrawingRecording.Create(_services.Compositor, ctx =>
         {
-            ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 8, 8));
+            ctx.DrawRectangle(fill, null, new Rect(0, 0, 8, 8));
         });
         var brush = new DrawingRecordingBrush(source);
 
-        // The brush's content snapshot would smuggle the compositor-bound source
-        // into the immutable recording without retention; must fail fast too.
-        Assert.Throws<InvalidOperationException>(() => DrawingRecording.Create(ctx =>
+        using var recording = DrawingRecording.Create(ctx =>
         {
             ctx.DrawRectangle(brush, null, new Rect(0, 0, 100, 100));
-        }));
-
+        });
+        fill.Color = Colors.Blue;
         source.Dispose();
+        ForceCommitAndRender();
+
+        var content = Assert.IsAssignableFrom<ISceneBrushContent>(Assert.Single(DrawImmediately(recording)).Brush);
+        var drawn = Assert.Single(DrawImmediately(x => content.Render(x, null))).Brush;
+        Assert.Equal(Colors.Red, Assert.IsAssignableFrom<ISolidColorBrush>(drawn).Color);
     }
 
     [Fact]
