@@ -312,6 +312,7 @@ internal partial class RenderDataDrawingContext : DrawingContext
     {
         if (recording.IsCompositorBound)
         {
+            var renderData = recording.RenderData!;
             if (_compositor != null && recording.Compositor != _compositor)
                 throw new InvalidOperationException(
                     "Cannot draw a compositor-bound DrawingRecording into a context belonging to a different compositor.");
@@ -326,13 +327,18 @@ internal partial class RenderDataDrawingContext : DrawingContext
 
                 if (_capture == RenderDataCapture.Snapshot)
                 {
-                    Stream.DrawRecording(SnapshotRecording(recording.RenderData!), transform);
+                    Stream.DrawRecording(SnapshotRecording(renderData), transform);
                     return;
                 }
+
+                // Live content draws the recording's client side, so the server side is not needed.
+                renderData.AddRef();
+                Stream.AddOwned(renderData);
+                Stream.DrawRecording(renderData.Server, renderData, transform);
+                return;
             }
 
             recording.EnsureRegisteredForSerialization();
-            var renderData = recording.RenderData!;
             AddResource(new CompositionRenderDataResourceRef(renderData));
             Stream.DrawRecording(renderData.Server, renderData, transform);
         }
