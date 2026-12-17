@@ -14,7 +14,8 @@ namespace Avalonia.Automation.Peers
     public class ControlAutomationPeer : AutomationPeer
     {
         private IReadOnlyList<AutomationPeer>? _children;
-        private WeakReference<AutomationPeer>[]? _previousChildren;
+        private bool _hadChildren;
+        private List<WeakReference<AutomationPeer>>? _previousExternalChildren;
         private AutomationPeer? _parent;
         private bool _parentValid;
 
@@ -65,17 +66,12 @@ namespace Avalonia.Automation.Peers
             if (_children is not null)
                 return _children;
 
-            var children = GetChildrenCore() ?? Array.Empty<AutomationPeer>();
+            var children = GetChildrenCore() ?? [];
 
-            if (_previousChildren is { } previous)
+            if (_hadChildren)
             {
-                _previousChildren = null;
-                var current = new HashSet<AutomationPeer>(children);
-                foreach (var reference in previous)
-                {
-                    if (reference.TryGetTarget(out var peer) && !current.Contains(peer) && peer.GetParent() == this)
-                        peer.TrySetParent(null);
-                }
+                _hadChildren = false;
+                UnlinkRemovedChildren(children);
             }
 
             foreach (var peer in children)
@@ -83,6 +79,47 @@ namespace Avalonia.Automation.Peers
 
             return _children = children;
         }
+
+        /// <summary>
+        /// Clears the parent of the previous children that aren't in <paramref name="children"/>.
+        /// </summary>
+        private void UnlinkRemovedChildren(IReadOnlyList<AutomationPeer> children)
+        {
+            var externalChildren = _previousExternalChildren;
+            _previousExternalChildren = null;
+            var current = new HashSet<AutomationPeer>(children);
+
+            // Unlink visual children who aren't automation children anymore (e.g. they're now hidden)
+            foreach (var visualChild in Owner.TypedVisualChildren)
+            {
+                if (visualChild is Control control && FromElement(control) is { } peer)
+                    UnlinkIfRemoved(peer);
+            }
+
+            // Unlink any previous external child that isn't current anymore
+            if (externalChildren is not null)
+            {
+                foreach (var reference in externalChildren)
+                {
+                    if (reference.TryGetTarget(out var peer))
+                        UnlinkIfRemoved(peer);
+                }
+            }
+
+            void UnlinkIfRemoved(AutomationPeer peer)
+            {
+                if (!current.Contains(peer) && IsParentOf(peer))
+                    peer.TrySetParent(null);
+            }
+        }
+
+        private bool IsParentOf(AutomationPeer peer)
+            => (peer is ControlAutomationPeer controlPeer ? controlPeer._parent : peer.GetParent()) == this;
+
+        private bool IsVisualChildPeer(AutomationPeer peer)
+            => peer is ControlAutomationPeer { Owner: var peerOwner } &&
+               peerOwner.GetVisualParent() == Owner &&
+               FromElement(peerOwner) == peer;
 
         protected virtual IReadOnlyList<AutomationPeer>? GetChildrenCore()
         {
@@ -174,14 +211,20 @@ namespace Avalonia.Automation.Peers
         /// </summary>
         protected void InvalidateChildren()
         {
-            // Clients may never query the children again. Keep only weak references for the
-            // next comparison: invalidation alone doesn't mean an explicitly parented peer
-            // (e.g. a popup root) has left the automation tree.
+            // Clients may never query the children again: reference the existing peers that aren't visual children weakly.
+            // We can't unlink their parent (this peer) right now as they might still be used.
+            // The next call to GetOrCreateChildrenCore is going to remove them if needed.
             if (_children is { Count: > 0 } children)
             {
-                _previousChildren = new WeakReference<AutomationPeer>[children.Count];
+                _hadChildren = true;
+
                 for (var i = 0; i < children.Count; ++i)
-                    _previousChildren[i] = new WeakReference<AutomationPeer>(children[i]);
+                {
+                    var child = children[i];
+
+                    if (!IsVisualChildPeer(child))
+                        (_previousExternalChildren ??= new()).Add(new WeakReference<AutomationPeer>(child));
+                }
             }
 
             _children = null;
