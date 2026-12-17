@@ -380,27 +380,30 @@ namespace Avalonia.X11
                 || _windowDecorations == WindowDecorations.None) 
                 decorations = 0;
 
-            var isDisabled = !IsEnabled;
+            // Don't restrict a maximized or fullscreen window: some window managers (e.g. openbox)
+            // leave the maximized state when the window can no longer be resized or maximized.
+            var restrictGeometry = !IsEnabled &&
+                                   _lastWindowState is not (WindowState.Maximized or WindowState.FullScreen);
 
-            if (!_canResize || isDisabled)
+            if (!_canResize || restrictGeometry)
             {
                 functions &= ~MotifFunctions.Resize;
                 decorations &= ~MotifDecorations.ResizeH;
             }
 
-            if (!_canMinimize || isDisabled)
+            if (!_canMinimize || restrictGeometry)
             {
                 functions &= ~MotifFunctions.Minimize;
                 decorations &= ~MotifDecorations.Minimize;
             }
 
-            if (!_canMaximize || isDisabled)
+            if (!_canMaximize || restrictGeometry)
             {
                 functions &= ~MotifFunctions.Maximize;
                 decorations &= ~MotifDecorations.Maximize;
             }
 
-            UpdateSizeHints(null, isDisabled);
+            UpdateSizeHints(null, restrictGeometry);
 
             var hints = new MotifWmHints
             {
@@ -979,6 +982,11 @@ namespace Avalonia.X11
                         _realSize = newSize;
                         Resized?.Invoke(ClientSize, WindowResizeReason.Unspecified);
                     }
+
+                    // The restrictions of a disabled window depend on the window state (see UpdateMotifHints):
+                    // apply them again when the state changes while the window is disabled
+                    if (!IsEnabled && state != WindowState.Minimized)
+                        UpdateMotifHints();
                 }
 
                 _activationTracker?.OnNetWmStateChanged(atoms);
