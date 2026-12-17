@@ -16,7 +16,7 @@ internal interface IRenderDataVisitor<TScope> where TScope : unmanaged
     void OnDrawGeometry(IBrush? brush, IPen? serverPen, IPen? clientPen, IGeometryImpl? geometry);
     void OnDrawGlyphRun(IBrush? brush, IRef<IGlyphRunImpl>? glyphRun);
     void OnDrawBitmap(IRef<IBitmapImpl>? bitmap, double opacity, Rect sourceRect, Rect destRect);
-    void OnDrawCustom(SharedDrawOperation? operation);
+    void OnDrawCustom(ICustomDrawOperation? operation);
     void OnDrawRecording(ServerCompositionRenderData? server, CompositionRenderData? client,
         IRef<RecordedStream>? recorded, Matrix transform);
 

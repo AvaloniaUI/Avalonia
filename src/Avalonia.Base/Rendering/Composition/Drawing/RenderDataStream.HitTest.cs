@@ -147,9 +147,9 @@ internal partial class RenderDataStream
                 Hit(intersectionDetail);
         }
 
-        public void OnDrawCustom(SharedDrawOperation? shared)
+        public void OnDrawCustom(ICustomDrawOperation? operation)
         {
-            if (!Live || shared?.Operation is not { } operation)
+            if (!Live || operation == null)
                 return;
 
             if (CurrentPoint is { } point && operation.HitTest(point))

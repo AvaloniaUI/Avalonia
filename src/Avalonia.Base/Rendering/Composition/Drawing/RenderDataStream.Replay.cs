@@ -59,8 +59,8 @@ internal partial class RenderDataStream
                 _context.DrawBitmap(bitmap.Item, opacity, sourceRect, destRect);
         }
 
-        public void OnDrawCustom(SharedDrawOperation? operation)
-            => operation?.Operation.Render(new ImmediateDrawingContext(_context, false));
+        public void OnDrawCustom(ICustomDrawOperation? operation)
+            => operation?.Render(new ImmediateDrawingContext(_context, false));
 
         public void OnDrawRecording(ServerCompositionRenderData? server, CompositionRenderData? client,
             IRef<RecordedStream>? recorded, Matrix transform)

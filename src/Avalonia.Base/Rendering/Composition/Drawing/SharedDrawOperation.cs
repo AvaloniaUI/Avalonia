@@ -1,14 +1,14 @@
 using System.Threading;
+using Avalonia.Media;
 using Avalonia.Rendering.SceneGraph;
 
 namespace Avalonia.Rendering.Composition.Drawing;
 
 /// <summary>
-/// A recorded custom draw operation that several streams can hold. The operation is disposed once
-/// the last of them releases it. Unlike <see cref="Avalonia.Utilities.IRef{T}"/> this has no
-/// finalizer, so a stream that is never released does not run user code on the finalizer thread.
+/// Lets several streams hold one recorded custom draw operation. Each holder disposes it once, and
+/// the last one disposes the operation itself.
 /// </summary>
-internal sealed class SharedDrawOperation
+internal sealed class SharedDrawOperation : ICustomDrawOperation
 {
     private int _refCount = 1;
 
@@ -16,13 +16,23 @@ internal sealed class SharedDrawOperation
 
     public ICustomDrawOperation Operation { get; }
 
+    public Rect Bounds => Operation.Bounds;
+
+    public bool HitTest(Point p) => Operation.HitTest(p);
+
+    public IntersectionResult HitTest(Geometry geometry) => Operation.HitTest(geometry);
+
+    public void Render(ImmediateDrawingContext context) => Operation.Render(context);
+
+    public bool Equals(ICustomDrawOperation? other) => ReferenceEquals(this, other);
+
     public SharedDrawOperation AddRef()
     {
         Interlocked.Increment(ref _refCount);
         return this;
     }
 
-    public void Release()
+    public void Dispose()
     {
         if (Interlocked.Decrement(ref _refCount) == 0)
             Operation.Dispose();

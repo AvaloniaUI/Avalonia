@@ -76,8 +76,8 @@ internal partial class RenderDataStream
         public void OnDrawBitmap(IRef<IBitmapImpl>? bitmap, double opacity, Rect sourceRect, Rect destRect)
             => Union(destRect);
 
-        public void OnDrawCustom(SharedDrawOperation? operation)
-            => Union(operation?.Operation.Bounds);
+        public void OnDrawCustom(ICustomDrawOperation? operation)
+            => Union(operation?.Bounds);
 
         public void OnDrawRecording(ServerCompositionRenderData? server, CompositionRenderData? client,
             IRef<RecordedStream>? recorded, Matrix transform)

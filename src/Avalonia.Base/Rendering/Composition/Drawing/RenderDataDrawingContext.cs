@@ -73,8 +73,11 @@ internal partial class RenderDataDrawingContext : DrawingContext
         throw new InvalidOperationException(resource.GetType().FullName + " can not be used with this DrawingContext");
     }
 
-    // Without a compositor the stream holds no server resources, so there is nothing to pair up with.
-    private T? ClientResource<T>(T? resource) where T : class => _compositor != null ? resource : null;
+    // Only a compositor-bound recording is drawn, measured and copied on the UI thread, so only it
+    // pays for keeping live objects next to their server resources and for shareable custom operations.
+    private bool IsBoundRecording => _compositor != null && _capture == RenderDataCapture.Recording;
+
+    private T? ClientResource<T>(T? resource) where T : class => IsBoundRecording ? resource : null;
 
     /// <summary>
     /// Captures a brush for the recorded stream. Compositor-bound contexts register the
@@ -272,7 +275,8 @@ internal partial class RenderDataDrawingContext : DrawingContext
         Stream.DrawEllipse(serverBrush, serverPen, clientPen, rect, ClientResource(brush));
     }
 
-    public override void Custom(ICustomDrawOperation custom) => Stream.DrawCustom(custom);
+    public override void Custom(ICustomDrawOperation custom)
+        => Stream.DrawCustom(custom, shared: IsBoundRecording);
 
     public override void DrawGlyphRun(IBrush? foreground, GlyphRun? glyphRun)
     {

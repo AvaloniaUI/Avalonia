@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Rendering.SceneGraph;
 using Avalonia.Utilities;
 
 namespace Avalonia.Rendering.Composition.Drawing;
@@ -89,10 +90,11 @@ internal partial class RenderDataDrawingContext
         public void OnDrawBitmap(IRef<IBitmapImpl>? bitmap, double opacity, Rect sourceRect, Rect destRect)
             => target.Stream.DrawBitmap(bitmap?.Clone(), opacity, sourceRect, destRect);
 
-        public void OnDrawCustom(SharedDrawOperation? operation)
+        public void OnDrawCustom(ICustomDrawOperation? operation)
         {
+            // Compositor-bound recordings store every operation as shared; see Custom.
             if (operation != null)
-                target.Stream.DrawCustom(operation);
+                target.Stream.DrawCustom((SharedDrawOperation)operation);
         }
 
         public void OnDrawRecording(ServerCompositionRenderData? server, CompositionRenderData? client,
