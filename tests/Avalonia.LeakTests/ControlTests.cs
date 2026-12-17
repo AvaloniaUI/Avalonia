@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Reactive.Disposables;
+using Avalonia.Automation.Peers;
 using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -27,6 +28,28 @@ namespace Avalonia.LeakTests
 {
     public class ControlTests : ScopedTestBase
     {
+        [ReleaseFact]
+        public void Automation_Peer_Releases_Removed_Child_Without_Another_GetChildren_Call()
+        {
+            using (Start())
+            {
+                static WeakReference Run(Decorator parent)
+                {
+                    var child = new Border();
+                    parent.Child = child;
+                    Assert.Single(ControlAutomationPeer.CreatePeerForElement(parent).GetChildren());
+                    parent.Child = null;
+                    return new WeakReference(child);
+                }
+
+                var parent = new Decorator();
+                var weakChild = Run(parent);
+                CollectGarbage();
+                Assert.False(weakChild.IsAlive);
+                GC.KeepAlive(parent);
+            }
+        }
+
         [ReleaseFact]
         public void Canvas_Is_Freed()
         {
