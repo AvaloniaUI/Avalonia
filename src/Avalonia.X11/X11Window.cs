@@ -988,6 +988,11 @@ namespace Avalonia.X11
                         _realSize = newSize;
                         Resized?.Invoke(ClientSize, WindowResizeReason.Unspecified);
                     }
+
+                    // The restrictions of a disabled window depend on the window state (see UpdateMotifHints):
+                    // apply them again when the state changes while the window is disabled
+                    if (!IsEnabled && state != WindowState.Minimized)
+                        UpdateMotifHints();
                 }
 
                 _activationTracker?.OnNetWmStateChanged(atoms);
