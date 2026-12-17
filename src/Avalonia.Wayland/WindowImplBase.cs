@@ -233,7 +233,7 @@ internal abstract partial class WindowBaseImpl : IWindowBaseImpl
             if (IsDisposed || InputRoot is null)
                 return;
  
-           // Releases and focus loss must clear repeat state even while the owner is disabled.
+            // Releases and focus loss must clear repeat state even while the owner is disabled.
             if (HandleKeyboardDispatch(args))
                 return;
 
@@ -254,7 +254,7 @@ internal abstract partial class WindowBaseImpl : IWindowBaseImpl
             if (HandleDragDropPostDispatch(args))
                 return;
 
-            if (!args.Handled && args is RawKeyEventArgs { KeyText: { } text, Type: RawKeyEventType.KeyDown } && FilterControlChars(text) is string filtered)
+            if (!args.Handled && args is RawKeyEventArgs { KeyText: { } text, Type: RawKeyEventType.KeyDown } && FilterControlChars(text) is { } filtered)
             {
                 Parent.Input?.Invoke(new RawTextInputEventArgs(Keyboard, args.Timestamp, InputRoot, filtered));
             }
