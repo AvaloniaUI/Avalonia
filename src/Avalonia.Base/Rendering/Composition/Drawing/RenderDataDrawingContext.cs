@@ -100,10 +100,23 @@ internal partial class RenderDataDrawingContext : DrawingContext
         if (_capture == RenderDataCapture.Live)
             return brush;
 
+        return CaptureBrushSnapshot(brush);
+    }
+
+    private IImmutableBrush CaptureBrushSnapshot(IBrush brush)
+    {
+        if (_resourceSnapshots != null && _resourceSnapshots.TryGetValue(brush, out var existing))
+            return (IImmutableBrush)existing;
+
         var snapshot = SnapshotBrush(brush);
-        // A snapshot made here exists for this content alone, so the stream owns it.
-        if (!ReferenceEquals(snapshot, brush) && snapshot is IDisposable owned)
-            Stream.AddOwned(owned);
+        if (!ReferenceEquals(snapshot, brush))
+        {
+            // A snapshot made here exists for this content alone, so the stream owns it.
+            if (snapshot is IDisposable owned)
+                Stream.AddOwned(owned);
+            _resourceSnapshots?.Add(brush, snapshot);
+        }
+
         return snapshot;
     }
 
@@ -126,10 +139,12 @@ internal partial class RenderDataDrawingContext : DrawingContext
         if (_capture == RenderDataCapture.Live)
             return (pen, pen);
 
+        if (_resourceSnapshots != null && _resourceSnapshots.TryGetValue(pen, out var existing))
+            return ((IPen)existing, (IPen)existing);
+
         var snapshot = SnapshotPen(pen);
-        // As for brushes: a brush snapshot made for this pen belongs to this recording alone.
-        if (!ReferenceEquals(snapshot.Brush, pen.Brush) && snapshot.Brush is IDisposable owned)
-            Stream.AddOwned(owned);
+        if (!ReferenceEquals(snapshot, pen))
+            _resourceSnapshots?.Add(pen, snapshot);
         return (snapshot, snapshot);
     }
 
@@ -181,7 +196,7 @@ internal partial class RenderDataDrawingContext : DrawingContext
                     SnapshotBrush(immutableBrush);
                 return immutable;
             case Pen:
-                return new ImmutablePen(pen.Brush is { } brush ? SnapshotBrush(brush) : null, pen.Thickness,
+                return new ImmutablePen(pen.Brush is { } brush ? CaptureBrushSnapshot(brush) : null, pen.Thickness,
                     pen.DashStyle?.ToImmutable(), pen.LineCap, pen.LineJoin, pen.MiterLimit);
             default:
                 throw new InvalidOperationException(

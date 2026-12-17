@@ -14,6 +14,11 @@ internal partial class RenderDataDrawingContext
     private Dictionary<CompositionRenderData, IRef<RecordedStream>>? _recordingSnapshots;
     private bool _ownsRecordingSnapshots;
 
+    // Immutable copies of the brushes and pens of the recording being copied, so one used by many draw
+    // calls is converted once. Only set while copying a finished recording: a draw callback can change
+    // a brush between two draw calls, and each call must capture the value it was made with.
+    private Dictionary<object, object>? _resourceSnapshots;
+
     private IRef<RecordedStream> SnapshotRecording(CompositionRenderData renderData)
     {
         if (_recordingSnapshots == null)
@@ -27,6 +32,7 @@ internal partial class RenderDataDrawingContext
 
         using var context = new RenderDataDrawingContext(null, RenderDataCapture.Snapshot);
         context._recordingSnapshots = _recordingSnapshots;
+        context._resourceSnapshots = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
 
         var visitor = new SnapshotVisitor(context);
         renderData.VisitClient<SnapshotVisitor, byte>(ref visitor);
