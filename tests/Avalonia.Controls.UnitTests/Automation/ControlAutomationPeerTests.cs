@@ -200,6 +200,76 @@ namespace Avalonia.Controls.UnitTests.Automation
             }
 
             [Fact]
+            public void Parent_Updated_When_Visibility_Changes_And_Children_Are_Read_Again()
+            {
+                var child = new Border();
+                var panel = new StackPanel { Children = { child, new Border() } };
+                var parent = CreatePeer(panel);
+                var target = CreatePeer(child);
+                Assert.Same(parent, target.GetParent());
+
+                panel.Children.RemoveAt(1);
+                Assert.Same(parent, target.GetParent());
+
+                child.IsVisible = false;
+                Assert.Empty(parent.GetChildren());
+                Assert.Null(target.GetParent());
+
+                child.IsVisible = true;
+                Assert.Same(target, Assert.Single(parent.GetChildren()));
+                Assert.Same(parent, target.GetParent());
+            }
+
+            [Fact]
+            public void PopupRoot_Parent_Kept_When_Popup_Children_Read_Before_Opened()
+            {
+                using var app = UnitTestApplication.Start(TestServices.StyledWindow.With(
+                    windowingPlatform: new MockWindowingPlatform(null, x => MockWindowingPlatform.CreatePopupMock(x).Object)));
+
+                var placementTarget = new Button();
+                var popup = new Popup { PlacementTarget = placementTarget, Child = new Button() };
+                var window = new Window { Content = new StackPanel { Children = { placementTarget, popup } } };
+                window.Show();
+
+                var popupPeer = CreatePeer(popup);
+                popup.PropertyChanged += (_, e) =>
+                {
+                    if (e.Property == Popup.IsOpenProperty && popup.IsOpen)
+                        popupPeer.GetChildren();
+                };
+
+                popup.Open();
+
+                var target = CreatePeer(Assert.IsType<PopupRoot>(popup.Host));
+                Assert.Same(popupPeer, target.GetParent());
+                Assert.Same(target, Assert.Single(popupPeer.GetChildren()));
+            }
+
+            [Fact]
+            public void NonVisual_Child_Keeps_Parent_Until_Removed_From_Automation_Tree()
+            {
+                var child = CreatePeer(new Button());
+                var parent = new CustomParentPeer { Child = child };
+                Assert.Same(child, Assert.Single(parent.GetChildren()));
+
+                parent.Refresh();
+                Assert.Same(parent, child.GetParent());
+                Assert.Same(child, Assert.Single(parent.GetChildren()));
+
+                parent.Child = null;
+                parent.Refresh();
+                Assert.Empty(parent.GetChildren());
+                Assert.Null(child.GetParent());
+            }
+
+            private sealed class CustomParentPeer() : ControlAutomationPeer(new Border())
+            {
+                public AutomationPeer? Child { get; set; }
+                public void Refresh() => InvalidateChildren();
+                protected override IReadOnlyList<AutomationPeer>? GetChildrenCore() => Child is { } child ? [child] : null;
+            }
+
+            [Fact]
             public void Parent_Kept_When_New_Parent_Reads_Children_Before_Old_Parent()
             {
                 var border = new Border();
