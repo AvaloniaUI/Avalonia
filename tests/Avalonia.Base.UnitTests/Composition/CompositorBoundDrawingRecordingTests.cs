@@ -421,6 +421,77 @@ public class CompositorBoundDrawingRecordingTests : ScopedTestBase
         Assert.Equal(Colors.Red, solid.Color);
     }
 
+    private static List<(IBrush? Brush, IPen? Pen)> DrawImmediately(DrawingRecording recording)
+    {
+        var drawn = new List<(IBrush?, IPen?)>();
+        var mockImpl = new Mock<IDrawingContextImpl>();
+        mockImpl.Setup(x => x.Transform).Returns(Matrix.Identity);
+        mockImpl.Setup(x => x.DrawRectangle(
+                It.IsAny<IBrush?>(), It.IsAny<IPen?>(), It.IsAny<RoundedRect>(), It.IsAny<BoxShadows>()))
+            .Callback<IBrush?, IPen?, RoundedRect, BoxShadows>((b, p, _, _) => drawn.Add((b, p)));
+
+        using (var platformCtx = new PlatformDrawingContext(mockImpl.Object, false))
+            platformCtx.DrawRecording(recording);
+
+        return drawn;
+    }
+
+    [Fact]
+    public void Immediate_Drawing_Uses_The_Recorded_Pen_Before_Commit()
+    {
+        var pen = new Pen(new SolidColorBrush(Colors.Red), 4);
+        using var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            ctx.DrawRectangle(null, pen, new Rect(0, 0, 100, 50));
+        });
+
+        var drawn = Assert.Single(DrawImmediately(recording)).Pen;
+
+        Assert.Equal(4, drawn!.Thickness);
+        Assert.Equal(Colors.Red, Assert.IsAssignableFrom<ISolidColorBrush>(drawn.Brush).Color);
+    }
+
+    [Fact]
+    public void Immediate_Drawing_Follows_A_Brush_Change_Before_The_Next_Commit()
+    {
+        var brush = new SolidColorBrush(Colors.Red);
+        using var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            ctx.DrawRectangle(brush, null, new Rect(0, 0, 100, 50));
+        });
+        ForceCommitAndRender();
+
+        brush.Color = Colors.Blue;
+
+        var drawn = Assert.Single(DrawImmediately(recording)).Brush;
+        Assert.Equal(Colors.Blue, Assert.IsAssignableFrom<ISolidColorBrush>(drawn).Color);
+    }
+
+    [Fact]
+    public void Immediate_Drawing_Includes_A_Nested_Compositor_Bound_Child_Before_Commit()
+    {
+        using var child = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 10, 10));
+        });
+        using var parent = DrawingRecording.Create(_services.Compositor, ctx => ctx.DrawRecording(child));
+
+        Assert.Single(DrawImmediately(parent));
+    }
+
+    [Fact]
+    public void Immediate_Drawing_Uses_The_Client_Value_Of_A_Composition_Brush_Before_Commit()
+    {
+        var brush = _services.Compositor.CreateSolidColorBrush(Colors.Red);
+        using var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            ctx.DrawRectangle(brush, null, new Rect(0, 0, 10, 10));
+        });
+
+        var drawn = Assert.Single(DrawImmediately(recording)).Brush;
+        Assert.Equal(Colors.Red, Assert.IsAssignableFrom<ISolidColorBrush>(drawn).Color);
+    }
+
     [Fact]
     public void Compositor_Bound_Geometry_Bounds_Available_Before_Commit()
     {
