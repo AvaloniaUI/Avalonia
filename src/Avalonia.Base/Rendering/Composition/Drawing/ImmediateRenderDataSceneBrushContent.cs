@@ -15,7 +15,8 @@ internal class ImmediateRenderDataSceneBrushContent : ISceneBrushContent
         UseScalableRasterization = useScalableRasterization;
         ContainsCompositorResources = containsCompositorResources;
         ContainsMutableResources = containsMutableResources;
-        Rect = rect ?? ServerCompositionRenderData.ApplyRenderBoundsRounding(stream.CalculateBounds()) ?? default;
+        Rect = rect ?? ServerCompositionRenderData.ApplyRenderBoundsRounding(
+            stream.CalculateBounds(useClientResources: true, Matrix.Identity)) ?? default;
     }
 
     public ITileBrush Brush { get; }
@@ -50,7 +51,8 @@ internal class ImmediateRenderDataSceneBrushContent : ISceneBrushContent
         _stream = null;
     }
 
-    private void Render(IDrawingContextImpl context) => _stream?.Replay(context);
+    // This content is built and drawn outside the compositor, so it must not depend on a commit.
+    private void Render(IDrawingContextImpl context) => _stream?.Replay(context, useClientResources: true);
 
     public void Render(IDrawingContextImpl context, Matrix? transform)
     {
