@@ -593,8 +593,13 @@ namespace Avalonia.Controls.UnitTests
             Assert.True(active.IsVisible);
         }
 
-        [Fact]
-        public void Selecting_A_Virtualized_Own_Container_Attaches_The_Tab_Stop()
+        /// <summary>
+        /// Verifies that selection attaches a virtualized tab stop before optional auto-scrolling.
+        /// </summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Selecting_A_Virtualized_Own_Container_Attaches_The_Tab_Stop(bool autoScroll)
         {
             using var app = App();
             var items = Enumerable.Range(0, 100).Select(_ => new ListBoxItem
@@ -602,17 +607,25 @@ namespace Avalonia.Controls.UnitTests
                 Template = ListBoxItemTemplate(),
             }).ToArray();
             var (target, scroll, listBox) = CreateTarget<ListBox, VirtualizingStackPanel>(items: items);
-            listBox.AutoScrollToSelectedItem = false;
+            listBox.AutoScrollToSelectedItem = autoScroll;
             scroll.Offset = new Vector(0, 200);
             Layout(target);
             Assert.Null(items[0].VisualParent);
 
             listBox.SelectedIndex = 0;
+            Assert.Same(target, items[0].VisualParent);
             Layout(target);
 
-            Assert.Equal(new Vector(0, 200), scroll.Offset);
+            Assert.Equal(new Vector(0, autoScroll ? 0 : 200), scroll.Offset);
             Assert.Same(items[0], KeyboardNavigation.GetTabOnceActiveElement(listBox));
             Assert.Same(target, items[0].VisualParent);
+
+            if (autoScroll)
+            {
+                Assert.Same(items[0], target.ContainerFromIndex(0));
+                Assert.All(target.GetRealizedContainers(), item => Assert.Same(target, item.VisualParent));
+                return;
+            }
 
             listBox.SelectedIndex = target.FirstRealizedIndex;
             Assert.Null(items[0].VisualParent);
@@ -2443,11 +2456,17 @@ namespace Avalonia.Controls.UnitTests
             Assert.Equal(offset, scroll.Offset);
         }
 
+        /// <summary>
+        /// Verifies that collection edits do not hide a concurrent or subsequent collection-wide resize.
+        /// </summary>
         [Theory]
-        [InlineData("replace")]
-        [InlineData("replace-both")]
-        [InlineData("insert")]
-        public void Prefix_Change_Followed_By_Collection_Wide_Shrink_Updates_Extent(string change)
+        [InlineData("replace", false)]
+        [InlineData("replace-both", false)]
+        [InlineData("insert", false)]
+        [InlineData("replace", true)]
+        [InlineData("replace-both", true)]
+        [InlineData("insert", true)]
+        public void Prefix_Change_Followed_By_Collection_Wide_Shrink_Updates_Extent(string change, bool samePass)
         {
             using var app = App();
             var items = new ObservableCollection<ItemWithHeight>(Enumerable.Range(0, 100)
@@ -2466,7 +2485,8 @@ namespace Avalonia.Controls.UnitTests
                 if (change == "replace-both")
                     items[1] = new ItemWithHeight(101, 500);
             }
-            Layout(target);
+            if (!samePass)
+                Layout(target);
 
             foreach (var item in items)
                 item.Height = 25;
@@ -2737,10 +2757,13 @@ namespace Avalonia.Controls.UnitTests
             Assert.InRange(position, 0, 99);
         }
 
+        /// <summary>
+        /// Verifies that constraint changes preserve the anchor while refreshing at most three prefix samples.
+        /// </summary>
         [Theory]
         [InlineData(Orientation.Vertical)]
         [InlineData(Orientation.Horizontal)]
-        public void Cross_Axis_Resize_With_Preserved_Anchor_Does_Not_Probe_The_Prefix(Orientation orientation)
+        public void Cross_Axis_Resize_With_Preserved_Anchor_Refreshes_Bounded_Prefix_Samples(Orientation orientation)
         {
             using var app = App();
             var horizontal = orientation == Orientation.Horizontal;
@@ -2771,7 +2794,56 @@ namespace Avalonia.Controls.UnitTests
                 Assert.Equal(0, horizontal ? anchor.Bounds.Left - scroll.Offset.X : anchor.Bounds.Top - scroll.Offset.Y);
             }
 
-            Assert.Empty(probed);
+            Assert.InRange(probed.Count, 1, 15);
+        }
+
+        /// <summary>
+        /// Verifies that scrolling backward and changing constraints preserve offscreen resize baselines.
+        /// </summary>
+        [Theory]
+        [InlineData(Orientation.Vertical, false)]
+        [InlineData(Orientation.Horizontal, false)]
+        [InlineData(Orientation.Vertical, true)]
+        [InlineData(Orientation.Horizontal, true)]
+        public void Bulk_Row_Shrink_After_Viewport_Change_Updates_Origin(
+            Orientation orientation, bool changeConstraints)
+        {
+            using var app = App();
+            var horizontal = orientation == Orientation.Horizontal;
+            var items = Enumerable.Range(0, 100).Select(_ => new Canvas
+            {
+                Width = horizontal ? 50 : double.NaN,
+                Height = horizontal ? double.NaN : 50,
+            }).ToArray();
+            var (target, scroll, itemsControl) = CreateUnrootedTarget<ItemsControl>(
+                items: items, orientation: orientation);
+            var root = CreateRoot(itemsControl);
+            root.LayoutManager.ExecuteInitialLayoutPass();
+            scroll.Offset = horizontal ? new Vector(1000, 0) : new Vector(0, 1000);
+            Layout(target);
+            Assert.Equal(20, target.FirstRealizedIndex);
+
+            if (changeConstraints)
+            {
+                root.ClientSize = horizontal ? new Size(100, 80) : new Size(80, 100);
+                root.InvalidateMeasure();
+            }
+            else
+                scroll.Offset = horizontal ? new Vector(900, 0) : new Vector(0, 900);
+            Layout(target);
+            Assert.Equal(changeConstraints ? 20 : 18, target.FirstRealizedIndex);
+
+            foreach (var item in items.Skip(2))
+            {
+                if (horizontal)
+                    item.Width = 25;
+                else
+                    item.Height = 25;
+            }
+            Layout(target);
+
+            Assert.InRange(target.FirstRealizedIndex, 35, 40);
+            Assert.InRange(horizontal ? scroll.Extent.Width : scroll.Extent.Height, 2500, 2750);
         }
 
         [Theory]

@@ -84,7 +84,6 @@ namespace Avalonia.Controls
         private readonly (int Index, double Size)[] _leadingElementSizes =
             { (0, double.NaN), (1, double.NaN), (-1, double.NaN) };
         private int _measuredPrefixSamples;
-        private bool _prefixProbesDeferred;
         private Size? _lastMeasureSize;
         private Orientation _lastMeasureOrientation;
         private bool _realizedElementsFromEmptyViewport;
@@ -260,7 +259,7 @@ namespace Avalonia.Controls
                 // may be fixed-size headers unrelated to the sizes of the data rows. Any
                 // unrealized row works, so only probe when the slot has no usable sample.
                 var precedingIndex = _realizedElements.FirstIndex - 1;
-                if (precedingIndex >= 0 && !_prefixProbesDeferred &&
+                if (precedingIndex >= 0 &&
                     (double.IsNaN(_leadingElementSizes[^1].Size) ||
                      _leadingElementSizes[^1].Index >= _realizedElements.FirstIndex))
                     _leadingElementSizes[^1] = (precedingIndex,
@@ -977,12 +976,14 @@ namespace Avalonia.Controls
             return null;
         }
 
+        /// <summary>
+        /// Refreshes prefix size baselines and validates the realized origin after size or constraint changes.
+        /// </summary>
         private (int Index, double Position)? ValidateStartU(
             Size availableSize, (int Index, double Position)? preservedAnchor)
         {
             var orientation = Orientation;
             var constraintsChanged = _lastMeasureSize != availableSize;
-            _prefixProbesDeferred = false;
 
             if (_lastMeasureOrientation != orientation)
             {
@@ -1016,9 +1017,9 @@ namespace Avalonia.Controls
             if (!resized && !constraintsChanged && !needsBaseline)
                 return preservedAnchor;
 
-            // A cross-axis change that keeps a visible anchor doesn't use the prefix. Defer
-            // its probes, so that resizing the window doesn't measure them on every frame.
-            _prefixProbesDeferred = preservedAnchor is not null && constraintsChanged;
+            // Even when a constraint change preserves the anchor, refresh the bounded
+            // prefix sample now. A later data edit must compare against sizes measured
+            // with these constraints, rather than establish its own baseline.
 
             // Constraint changes may only affect rows within or after the viewport.
             // Compare and refresh the prefix samples before discarding the known origin.
@@ -1026,6 +1027,7 @@ namespace Avalonia.Controls
             // change, especially when only one item is visible. Remeasure previously measured
             // prefix items before discarding the known origin. This also handles heterogeneous
             // sizes and changes whose last visible item happens to keep its old size.
+            var hasPrefixBaseline = false;
             for (var i = 0; i < _leadingElementSizes.Length; ++i)
             {
                 var (index, previousSize) = _leadingElementSizes[i];
@@ -1050,12 +1052,7 @@ namespace Avalonia.Controls
                     continue;
                 }
 
-                if (_prefixProbesDeferred)
-                {
-                    _leadingElementSizes[i] = (index, double.NaN);
-                    continue;
-                }
-
+                hasPrefixBaseline |= !double.IsNaN(previousSize);
                 var size = MeasurePrefixElement(index, orientation, availableSize);
                 // Constraint-driven wrapping preserves the visible anchor. Samples are
                 // refreshed for later data edits, rather than used to infer the whole prefix.
@@ -1064,6 +1061,11 @@ namespace Avalonia.Controls
 
                 SetPrefixSample(i, index, size);
             }
+
+            // A collection edit may discard all prefix baselines before a concurrent
+            // resize. In that case the old origin cannot establish that the edit is local.
+            if (resized && !constraintsChanged && realized.FirstIndex > 0 && !hasPrefixBaseline)
+                realized.InvalidateStartU();
 
             // A resize within a stable range keeps the first realized element in place.
             if (preservedAnchor is null && resized && !constraintsChanged && realized.Count > 0 &&
