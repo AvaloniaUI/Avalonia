@@ -12,72 +12,24 @@ public class TestApplication : Application
         Styles.Add(new SimpleTheme());
     }
 
-    /// <summary>
-    /// Enabled by the PerTest projects only, so that both mouse device modes are covered.
-    /// </summary>
-    public static bool UsesSharedMouseDevice =>
-#if PERTEST
-        true;
-#else
-        false;
-#endif
-
-    private static readonly AvaloniaHeadlessPlatformOptions s_options = new()
+    public static AvaloniaHeadlessPlatformOptions DefaultOptions() => new()
     {
-        UseHeadlessDrawing = false,
-        OverlayPopups = false,
-        UseSharedMouseDevice = UsesSharedMouseDevice
+        UseHeadlessDrawing = false, OverlayPopups = false, UseSharedMouseDevice = true
     };
 
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<TestApplication>()
-        .UseHarfBuzz()
-        .UseSkia()
-        .UseHeadless(s_options);
-
-    /// <summary>
-    /// Headless options that are re-read on every use rather than captured during platform
-    /// initialization, so a test can change them for its own duration via <see cref="Reconfigure"/>.
-    /// Null leaves the current value untouched.
-    /// </summary>
-    public sealed record HeadlessRuntimeOptions
+    public static AvaloniaHeadlessPlatformOptions Options(Action<AvaloniaHeadlessPlatformOptions> configure)
     {
-        public bool? SupportsWindowPositioning { get; init; }
-        public bool? UseLogicalDesktopCoordinates { get; init; }
+        var options = DefaultOptions();
+        configure(options);
+        return options;
     }
 
-    /// <summary>
-    /// Applies the non-null options for the lifetime of the returned scope, then restores the previous values.
-    /// </summary>
-    public static IDisposable Reconfigure(HeadlessRuntimeOptions options)
-    {
-        var previous = new HeadlessRuntimeOptions
-        {
-            SupportsWindowPositioning = s_options.SupportsWindowPositioning,
-            UseLogicalDesktopCoordinates = s_options.UseLogicalDesktopCoordinates
-        };
-        Apply(options);
-        return new RestoreScope(previous);
-    }
+    // Entry point for HeadlessUnitTestSession.StartNew(Type).
+    public static AppBuilder BuildAvaloniaApp() => BuildAvaloniaApp(DefaultOptions());
 
-    private static void Apply(HeadlessRuntimeOptions options)
-    {
-        if (options.SupportsWindowPositioning is { } supportsWindowPositioning)
-            s_options.SupportsWindowPositioning = supportsWindowPositioning;
-        if (options.UseLogicalDesktopCoordinates is { } useLogicalDesktopCoordinates)
-            s_options.UseLogicalDesktopCoordinates = useLogicalDesktopCoordinates;
-    }
-
-    private sealed class RestoreScope(HeadlessRuntimeOptions previous) : IDisposable
-    {
-        private HeadlessRuntimeOptions? _previous = previous;
-
-        public void Dispose()
-        {
-            if (_previous is { } p)
-            {
-                _previous = null;
-                Apply(p);
-            }
-        }
-    }
+    public static AppBuilder BuildAvaloniaApp(AvaloniaHeadlessPlatformOptions options) =>
+        AppBuilder.Configure<TestApplication>()
+            .UseHarfBuzz()
+            .UseSkia()
+            .UseHeadless(options);
 }

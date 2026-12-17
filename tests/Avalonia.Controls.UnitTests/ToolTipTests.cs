@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Platform;
 using Avalonia.Rendering;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.UnitTests;
 using Moq;
@@ -75,6 +76,154 @@ namespace Avalonia.Controls.UnitTests
             scope.SendRawPointerEvent(RawPointerEventType.LeaveWindow, scope.Window.InputRoot, scope.GetPointerPosition(target));
 
             AssertToolTipOpen(target);
+        }
+
+        [Fact]
+        public void Should_Use_Overlay_Layer_When_Popup_Style_Sets_ShouldUseOverlayLayer()
+        {
+            using var app = UnitTestApplication.Start(ConfigureServices(TestServices.FocusableWindow));
+
+            var target = new Decorator
+            {
+                [ToolTip.TipProperty] = "Tip"
+            };
+
+            var scope = SetupWindow(target);
+            AddPopupShouldUseOverlayLayerStyle(scope.Window, true);
+
+            ToolTip.SetIsOpen(target, true);
+
+            Assert.IsType<OverlayPopupHost>(GetOpenToolTip(target).PopupHost);
+        }
+
+        [Fact]
+        public void Should_Follow_Popup_Style_Changes_Between_Openings()
+        {
+            using var app = UnitTestApplication.Start(ConfigureServices(TestServices.FocusableWindow));
+
+            var target = new Decorator
+            {
+                [ToolTip.TipProperty] = "Tip"
+            };
+
+            var scope = SetupWindow(target);
+
+            ToolTip.SetIsOpen(target, true);
+            Assert.IsType<PopupRoot>(GetOpenToolTip(target).PopupHost);
+            ToolTip.SetIsOpen(target, false);
+
+            AddPopupShouldUseOverlayLayerStyle(scope.Window, true);
+
+            ToolTip.SetIsOpen(target, true);
+            Assert.IsType<OverlayPopupHost>(GetOpenToolTip(target).PopupHost);
+        }
+
+        [Theory]
+        [InlineData(false, true, typeof(PopupRoot))]
+        [InlineData(true, false, typeof(OverlayPopupHost))]
+        public void Attached_ShouldUseOverlayLayer_Takes_Precedence_Over_Popup_Style(
+            bool attachedValue,
+            bool styleValue,
+            Type expectedHostType)
+        {
+            using var app = UnitTestApplication.Start(ConfigureServices(TestServices.FocusableWindow));
+
+            var target = new Decorator
+            {
+                [ToolTip.TipProperty] = "Tip",
+                [ToolTip.ShouldUseOverlayLayerProperty] = attachedValue
+            };
+
+            var scope = SetupWindow(target);
+            AddPopupShouldUseOverlayLayerStyle(scope.Window, styleValue);
+
+            ToolTip.SetIsOpen(target, true);
+
+            Assert.IsType(expectedHostType, GetOpenToolTip(target).PopupHost);
+        }
+
+        [Fact]
+        public void Should_Use_Overlay_Layer_When_Attached_ShouldUseOverlayLayer_Is_Set()
+        {
+            using var app = UnitTestApplication.Start(ConfigureServices(TestServices.FocusableWindow));
+
+            var target = new Decorator
+            {
+                [ToolTip.TipProperty] = "Tip",
+                [ToolTip.ShouldUseOverlayLayerProperty] = true
+            };
+
+            SetupWindow(target);
+
+            ToolTip.SetIsOpen(target, true);
+
+            Assert.IsType<OverlayPopupHost>(GetOpenToolTip(target).PopupHost);
+        }
+
+        [Fact]
+        public void Should_Stop_Using_Overlay_Layer_When_Attached_ShouldUseOverlayLayer_Is_Cleared_Between_Openings()
+        {
+            using var app = UnitTestApplication.Start(ConfigureServices(TestServices.FocusableWindow));
+
+            var target = new Decorator
+            {
+                [ToolTip.TipProperty] = "Tip",
+                [ToolTip.ShouldUseOverlayLayerProperty] = true
+            };
+
+            SetupWindow(target);
+
+            ToolTip.SetIsOpen(target, true);
+            Assert.IsType<OverlayPopupHost>(GetOpenToolTip(target).PopupHost);
+            ToolTip.SetIsOpen(target, false);
+
+            target.ClearValue(ToolTip.ShouldUseOverlayLayerProperty);
+
+            ToolTip.SetIsOpen(target, true);
+            Assert.IsType<PopupRoot>(GetOpenToolTip(target).PopupHost);
+        }
+
+        private static ToolTip GetOpenToolTip(Control control)
+        {
+            Assert.True(ToolTip.GetIsOpen(control));
+            return Assert.IsType<ToolTip>(control.GetValue(ToolTip.ToolTipProperty));
+        }
+
+        private static void AddPopupShouldUseOverlayLayerStyle(Window window, bool value)
+        {
+            window.Styles.Add(new Style(x => x.OfType<Popup>())
+            {
+                Setters = { new Setter(Popup.ShouldUseOverlayLayerProperty, value) }
+            });
+        }
+
+        [Fact]
+        public void Should_Set_ToolTip_Kind_On_Popup_Window_Before_Showing_It()
+        {
+            using var app = UnitTestApplication.Start(ConfigureServices(TestServices.FocusableWindow));
+
+            var target = new Decorator
+            {
+                [ToolTip.TipProperty] = "Tip",
+                [ToolTip.ShowDelayProperty] = 0
+            };
+
+            var scope = SetupWindow(target);
+
+            var windowImpl = Mock.Get(scope.Window.PlatformImpl!);
+            var popupImpl = MockWindowingPlatform.CreatePopupMock(windowImpl.Object);
+            PopupKind? kind = null, kindWhenShown = null;
+            popupImpl.As<IPopupWithKindImpl>()
+                .Setup(x => x.SetPopupKind(It.IsAny<PopupKind>()))
+                .Callback<PopupKind>(x => kind = x);
+            popupImpl.Setup(x => x.Show(It.IsAny<bool>(), It.IsAny<bool>()))
+                .Callback(() => kindWhenShown = kind);
+            windowImpl.Setup(x => x.CreatePopup()).Returns(popupImpl.Object);
+
+            scope.MouseEnter(target);
+            AssertToolTipOpen(target);
+
+            Assert.Equal(PopupKind.ToolTip, kindWhenShown);
         }
     }
 
@@ -510,6 +659,30 @@ namespace Avalonia.Controls.UnitTests
                 eventsOrder);
         }
         
+        [Fact]
+        public void ToolTipClosing_Is_Raised_When_ToolTip_Closes()
+        {
+            using var app = UnitTestApplication.Start(ConfigureServices(TestServices.FocusableWindow));
+
+            var target = new Decorator()
+            {
+                [ToolTip.TipProperty] = "Tip",
+                [ToolTip.ShowDelayProperty] = 0
+            };
+
+            var closingCount = 0;
+            ToolTip.AddToolTipClosingHandler(target, (sender, args) => closingCount++);
+
+            SetupWindowAndActivateToolTip(target);
+
+            AssertToolTipOpen(target);
+            Assert.Equal(0, closingCount);
+
+            ToolTip.SetIsOpen(target, false);
+
+            Assert.Equal(1, closingCount);
+        }
+
         [Fact]
         public void ToolTip_Is_Not_Opened_If_Opening_Event_Handled()
         {

@@ -1,6 +1,5 @@
 using System;
-using System.Collections.Generic;
-using System.Linq;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -9,45 +8,46 @@ namespace Avalonia.Headless.UnitTests;
 
 public class LeakTests
 {
-    public static IEnumerable<object[]> TestData { get; } =
-        Enumerable.Range(0, 50).Select(i => new object[] { i.ToString() });
-
-    private static WeakReference s_previousFontManager;
-
-#if NUNIT
-    [TestCaseSource(nameof(TestData))]
-    [AvaloniaTest]
-#elif XUNIT
-    [MemberData(nameof(TestData))]
-    [AvaloniaTheory]
-#endif
-    public void Previous_FontManager_Should_Be_Collected(string data)
+    [Fact]
+    public async Task Previous_FontManager_Should_Be_Collected()
     {
-        // Arrange
-        var fontManager = new WeakReference(FontManager.Current);
-        var button = new Button { Content = data };
-        var window = new Window
+        var ct = TestContext.Current.CancellationToken;
+        await using var session = TestSession.Start(AvaloniaTestIsolationLevel.PerTest);
+
+        WeakReference previousFontManager = null;
+        for (var i = 0; i < 50; i++)
         {
-            Content = button
-        };
+            var previous = previousFontManager;
+            var content = i.ToString();
 
-        // Act, just some interaction, to make sure the FontManager is actually used
-        window.Show();
-        button.Focus();
-        window.MouseDown(new Point(1,1), MouseButton.Left);
-        window.Close();
+            previousFontManager = await session.Dispatch(() =>
+            {
+                // Arrange
+                var fontManager = new WeakReference(FontManager.Current);
+                var button = new Button { Content = content };
+                var window = new Window
+                {
+                    Content = button
+                };
 
-        // Assert
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
+                // Act, just some interaction, to make sure the FontManager is actually used
+                window.Show();
+                button.Focus();
+                window.MouseDown(new Point(1, 1), MouseButton.Left);
+                window.Close();
 
-        // Either previous font manager is collected (IsAlive == false), or it is the same as current (shared isolation mode).
-        if (s_previousFontManager is not null && s_previousFontManager.Target != fontManager.Target)
-        {
-            AssertHelper.False(s_previousFontManager.IsAlive);
+                // Assert
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+
+                if (previous is not null)
+                {
+                    Assert.False(previous.IsAlive, "FontManager of the previous dispatch should have been collected.");
+                }
+
+                return fontManager;
+            }, ct);
         }
-
-        s_previousFontManager = fontManager;
     }
 }

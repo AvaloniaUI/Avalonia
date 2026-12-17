@@ -218,6 +218,8 @@ namespace Avalonia.Controls
                 // If the viewport is disjunct then we can recycle everything.
                 if (viewport.viewportIsDisjunct)
                     _realizedElements.RecycleAllElements(_recycleElement);
+                else if (viewport.recycleAfterIndex is { } recycleAfterIndex)
+                    _realizedElements.RecycleElementsAfter(recycleAfterIndex, _recycleElement);
 
                 // Do the measure, creating/recycling elements as necessary to fill the viewport. Don't
                 // write to _realizedElements yet, only _measureElements.
@@ -760,6 +762,32 @@ namespace Avalonia.Controls
             var disjunct = anchorIndex < _realizedElements.FirstIndex ||
                 anchorIndex > _realizedElements.LastIndex;
 
+            // A forced start anchor can precede realized elements that still intersect the viewport.
+            int? recycleAfterIndex = null;
+            if (disjunct && MathUtilities.IsZero(viewportStart) &&
+                !(_scrollToIndex >= 0 && _scrollToElement is not null) && _realizedElements.Count > 0)
+            {
+                var start = _realizedElements.StartU;
+                var end = start;
+                var sizes = _realizedElements.SizeU;
+                int? lastOverlappingIndex = null;
+
+                for (var i = 0; i < sizes.Count; ++i)
+                {
+                    if (end >= viewportEnd && lastOverlappingIndex is null)
+                        lastOverlappingIndex = _realizedElements.FirstIndex + i - 1;
+
+                    end += sizes[i];
+                }
+
+                disjunct = !(double.IsFinite(end) && start < viewportEnd && end > viewportStart);
+                if (!disjunct)
+                {
+                    // Reuse the old tail for missing items at the start. Measure from zero to place all items.
+                    recycleAfterIndex = lastOverlappingIndex;
+                }
+            }
+
             return new MeasureViewport
             {
                 anchorIndex = anchorIndex,
@@ -767,6 +795,7 @@ namespace Avalonia.Controls
                 viewportUStart = viewportStart,
                 viewportUEnd = viewportEnd,
                 viewportIsDisjunct = disjunct,
+                recycleAfterIndex = recycleAfterIndex,
             };
         }
 
@@ -1487,6 +1516,7 @@ namespace Avalonia.Controls
             public double realizedEndU;
             public int lastIndex;
             public bool viewportIsDisjunct;
+            public int? recycleAfterIndex;
         }
     }
 }
