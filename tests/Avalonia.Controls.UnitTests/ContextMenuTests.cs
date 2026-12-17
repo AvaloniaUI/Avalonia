@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.UnitTests;
 
 using Moq;
@@ -674,6 +675,35 @@ namespace Avalonia.Controls.UnitTests
                 // Focus should be restored to the button.
                 Assert.Same(button, focusManager.GetFocusedElement());
             }
+        }
+
+        [Fact]
+        public void Reopening_Uses_Popup_Style_Added_To_Ancestor_After_First_Opening()
+        {
+            using var app = Application();
+
+            var contextMenu = new ContextMenu();
+            var target = new Panel
+            {
+                ContextMenu = contextMenu
+            };
+
+            var window = PreparedWindow(target);
+            window.Show();
+
+            contextMenu.Open(target);
+            var popup = Assert.IsType<Popup>(contextMenu.Parent);
+            Assert.False(popup.Topmost);
+            contextMenu.Close();
+
+            window.Styles.Add(new Style(x => x.OfType<Popup>())
+            {
+                Setters = { new Setter(Popup.TopmostProperty, true) }
+            });
+
+            contextMenu.Open(target);
+
+            Assert.True(popup.Topmost);
         }
 
         private static Window PreparedWindow(object? content = null)

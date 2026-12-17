@@ -1,23 +1,20 @@
+using System.Threading.Tasks;
 using Avalonia.Controls;
 
 namespace Avalonia.Headless.UnitTests;
 
 public class ServicesTests
 {
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Can_Access_Screens()
+    [Fact]
+    public Task Can_Access_Screens() => TestSession.Run(() =>
     {
         var window = new Window();
         var screens = window.Screens;
-        AssertHelper.NotNull(screens);
+        Assert.NotNull(screens);
 
         var currentScreenFromWindow = screens.ScreenFromWindow(window);
         var currentScreenFromVisual = screens.ScreenFromVisual(window);
 
-        AssertHelper.Same(currentScreenFromWindow, currentScreenFromVisual);
-    }
+        Assert.Same(currentScreenFromWindow, currentScreenFromVisual);
+    });
 }

@@ -9,6 +9,7 @@ using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Controls.Automation.Peers;
 using Avalonia.Native.Interop;
+using MicroCom.Runtime;
 
 namespace Avalonia.Native
 {
@@ -26,6 +27,7 @@ namespace Avalonia.Native
             { ExpandCollapsePatternIdentifiers.ExpandCollapseStateProperty, AvnAutomationProperty.ExpandCollapseProvider_ExpandCollapseState },
             { SelectionItemPatternIdentifiers.IsSelectedProperty, AvnAutomationProperty.SelectionItemProvider_IsSelected },
             { SelectionPatternIdentifiers.SelectionProperty, AvnAutomationProperty.SelectionProvider_Selection },
+            { AutomationElementIdentifiers.IsPasswordProperty, AvnAutomationProperty.AutomationPeer_IsPassword },
         };
 
         private static readonly ConditionalWeakTable<AutomationPeer, AvnAutomationPeer> s_wrappers = new();
@@ -40,8 +42,6 @@ namespace Avalonia.Native
                 root.FocusChanged += (_, _) => Node?.FocusChanged(); 
         }
 
-        ~AvnAutomationPeer() => Node?.Dispose();
-        
         public IAvnAutomationNode? Node { get; private set; }
         public IAvnString? AcceleratorKey => _inner.GetAcceleratorKey().ToAvnString();
         public IAvnString? AccessKey => _inner.GetAccessKey().ToAvnString();
@@ -69,15 +69,19 @@ namespace Avalonia.Native
         public int IsControlElement() => _inner.IsControlElement().AsComBool();
         public int IsEnabled() => _inner.IsEnabled().AsComBool();
         public int IsKeyboardFocusable() => _inner.IsKeyboardFocusable().AsComBool();
+        public int IsPassword() => _inner.IsPassword().AsComBool();
         public void SetFocus() => _inner.SetFocus();
         public int ShowContextMenu() => _inner.ShowContextMenu().AsComBool();
+
+        public int HasContextMenu() => (_inner is ControlAutomationPeer { HasContextMenu: true }).AsComBool();
+
         public void BringIntoView() => _inner.BringIntoView();
 
         public void SetNode(IAvnAutomationNode node)
         {
             if (Node is not null)
                 throw new InvalidOperationException("The AvnAutomationPeer already has a node.");
-            Node = node;
+            Node = node.CloneReference();
         }
 
         public int IsInteropPeer() => (_inner is InteropAutomationPeer).AsComBool();
