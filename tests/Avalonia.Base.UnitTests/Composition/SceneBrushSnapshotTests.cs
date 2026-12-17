@@ -300,6 +300,21 @@ public class SceneBrushSnapshotTests : ScopedTestBase
         Assert.Equal(Colors.Red, solid.Color);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Immutable_Recording_Rejects_Live_Scene_Brush_Content(bool asPen)
+    {
+        var brush = new DrawingBrush(new ImageDrawing
+        {
+            ImageSource = new BrushImage(new SolidColorBrush(Colors.Red)), Rect = s_rect
+        });
+        using var content = ((ISceneBrush)brush).CreateContent()!;
+
+        Assert.Throws<InvalidOperationException>(() => DrawingRecording.Create(ctx =>
+            ctx.DrawRectangle(asPen ? null : content, asPen ? new ImmutablePen(content) : null, s_rect)));
+    }
+
     private static ISceneBrushContent Snapshot(IBrush fill) =>
         Assert.IsAssignableFrom<ISceneBrushContent>(
             new DrawingBrush(new ImageDrawing { ImageSource = new BrushImage(fill), Rect = s_rect }).ToImmutable());
