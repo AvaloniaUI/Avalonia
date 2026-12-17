@@ -88,6 +88,21 @@ internal class TypedBindingExpression<TSource, TValue> : BindingExpressionBase,
         frame?.OnEntryDisposed(this);
     }
 
+    public override void UpdateSource()
+    {
+        if (_mode is BindingMode.TwoWay or BindingMode.OneWayToSource && TryGetTargetValue(out var value))
+            WriteValueToSource(value!);
+    }
+
+    public override void UpdateTarget()
+    {
+        // As with BindingExpression, an explicit update also refreshes a OneTime binding.
+        if (_mode is BindingMode.OneTime)
+            _shouldUpdateOneTimeBindingTarget = true;
+
+        WriteSourceValueToTarget();
+    }
+
     internal override void Start(bool produceValue)
     {
         if (_isRunning)
