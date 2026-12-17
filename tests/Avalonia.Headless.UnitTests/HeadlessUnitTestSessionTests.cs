@@ -1,5 +1,7 @@
 using System;
 using System.Threading.Tasks;
+using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Threading;
 
 namespace Avalonia.Headless.UnitTests;
@@ -63,6 +65,40 @@ public class HeadlessUnitTestSessionTests
         {
             BuildCount++;
             return AppBuilder.Configure<CountingApplication>();
+        }
+    }
+
+    [Fact]
+    public async Task Sessions_On_Different_Threads_Should_Render_Predefined_TextDecorations()
+    {
+        await using var first = TestSession.Start();
+        await using var second = TestSession.Start();
+
+        // Both sessions are alive at the same time, so their dispatch loops run on different threads.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var firstThreadId = await first.Dispatch(RenderUnderlinedText, cancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        var secondThreadId = await second.Dispatch(RenderUnderlinedText, cancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+
+        Assert.NotEqual(firstThreadId, secondThreadId);
+
+        static int RenderUnderlinedText()
+        {
+            var window = new Window
+            {
+                Content = new TextBlock { Text = "Hello, World!", TextDecorations = TextDecorations.Underline },
+                Width = 100,
+                Height = 100
+            };
+
+            window.Show();
+
+            using var frame = window.CaptureRenderedFrame();
+
+            Assert.NotNull(frame);
+
+            return Environment.CurrentManagedThreadId;
         }
     }
 }
