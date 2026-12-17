@@ -58,7 +58,13 @@ namespace Avalonia.Media.Fonts.Tables.Cmap
             // Then Format 4
             if (TryFindFormat4Entry(entries, out var format4Entry))
             {
-                return new CharacterToGlyphMap(new CmapFormat4Table(format4Entry.GetSubtableMemory(table)));
+                var subtable = new CmapFormat4Table(format4Entry.GetSubtableMemory(table));
+
+                // TryFindFormat4Entry only settles on a Symbol subtable when the font has no Unicode one.
+                var isSymbol = format4Entry.Platform == PlatformID.Windows &&
+                    format4Entry.Encoding == CmapEncoding.Microsoft_Symbol;
+
+                return new CharacterToGlyphMap(subtable, isSymbol);
             }
 
             // Fallback to Format 13, which is a "last resort" format mapping many codepoints to a single glyph

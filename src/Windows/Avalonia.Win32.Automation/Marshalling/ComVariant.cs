@@ -141,8 +141,12 @@ internal struct ComVariant : IDisposable
     /// <returns>An <see cref="ComVariant"/> that contains the provided value.</returns>
     public static unsafe ComVariant Create(object? value)
     {
-        if (value is null) return Null;
-        
+        if (value is null)
+            return default;
+
+        if (value is DBNull)
+            return Null;
+
         Unsafe.SkipInit(out ComVariant variant);
 
         if (value.GetType().IsEnum)
@@ -268,7 +272,7 @@ internal struct ComVariant : IDisposable
 
         return VarType switch
         {
-            VarEnum.VT_NULL => null,
+            VarEnum.VT_NULL => DBNull.Value,
             // integer
             VarEnum.VT_I1 => _typeUnion._unionTypes._i1,
             VarEnum.VT_I2 => _typeUnion._unionTypes._i2,

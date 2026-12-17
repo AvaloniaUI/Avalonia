@@ -21,7 +21,9 @@ namespace Avalonia.FreeDesktop.AtSpi
                 AutomationControlType.CheckBox => AtSpiRole.CheckBox,
                 AutomationControlType.ComboBox => AtSpiRole.ComboBox,
                 AutomationControlType.ComboBoxItem => AtSpiRole.ListItem,
-                AutomationControlType.Edit => AtSpiRole.Entry,
+                AutomationControlType.Edit => peer?.IsPassword() == true
+                    ? AtSpiRole.PasswordText
+                    : AtSpiRole.Entry,
                 AutomationControlType.Hyperlink => AtSpiRole.Link,
                 AutomationControlType.Image => AtSpiRole.Image,
                 AutomationControlType.ListItem => AtSpiRole.ListItem,
@@ -76,6 +78,7 @@ namespace Avalonia.FreeDesktop.AtSpi
                 AtSpiRole.CheckBox => "check box",
                 AtSpiRole.ComboBox => "combo box",
                 AtSpiRole.Entry => "entry",
+                AtSpiRole.PasswordText => "password text",
                 AtSpiRole.Label => "label",
                 AtSpiRole.Heading => "heading",
                 AtSpiRole.Image => "image",
