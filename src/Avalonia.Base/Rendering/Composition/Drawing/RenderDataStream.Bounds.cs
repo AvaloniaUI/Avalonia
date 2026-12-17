@@ -76,11 +76,11 @@ internal partial class RenderDataStream
         public void OnDrawBitmap(IRef<IBitmapImpl>? bitmap, double opacity, Rect sourceRect, Rect destRect)
             => Union(destRect);
 
-        public void OnDrawCustom(ICustomDrawOperation? operation)
-            => Union(operation?.Bounds);
+        public void OnDrawCustom(SharedDrawOperation? operation)
+            => Union(operation?.Operation.Bounds);
 
         public void OnDrawRecording(ServerCompositionRenderData? server, CompositionRenderData? client,
-            RenderDataStream? stream, Matrix transform)
+            IRef<RecordedStream>? recorded, Matrix transform)
         {
             Rect? bounds;
             if (client != null)
@@ -93,10 +93,10 @@ internal partial class RenderDataStream
                     ? client.GetBounds(transform)
                     : TransformedServerBounds(server, transform);
             }
-            else if (stream != null)
+            else if (recorded != null)
             {
                 bounds = ServerCompositionRenderData.ApplyRenderBoundsRounding(
-                    stream.CalculateBounds(_useClientResources, transform));
+                    recorded.Item.Stream.CalculateBounds(_useClientResources, transform));
             }
             else
                 bounds = null;

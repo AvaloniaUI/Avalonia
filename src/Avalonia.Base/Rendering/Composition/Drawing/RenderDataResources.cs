@@ -55,16 +55,19 @@ internal struct RenderDataResources : IDisposable
     // Takes this table's own reference to a shared resource, once per distinct resource, so the
     // resource stays alive for as long as this table does even after its creator releases it.
     public int InternShared<T>(IRef<T> reference) where T : class
+        => InternAs(reference.Item, reference, static r => r.Clone());
+
+    // Stores what create returns, calling it only for the first use of the key.
+    public int InternAs<TState>(object key, TState state, Func<TState, object> create)
     {
         _resources ??= new PooledList<object?>();
         _internMap ??= new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
 
-        var key = reference.Item;
         if (_internMap.TryGetValue(key, out var handle))
             return handle;
 
         handle = _resources.Count;
-        _resources.Add(reference.Clone());
+        _resources.Add(create(state));
         _internMap.Add(key, handle);
         return handle;
     }

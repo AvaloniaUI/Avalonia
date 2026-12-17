@@ -95,7 +95,7 @@ internal partial class RenderDataStream
                     case RenderDataOpcode.DrawCustom:
                     {
                         var p = reader.ReadPayload<DrawCustomPayload>();
-                        visitor.OnDrawCustom((ICustomDrawOperation?)_resources[p.Operation]);
+                        visitor.OnDrawCustom((SharedDrawOperation?)_resources[p.Operation]);
                         break;
                     }
                     case RenderDataOpcode.DrawRecording:
@@ -104,7 +104,7 @@ internal partial class RenderDataStream
                         visitor.OnDrawRecording(
                             (ServerCompositionRenderData?)_resources[p.ServerRenderData],
                             (CompositionRenderData?)_resources[p.ClientRenderData],
-                            (_resources[p.Stream] as IRef<RecordedStream>)?.Item.Stream,
+                            _resources[p.Stream] as IRef<RecordedStream>,
                             p.Transform);
                         break;
                     }

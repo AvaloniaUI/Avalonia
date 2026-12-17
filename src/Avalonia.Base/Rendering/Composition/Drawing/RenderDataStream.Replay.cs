@@ -59,21 +59,21 @@ internal partial class RenderDataStream
                 _context.DrawBitmap(bitmap.Item, opacity, sourceRect, destRect);
         }
 
-        public void OnDrawCustom(ICustomDrawOperation? operation)
-            => operation?.Render(new ImmediateDrawingContext(_context, false));
+        public void OnDrawCustom(SharedDrawOperation? operation)
+            => operation?.Operation.Render(new ImmediateDrawingContext(_context, false));
 
         public void OnDrawRecording(ServerCompositionRenderData? server, CompositionRenderData? client,
-            RenderDataStream? stream, Matrix transform)
+            IRef<RecordedStream>? recorded, Matrix transform)
         {
             if (transform.IsIdentity)
             {
-                RenderRecordingContent(server, client, stream);
+                RenderRecordingContent(server, client, recorded);
                 return;
             }
 
             var saved = _context.Transform;
             _context.Transform = transform * saved;
-            RenderRecordingContent(server, client, stream);
+            RenderRecordingContent(server, client, recorded);
             _context.Transform = saved;
         }
 
@@ -81,14 +81,14 @@ internal partial class RenderDataStream
         // server data, while an immediate replay on the UI thread draws its client data, which is
         // valid without a commit. An immutable child replays its own retained stream.
         private void RenderRecordingContent(ServerCompositionRenderData? server, CompositionRenderData? client,
-            RenderDataStream? stream)
+            IRef<RecordedStream>? recorded)
         {
             if (_useClientResources && client != null)
                 client.Render(_context);
             else if (server != null)
                 server.Render(_context);
             else
-                stream?.Replay(_context);
+                recorded?.Item.Stream.Replay(_context);
         }
 
         public ReplayScope OnPushClip(RoundedRect clip)

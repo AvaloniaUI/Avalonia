@@ -55,8 +55,8 @@ internal partial class RenderDataStream : IDisposable
                 case IRef<IGlyphRunImpl> glyphRun:
                     glyphRun.Dispose();
                     break;
-                case ICustomDrawOperation operation:
-                    operation.Dispose();
+                case SharedDrawOperation operation:
+                    operation.Release();
                     break;
                 case IRef<RecordedStream> recorded:
                     recorded.Dispose();
@@ -142,13 +142,18 @@ internal partial class RenderDataStream : IDisposable
         });
     }
 
+    // Takes ownership of the operation.
     public void DrawCustom(ICustomDrawOperation? operation)
-    {
-        _writer.WritePayload(new DrawCustomPayload
-        {
-            Operation = _resources.Intern(operation)
-        });
-    }
+        => WriteDrawCustom(operation is null
+            ? RenderDataResources.NullHandle
+            : _resources.InternAs(operation, operation, static o => new SharedDrawOperation(o)));
+
+    // Takes a reference to an operation that another stream already holds.
+    public void DrawCustom(SharedDrawOperation operation)
+        => WriteDrawCustom(_resources.InternAs(operation.Operation, operation, static o => o.AddRef()));
+
+    private void WriteDrawCustom(int handle) =>
+        _writer.WritePayload(new DrawCustomPayload { Operation = handle });
 
     public void DrawRecording(ServerCompositionRenderData server, CompositionRenderData client, Matrix transform)
     {

@@ -147,15 +147,15 @@ internal partial class RenderDataStream
                 Hit(intersectionDetail);
         }
 
-        public void OnDrawCustom(ICustomDrawOperation? operation)
+        public void OnDrawCustom(SharedDrawOperation? shared)
         {
-            if (!Live)
+            if (!Live || shared?.Operation is not { } operation)
                 return;
 
-            if (CurrentPoint is { } point && operation != null && operation.HitTest(point))
+            if (CurrentPoint is { } point && operation.HitTest(point))
                 Hit();
 
-            else if (_currentGeometry is { } geometry && operation != null && operation.HitTest(geometry) is { } intersectionDetail)
+            else if (_currentGeometry is { } geometry && operation.HitTest(geometry) is { } intersectionDetail)
                 Hit(intersectionDetail);
         }
 
@@ -174,7 +174,7 @@ internal partial class RenderDataStream
         }
 
         public void OnDrawRecording(ServerCompositionRenderData? server, CompositionRenderData? client,
-            RenderDataStream? stream, Matrix transform)
+            IRef<RecordedStream>? recorded, Matrix transform)
         {
             if (!Live)
                 return;
@@ -190,7 +190,7 @@ internal partial class RenderDataStream
                 if (!transform.IsIdentity)
                     point = point.Transform(inverted);
 
-                if (client != null ? client.HitTest(point) : stream?.HitTest(point) == true)
+                if (client != null ? client.HitTest(point) : recorded?.Item.Stream.HitTest(point) == true)
                     Hit();
             }
             else if (CurrentGeometry is { } currentGeometry)
@@ -206,7 +206,7 @@ internal partial class RenderDataStream
                 // stop the walk - later ops in this stream can still intersect.
                 var result = client != null
                     ? client.HitTest(geometry)
-                    : stream?.HitTest(geometry) ?? IntersectionResult.Empty;
+                    : recorded?.Item.Stream.HitTest(geometry) ?? IntersectionResult.Empty;
                 if (result > IntersectionResult.Empty)
                     Hit(result);
             }
