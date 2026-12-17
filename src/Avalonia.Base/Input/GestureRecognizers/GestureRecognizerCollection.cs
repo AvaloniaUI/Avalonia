@@ -3,7 +3,6 @@ using System.Collections;
 using System.Collections.Generic;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
-using Avalonia.Reactive;
 
 namespace Avalonia.Input.GestureRecognizers
 {
@@ -11,7 +10,6 @@ namespace Avalonia.Input.GestureRecognizers
     {
         private readonly IInputElement _inputElement;
         private List<GestureRecognizer>? _recognizers;
-        private Dictionary<GestureRecognizer, IDisposable>? _templatedParentSubscriptions;
 
         public GestureRecognizerCollection(IInputElement inputElement)
         {
@@ -34,14 +32,8 @@ namespace Avalonia.Input.GestureRecognizers
             if (_inputElement is ILogical logicalParent && recognizer is ISetLogicalParent logical)
             {
                 logical.SetParent(logicalParent);
-                if (recognizer is StyledElement styleableRecognizer
-                    && _inputElement is StyledElement styleableParent)
-                {
-                    _templatedParentSubscriptions ??= new();
-                    _templatedParentSubscriptions[recognizer] = styleableParent
-                        .GetObservable(StyledElement.TemplatedParentProperty)
-                        .Subscribe(parent => styleableRecognizer.TemplatedParent = parent);
-                }
+                if (_inputElement is StyledElement styleableParent)
+                    recognizer.SubscribeToTemplatedParent(styleableParent);
             }
         }
 
@@ -59,8 +51,7 @@ namespace Avalonia.Input.GestureRecognizers
                 if (recognizer is ISetLogicalParent logical)
                     logical.SetParent(null);
 
-                if (_templatedParentSubscriptions?.Remove(recognizer, out var subscription) == true)
-                    subscription.Dispose();
+                recognizer.UnsubscribeFromTemplatedParent();
             }
 
             return removed;
