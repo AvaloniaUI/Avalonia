@@ -153,7 +153,7 @@ internal partial class RenderDataStream
     public Rect? CalculateBounds(bool useClientResources, Matrix outerTransform)
     {
         var visitor = new BoundsVisitor(useClientResources, outerTransform);
-        Visit<BoundsVisitor, BoundsScope>(ref visitor);
+        Visit<BoundsVisitor, BoundsScope>(ref visitor, useClientResources);
         return visitor.Current;
     }
 }

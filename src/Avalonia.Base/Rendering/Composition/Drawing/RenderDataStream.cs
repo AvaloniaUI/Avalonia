@@ -109,14 +109,15 @@ internal partial class RenderDataStream : IDisposable
         });
     }
 
-    public void DrawGeometry(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, IRenderDataGeometry? geometry)
+    public void DrawGeometry(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, IRenderDataGeometry? geometry,
+        Geometry? clientGeometry = null)
     {
         _writer.WritePayload(new DrawGeometryPayload
         {
             ServerBrush = _resources.Intern(serverBrush),
             ServerPen = _resources.Intern(serverPen),
             ClientPen = _resources.Intern(clientPen),
-            Geometry = _resources.Intern(geometry)
+            Geometry = _resources.Intern(geometry, clientGeometry)
         });
     }
 
@@ -181,9 +182,12 @@ internal partial class RenderDataStream : IDisposable
         EnterScope();
     }
 
-    public void PushGeometryClip(IRenderDataGeometry? geometry)
+    public void PushGeometryClip(IRenderDataGeometry? geometry, Geometry? clientGeometry = null)
     {
-        _writer.WritePayload(new PushGeometryClipPayload { Geometry = _resources.Intern(geometry) });
+        _writer.WritePayload(new PushGeometryClipPayload
+        {
+            Geometry = _resources.Intern(geometry, clientGeometry)
+        });
         EnterScope();
     }
 

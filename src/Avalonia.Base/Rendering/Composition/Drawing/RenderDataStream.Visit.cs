@@ -12,7 +12,11 @@ internal partial class RenderDataStream
 {
     private const int MaxStackScopeDepth = 64;
 
-    public void Visit<TVisitor, TScope>(ref TVisitor visitor)
+    /// <param name="visitor">The visitor to run over the recorded operations.</param>
+    /// <param name="useClientResources">True to resolve resources to their live client-side objects,
+    /// which only the UI thread may read; false to resolve them to their server-side counterparts,
+    /// which only the render thread may read.</param>
+    public void Visit<TVisitor, TScope>(ref TVisitor visitor, bool useClientResources)
         where TVisitor : struct, IRenderDataVisitor<TScope>
         where TScope : unmanaged
     {
@@ -69,7 +73,7 @@ internal partial class RenderDataStream
                             (IBrush?)_resources[p.ServerBrush],
                             (IPen?)_resources[p.ServerPen],
                             (IPen?)_resources[p.ClientPen],
-                            GetGeometryImpl(_resources[p.Geometry]));
+                            GetGeometryImpl(p.Geometry, useClientResources));
                         break;
                     }
                     case RenderDataOpcode.DrawGlyphRun:
@@ -113,7 +117,8 @@ internal partial class RenderDataStream
                     case RenderDataOpcode.PushGeometryClip:
                     {
                         var p = reader.ReadPayload<PushGeometryClipPayload>();
-                        scopes[depth++] = visitor.OnPushGeometryClip(GetGeometryImpl(_resources[p.Geometry]));
+                        scopes[depth++] = visitor.OnPushGeometryClip(
+                            GetGeometryImpl(p.Geometry, useClientResources));
                         break;
                     }
                     case RenderDataOpcode.PushOpacity:
@@ -185,6 +190,9 @@ internal partial class RenderDataStream
         return new BoxShadows(first, rest);
     }
 
-    private static IGeometryImpl? GetGeometryImpl(object? resource)
-        => ((IRenderDataGeometry?)resource)?.GeometryImpl;
+    private IGeometryImpl? GetGeometryImpl(int handle, bool useClientResources)
+    {
+        var resource = useClientResources ? _resources.GetClient(handle) : _resources[handle];
+        return resource is Geometry geometry ? geometry.PlatformImpl : ((IRenderDataGeometry?)resource)?.GeometryImpl;
+    }
 }

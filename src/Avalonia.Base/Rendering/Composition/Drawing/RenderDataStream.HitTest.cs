@@ -294,14 +294,14 @@ internal partial class RenderDataStream
     public bool HitTest(Point point)
     {
         var visitor = new HitTestVisitor(point);
-        Visit<HitTestVisitor, HitTestScope>(ref visitor);
+        Visit<HitTestVisitor, HitTestScope>(ref visitor, useClientResources: true);
         return visitor.HitFound;
     }
 
     public IntersectionResult HitTest(Geometry geometry)
     {
         var visitor = new HitTestVisitor(geometry);
-        Visit<HitTestVisitor, HitTestScope>(ref visitor);
+        Visit<HitTestVisitor, HitTestScope>(ref visitor, useClientResources: true);
         return visitor.HitResult;
     }
 

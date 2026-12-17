@@ -80,6 +80,9 @@ internal class RenderDataDrawingContext : DrawingContext
         throw new InvalidOperationException(resource.GetType().FullName + " can not be used with this DrawingContext");
     }
 
+    // Without a compositor the stream holds no server resources, so there is nothing to pair up with.
+    private T? ClientResource<T>(T? resource) where T : class => _compositor != null ? resource : null;
+
     /// <summary>
     /// Captures a brush for the recorded stream. Compositor-bound contexts register the
     /// brush as a composition resource and store its server-side counterpart. Contexts
@@ -288,7 +291,8 @@ internal class RenderDataDrawingContext : DrawingContext
         // Null-compositor contexts resolve the geometry's current platform impl,
         // which is an immutable snapshot; later geometry mutations don't reach
         // the recorded content.
-        Stream.DrawGeometry(serverBrush, serverPen, clientPen, geometry.GetServer(_compositor));
+        Stream.DrawGeometry(serverBrush, serverPen, clientPen, geometry.GetServer(_compositor),
+            ClientResource(geometry));
     }
 
     protected override void DrawRectangleCore(IBrush? brush, IPen? pen, RoundedRect rrect, BoxShadows boxShadows = default)
@@ -409,7 +413,7 @@ internal class RenderDataDrawingContext : DrawingContext
 
         AddResource(clip);
         var before = Stream.OpcodeLength;
-        Stream.PushGeometryClip(clip.GetServer(_compositor));
+        Stream.PushGeometryClip(clip.GetServer(_compositor), ClientResource(clip));
         PushedScope(before);
     }
 

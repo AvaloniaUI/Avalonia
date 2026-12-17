@@ -10,6 +10,11 @@ internal struct RenderDataResources : IDisposable
     public const int NullHandle = -1;
 
     private PooledList<object?>? _resources;
+
+    // Client-side counterparts of server resources, aligned with _resources by handle and grown only
+    // as far as the last resource that has one. Never serialized, so the render thread cannot reach
+    // the live objects in here.
+    private PooledList<object?>? _clientResources;
     private Dictionary<object, int>? _internMap;
 
     public int Count => _resources?.Count ?? 0;
@@ -29,6 +34,21 @@ internal struct RenderDataResources : IDisposable
         handle = _resources.Count;
         _resources.Add(resource);
         _internMap.Add(resource, handle);
+        return handle;
+    }
+
+    // Interns a server resource together with the live object it mirrors. The server resource holds
+    // default values until the render thread applies a commit, so UI-thread readers use the client one.
+    public int Intern(object? resource, object? client)
+    {
+        var handle = Intern(resource);
+        if (handle == NullHandle || client is null || ReferenceEquals(resource, client))
+            return handle;
+
+        _clientResources ??= new PooledList<object?>();
+        while (_clientResources.Count <= handle)
+            _clientResources.Add(null);
+        _clientResources[handle] = client;
         return handle;
     }
 
@@ -63,8 +83,18 @@ internal struct RenderDataResources : IDisposable
 
     public object? this[int handle] => handle == NullHandle ? null : _resources![handle];
 
+    /// <summary>
+    /// Gets the client-side counterpart of a resource, or the resource itself when it has none.
+    /// </summary>
+    public object? GetClient(int handle)
+        => handle != NullHandle && _clientResources is { } clients && handle < clients.Count && clients[handle] is { } client
+            ? client
+            : this[handle];
+
     public void Dispose()
     {
+        _clientResources?.Dispose();
+        _clientResources = null;
         _resources?.Dispose();
         _resources = null;
         _internMap = null;

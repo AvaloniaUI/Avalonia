@@ -180,6 +180,6 @@ internal partial class RenderDataStream
     public void Replay(IDrawingContextImpl context)
     {
         var visitor = new ReplayVisitor(context);
-        Visit<ReplayVisitor, ReplayScope>(ref visitor);
+        Visit<ReplayVisitor, ReplayScope>(ref visitor, useClientResources: false);
     }
 }
