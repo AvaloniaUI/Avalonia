@@ -252,12 +252,15 @@ namespace Avalonia.FreeDesktop
             foreach (var fileType in fileTypes)
             {
                 var extensions = new List<Struct<uint, string>>();
+
                 if (fileType.Patterns?.Count > 0)
                     extensions.AddRange(fileType.Patterns.Select(static pattern => Struct.Create(GlobStyle, pattern)));
-                else if (fileType.MimeTypes?.Count > 0)
+
+                if (fileType.MimeTypes?.Count > 0)
                     extensions.AddRange(
                         fileType.MimeTypes.Select(static mimeType => Struct.Create(MimeStyle, mimeType)));
-                else
+
+                if (extensions.Count == 0)
                     continue;
 
                 var filterStruct = Struct.Create(fileType.Name, new Array<Struct<uint, string>>(extensions));

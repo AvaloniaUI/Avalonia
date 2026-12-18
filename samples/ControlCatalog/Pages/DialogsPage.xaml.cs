@@ -96,6 +96,19 @@ namespace ControlCatalog.Pages
                                 FilePickerFileTypes.TextPlain.AppleUniformTypeIdentifiers
                         }
                     },
+                    "JSON (multiple variants)" => new List<FilePickerFileType>
+                    {
+                        new("JSON (formatted)")
+                        {
+                            Patterns = FilePickerFileTypes.Json.Patterns,
+                            MimeTypes = [ FilePickerFileTypes.Json.MimeTypes![0] + ";style=formatted" ],
+                        },
+                        new("JSON (packed)")
+                        {
+                            Patterns = FilePickerFileTypes.Json.Patterns,
+                            MimeTypes = [ FilePickerFileTypes.Json.MimeTypes![0] + ";style=packed" ],
+                        },
+                    },
                     _ => null
                 };
             }
@@ -122,7 +135,7 @@ namespace ControlCatalog.Pages
                         var item = new ComboBoxItem { Content = type.Name, Tag = type };
                         suggestedFilterSelector.Items.Add(item);
 
-                        if (previouslySelected is not null && ReferenceEquals(previouslySelected, type))
+                        if (previouslySelected is not null && (previouslySelected.Name == type.Name))
                         {
                             desiredIndex = i + 1;
                         }

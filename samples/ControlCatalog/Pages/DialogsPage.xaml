@@ -31,6 +31,7 @@
       <ComboBoxItem>TXT extension only</ComboBoxItem>
       <ComboBoxItem>TXT mime only</ComboBoxItem>
       <ComboBoxItem>TXT apple type id only</ComboBoxItem>
+      <ComboBoxItem>JSON (multiple variants)</ComboBoxItem>
     </ComboBox>
     <StackPanel Orientation="Horizontal" Spacing="8">
       <CheckBox Name="UseSuggestedFilter">Use SuggestedFileType</CheckBox>
