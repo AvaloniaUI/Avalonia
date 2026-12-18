@@ -9,7 +9,7 @@ using Avalonia.Vulkan.UnmanagedInterop;
 
 namespace Avalonia.Vulkan;
 
-internal unsafe class VulkanExternalObjectsFeature : IVulkanContextExternalObjectsFeature
+internal unsafe class VulkanExternalObjectsFeature : IVulkanContextExternalObjectsFeature, IDisposable
 {
     public static string[] RequiredInstanceExtensions = {
         "VK_KHR_get_physical_device_properties2",
@@ -95,6 +95,8 @@ internal unsafe class VulkanExternalObjectsFeature : IVulkanContextExternalObjec
         _pool = new VulkanCommandBufferPool(_context, true);
     }
     
+    public void Dispose() => _pool.Dispose();
+
     public IReadOnlyList<string> SupportedImageHandleTypes { get; }
     public IReadOnlyList<string> SupportedSemaphoreTypes { get; }
     public byte[]? DeviceUuid { get; }
