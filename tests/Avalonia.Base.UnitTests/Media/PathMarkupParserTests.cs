@@ -353,28 +353,54 @@ namespace Avalonia.Base.UnitTests.Media
             Assert.Equal(new Point(50, 50), secondFigure.StartPoint);
         }
 
-        private static PathFigure ParseFirstFigure(string pathData)
+        private static PathFigures ParseFigures(string pathData)
         {
             var pathGeometry = new PathGeometry();
-            using var context = new PathGeometryContext(pathGeometry);
-            using var parser = new PathMarkupParser(context);
-            parser.Parse(pathData);
+            using (var context = new PathGeometryContext(pathGeometry))
+            using (var parser = new PathMarkupParser(context))
+            {
+                parser.Parse(pathData);
+            }
 
             Assert.NotNull(pathGeometry.Figures);
-            return pathGeometry.Figures[0];
+            return pathGeometry.Figures;
+        }
+
+        private static PathSegments ParseSingleFigureSegments(string pathData)
+        {
+            var figure = Assert.Single(ParseFigures(pathData));
+
+            Assert.NotNull(figure.Segments);
+            return figure.Segments;
         }
 
         [Fact]
         public void Smooth_Cubic_Reflects_Previous_Cubic_Control_Point()
         {
-            var figure = ParseFirstFigure("M0,0 C10,10 20,10 30,0 S50,-10 60,0");
+            var segments = ParseSingleFigureSegments("M0,0 C10,10 20,10 30,0 S50,-10 60,0");
 
-            Assert.NotNull(figure.Segments);
-            var segment = Assert.IsType<BezierSegment>(figure.Segments[1]);
+            var segment = Assert.IsType<BezierSegment>(segments[1]);
 
             Assert.Equal(new Point(40, -10), segment.Point1);
             Assert.Equal(new Point(50, -10), segment.Point2);
             Assert.Equal(new Point(60, 0), segment.Point3);
+        }
+
+        [Fact]
+        public void Relative_Smooth_Cubic_Reflects_Previous_Cubic_Control_Point()
+        {
+            var segments = ParseSingleFigureSegments("M0,0 c10,10 20,10 30,0 s20,-10 30,0 s20,10 30,0");
+
+            var first = Assert.IsType<BezierSegment>(segments[1]);
+            var second = Assert.IsType<BezierSegment>(segments[2]);
+
+            Assert.Equal(new Point(40, -10), first.Point1);
+            Assert.Equal(new Point(50, -10), first.Point2);
+            Assert.Equal(new Point(60, 0), first.Point3);
+
+            Assert.Equal(new Point(70, 10), second.Point1);
+            Assert.Equal(new Point(80, 10), second.Point2);
+            Assert.Equal(new Point(90, 0), second.Point3);
         }
 
         [Theory]
@@ -383,67 +409,131 @@ namespace Avalonia.Base.UnitTests.Media
         [InlineData("M0,0 C10,10 20,10 30,10 V0 S50,10 60,0")]
         [InlineData("M0,0 C10,10 20,10 20,0 A5,5 0 0 1 30,0 S50,10 60,0")]
         [InlineData("M0,0 C10,10 20,10 20,0 M30,0 S50,10 60,0")]
+        [InlineData("M0,0 c10,10 20,10 20,0 l10,0 s20,10 30,0")]
         public void Smooth_Cubic_Uses_Current_Point_When_Previous_Command_Is_Not_Cubic(string pathData)
         {
-            var figures = new PathGeometry();
-            using (var context = new PathGeometryContext(figures))
-            using (var parser = new PathMarkupParser(context))
-            {
-                parser.Parse(pathData);
-            }
+            var figures = ParseFigures(pathData);
+            var segments = figures[figures.Count - 1].Segments;
 
-            var figure = figures.Figures![figures.Figures.Count - 1];
-            var segment = Assert.IsType<BezierSegment>(figure.Segments![figure.Segments.Count - 1]);
+            Assert.NotNull(segments);
+            var segment = Assert.IsType<BezierSegment>(segments[segments.Count - 1]);
 
             Assert.Equal(new Point(30, 0), segment.Point1);
+            Assert.Equal(new Point(50, 10), segment.Point2);
+            Assert.Equal(new Point(60, 0), segment.Point3);
         }
 
         [Fact]
         public void Smooth_Cubic_Uses_Current_Point_After_Quadratic()
         {
-            var figure = ParseFirstFigure("M0,0 Q10,10 20,0 S30,10 40,0");
+            var segments = ParseSingleFigureSegments("M0,0 Q10,10 20,0 S30,10 40,0");
 
-            var segment = Assert.IsType<BezierSegment>(figure.Segments![1]);
+            var segment = Assert.IsType<BezierSegment>(segments[1]);
 
             Assert.Equal(new Point(20, 0), segment.Point1);
+            Assert.Equal(new Point(30, 10), segment.Point2);
+            Assert.Equal(new Point(40, 0), segment.Point3);
+        }
+
+        [Theory]
+        [InlineData("M0,0 C10,10 20,10 30,0 Z S50,10 60,0")]
+        [InlineData("M0,0 c10,10 20,10 30,0 z s50,10 60,0")]
+        public void Smooth_Cubic_Uses_Current_Point_After_Close(string pathData)
+        {
+            var figures = ParseFigures(pathData);
+
+            Assert.Equal(2, figures.Count);
+            Assert.Equal(new Point(0, 0), figures[1].StartPoint);
+
+            var segments = figures[1].Segments;
+
+            Assert.NotNull(segments);
+            var segment = Assert.IsType<BezierSegment>(Assert.Single(segments));
+
+            Assert.Equal(new Point(0, 0), segment.Point1);
+            Assert.Equal(new Point(50, 10), segment.Point2);
+            Assert.Equal(new Point(60, 0), segment.Point3);
         }
 
         [Fact]
         public void Smooth_Quadratic_Reflects_Previous_Quadratic_Control_Point()
         {
-            var figure = ParseFirstFigure("M0,0 Q10,10 20,0 T40,0 T60,0");
+            var segments = ParseSingleFigureSegments("M0,0 Q10,10 20,0 T40,0 T60,0");
 
-            var first = Assert.IsType<QuadraticBezierSegment>(figure.Segments![1]);
-            var second = Assert.IsType<QuadraticBezierSegment>(figure.Segments![2]);
+            var first = Assert.IsType<QuadraticBezierSegment>(segments[1]);
+            var second = Assert.IsType<QuadraticBezierSegment>(segments[2]);
 
             Assert.Equal(new Point(30, -10), first.Point1);
+            Assert.Equal(new Point(40, 0), first.Point2);
             Assert.Equal(new Point(50, 10), second.Point1);
+            Assert.Equal(new Point(60, 0), second.Point2);
+        }
+
+        [Fact]
+        public void Relative_Smooth_Quadratic_Reflects_Previous_Quadratic_Control_Point()
+        {
+            var segments = ParseSingleFigureSegments("M0,0 q10,10 20,0 t20,0 t20,0");
+
+            var first = Assert.IsType<QuadraticBezierSegment>(segments[1]);
+            var second = Assert.IsType<QuadraticBezierSegment>(segments[2]);
+
+            Assert.Equal(new Point(30, -10), first.Point1);
+            Assert.Equal(new Point(40, 0), first.Point2);
+            Assert.Equal(new Point(50, 10), second.Point1);
+            Assert.Equal(new Point(60, 0), second.Point2);
         }
 
         [Theory]
         [InlineData("M0,0 C1,1 2,2 3,3 T10,10")]
         [InlineData("M0,0 Q1,2 2,2 L3,3 T10,10")]
+        [InlineData("M0,0 Q1,2 2,2 A1,1 0 0 1 3,3 T10,10")]
+        [InlineData("M0,0 q1,2 2,2 l1,1 t7,7")]
         public void Smooth_Quadratic_Uses_Current_Point_When_Previous_Command_Is_Not_Quadratic(string pathData)
         {
-            var figure = ParseFirstFigure(pathData);
+            var segments = ParseSingleFigureSegments(pathData);
 
-            var segment = Assert.IsType<QuadraticBezierSegment>(figure.Segments![figure.Segments.Count - 1]);
+            var segment = Assert.IsType<QuadraticBezierSegment>(segments[segments.Count - 1]);
 
             Assert.Equal(new Point(3, 3), segment.Point1);
+            Assert.Equal(new Point(10, 10), segment.Point2);
         }
 
-        [Fact]
-        public void Smooth_Quadratic_Chain_Reflects_Implicit_Control_Point()
+        [Theory]
+        [InlineData("M0,0 Q10,10 20,0 Z T40,0")]
+        [InlineData("M0,0 q10,10 20,0 z t40,0")]
+        public void Smooth_Quadratic_Uses_Current_Point_After_Close(string pathData)
         {
-            // The first T has no previous quadratic curve, so its control point is the current point (0,0).
-            // The second T must reflect that control point about its start point (10,0).
-            var figure = ParseFirstFigure("M0,0 T10,0 T20,0");
+            var figures = ParseFigures(pathData);
 
-            var first = Assert.IsType<QuadraticBezierSegment>(figure.Segments![0]);
-            var second = Assert.IsType<QuadraticBezierSegment>(figure.Segments![1]);
+            Assert.Equal(2, figures.Count);
+            Assert.Equal(new Point(0, 0), figures[1].StartPoint);
 
+            var segments = figures[1].Segments;
+
+            Assert.NotNull(segments);
+            var segment = Assert.IsType<QuadraticBezierSegment>(Assert.Single(segments));
+
+            Assert.Equal(new Point(0, 0), segment.Point1);
+            Assert.Equal(new Point(40, 0), segment.Point2);
+        }
+
+        [Theory]
+        [InlineData("M0,0 T10,0 T20,0")]
+        [InlineData("M0,0 t10,0 t10,0")]
+        public void Smooth_Quadratic_Chain_Reflects_Implicit_Control_Point(string pathData)
+        {
+            var segments = ParseSingleFigureSegments(pathData);
+
+            var first = Assert.IsType<QuadraticBezierSegment>(segments[0]);
+            var second = Assert.IsType<QuadraticBezierSegment>(segments[1]);
+
+            // The first T has no previous quadratic curve: its control point is the current point (0,0).
             Assert.Equal(new Point(0, 0), first.Point1);
+            Assert.Equal(new Point(10, 0), first.Point2);
+
+            // The second T reflects that control point about its start point (10,0).
             Assert.Equal(new Point(20, 0), second.Point1);
+            Assert.Equal(new Point(20, 0), second.Point2);
         }
     }
 }
