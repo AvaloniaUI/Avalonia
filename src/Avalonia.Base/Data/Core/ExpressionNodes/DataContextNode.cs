@@ -1,8 +1,9 @@
 ﻿using System;
+using Avalonia.PropertyStore;
 
 namespace Avalonia.Data.Core.ExpressionNodes;
 
-internal sealed class DataContextNode : DataContextNodeBase
+internal sealed class DataContextNode : DataContextNodeBase, IPropertyChangedObserver
 {
     protected override void OnSourceChanged(object? source, Exception? dataValidationError)
     {
@@ -11,7 +12,7 @@ internal sealed class DataContextNode : DataContextNodeBase
 
         if (source is IDataContextProvider && source is AvaloniaObject ao)
         {
-            ao.PropertyChanged += OnPropertyChanged;
+            ao.AddPropertyChangedObserver(StyledElement.DataContextProperty, this);
             SetValue(ao.GetValue(StyledElement.DataContextProperty));
         }
         else
@@ -22,13 +23,13 @@ internal sealed class DataContextNode : DataContextNodeBase
 
     protected override void Unsubscribe(object oldSource)
     {
-        if (oldSource is StyledElement oldElement)
-            oldElement.PropertyChanged -= OnPropertyChanged;
+        if (oldSource is AvaloniaObject oldElement)
+            oldElement.RemovePropertyChangedObserver(StyledElement.DataContextProperty, this);
     }
 
-    private void OnPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    void IPropertyChangedObserver.OnPropertyChanged(AvaloniaObject sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (sender == Source && e.Property == StyledElement.DataContextProperty)
+        if (sender == Source)
             SetValue(e.NewValue);
     }
 }
