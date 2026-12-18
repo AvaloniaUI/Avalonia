@@ -5,6 +5,7 @@ import { MultiThreadedDispatcherHelper } from "./multiThreadedDispatcher";
 import {
     ControlBlock,
     DomKeyModifiers,
+    EditContextRecord,
     KeyRecord,
     PointerRecord,
     PointerType,
@@ -29,6 +30,9 @@ import {
 export type PointerRecordType =
     RecordType.PointerMove | RecordType.PointerDown | RecordType.PointerUp | RecordType.PointerCancel;
 export type KeyRecordType = RecordType.KeyDown | RecordType.KeyUp;
+export type EditContextRecordType =
+    RecordType.EditContextTextUpdate | RecordType.EditContextCompositionStart |
+    RecordType.EditContextCompositionEnd | RecordType.EditContextCharacterBoundsUpdate;
 
 // Typed views over the WASM heap. Generated offsets are aligned to their field type, so p >>> 3 and p >>> 2
 // address f64 and 32-bit fields exactly.
@@ -191,6 +195,39 @@ export class InputQueue {
         this.commit(p + size);
 
         return this.flushSync();
+    }
+
+    /**
+     * Queues an EditContext event behind the input before it. Ranges and the selection are string offsets
+     * into the EditContext's text.
+     */
+    public static postEditContext(type: EditContextRecordType, topLevelId: number, generation: number,
+        sequence: number, timeStamp: number, rangeStart: number, rangeEnd: number, selectionStart: number, selectionEnd: number, text: string): void {
+        if (!this.isAttached) {
+            return;
+        }
+
+        const size = InputQueue.alignUp(EditContextRecord.$size + text.length * 2);
+
+        const p = this.reserve(size);
+        const h = this.getHeap();
+        InputQueue.writeHeader(h, p + EditContextRecord.Header, type, size);
+        h.f64[(p + EditContextRecord.TimeStamp) >>> 3] = timeStamp;
+        h.i32[(p + EditContextRecord.TopLevelId) >>> 2] = topLevelId;
+        h.i32[(p + EditContextRecord.Generation) >>> 2] = generation;
+        h.i32[(p + EditContextRecord.Sequence) >>> 2] = sequence;
+        h.i32[(p + EditContextRecord.RangeStart) >>> 2] = rangeStart;
+        h.i32[(p + EditContextRecord.RangeEnd) >>> 2] = rangeEnd;
+        h.i32[(p + EditContextRecord.SelectionStart) >>> 2] = selectionStart;
+        h.i32[(p + EditContextRecord.SelectionEnd) >>> 2] = selectionEnd;
+        h.i32[(p + EditContextRecord.TextLength) >>> 2] = text.length;
+        let index = (p + EditContextRecord.$size) >>> 1;
+        for (let i = 0; i < text.length; i++) {
+            h.u16[index++] = text.charCodeAt(i);
+        }
+
+        this.commit(p + size);
+        this.flushSync();
     }
 
     /**
