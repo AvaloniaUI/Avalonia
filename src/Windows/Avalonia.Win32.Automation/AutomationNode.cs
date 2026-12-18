@@ -27,13 +27,15 @@ namespace Avalonia.Win32.Automation
         private static Dictionary<AutomationProperty, UiaPropertyId> s_propertyMap = new()
         {
             { AutomationElementIdentifiers.AutomationIdProperty, UiaPropertyId.AutomationId },
-            { AutomationElementIdentifiers.BoundingRectangleProperty, UiaPropertyId.BoundingRectangle },
             { AutomationElementIdentifiers.ClassNameProperty, UiaPropertyId.ClassName },
             { AutomationElementIdentifiers.NameProperty, UiaPropertyId.Name },
             { AutomationElementIdentifiers.HelpTextProperty, UiaPropertyId.HelpText },
             { AutomationElementIdentifiers.LandmarkTypeProperty, UiaPropertyId.LandmarkType },
             { AutomationElementIdentifiers.HeadingLevelProperty, UiaPropertyId.HeadingLevel },
             { AutomationElementIdentifiers.ItemStatusProperty, UiaPropertyId.ItemStatus },
+            { AutomationElementIdentifiers.IsPasswordProperty, UiaPropertyId.IsPassword },
+            { AutomationElementIdentifiers.PositionInSetProperty, UiaPropertyId.PositionInSet },
+            { AutomationElementIdentifiers.SizeOfSetProperty, UiaPropertyId.SizeOfSet },
             { ExpandCollapsePatternIdentifiers.ExpandCollapseStateProperty, UiaPropertyId.ExpandCollapseExpandCollapseState },
             { RangeValuePatternIdentifiers.IsReadOnlyProperty, UiaPropertyId.RangeValueIsReadOnly},
             { RangeValuePatternIdentifiers.MaximumProperty, UiaPropertyId.RangeValueMaximum },
@@ -55,6 +57,9 @@ namespace Avalonia.Win32.Automation
 
         private static ConditionalWeakTable<AutomationPeer, AutomationNode> s_nodes = new();
 
+        // A UIA client can keep a provider alive long after its control leaves the tree.
+        // The control owns the peer, not the native provider.
+        private readonly WeakReference<AutomationPeer> _peer;
         private readonly int[] _runtimeId;
 
         private static readonly int s_pid = GetProcessId();
@@ -62,16 +67,17 @@ namespace Avalonia.Win32.Automation
         public AutomationNode(AutomationPeer peer)
         {
             _runtimeId = new int[] { 3, GetHashCode() };
-            Peer = peer;
+            _peer = new WeakReference<AutomationPeer>(peer);
             s_nodes.Add(peer, this);
             peer.ChildrenChanged += OnPeerChildrenChanged;
             peer.PropertyChanged += OnPeerPropertyChanged;
 
-            if (Peer.GetProvider<AAP.IEmbeddedRootProvider>() is { } embeddedRoot)
+            if (peer.GetProvider<AAP.IEmbeddedRootProvider>() is { } embeddedRoot)
                 embeddedRoot.FocusChanged += OnEmbeddedRootFocusChanged;
         }
 
-        public AutomationPeer Peer { get; protected set; }
+        public AutomationPeer Peer => _peer.TryGetTarget(out var peer) ? peer :
+            throw new COMException("Element not available.", UiaCoreTypesApi.UIA_E_ELEMENTNOTAVAILABLE);
 
         public virtual Rect GetBoundingRectangle()
         {
@@ -125,6 +131,7 @@ namespace Avalonia.Win32.Automation
                 UiaPropertyId.IsEnabled => InvokeSync(() => Peer.IsEnabled()),
                 UiaPropertyId.IsKeyboardFocusable => InvokeSync(() => Peer.IsKeyboardFocusable()),
                 UiaPropertyId.IsOffscreen => InvokeSync(() => Peer.IsOffscreen()),
+                UiaPropertyId.IsPassword => InvokeSync(() => Peer.IsPassword()),
                 UiaPropertyId.ItemType => InvokeSync(() => Peer.GetItemType()),
                 UiaPropertyId.ItemStatus => InvokeSync(() => Peer.GetItemStatus()),
                 UiaPropertyId.LabeledBy => InvokeSync(() => GetOrCreate(Peer.GetLabeledBy())),
@@ -135,6 +142,8 @@ namespace Avalonia.Win32.Automation
                 UiaPropertyId.LocalizedLandmarkType => InvokeSync(() => ToUiaLocalizedLandmarkType(Peer.GetLandmarkType())),
                 UiaPropertyId.HeadingLevel => InvokeSync(() => ToUiaHeadingLevel(Peer.GetHeadingLevel())),
                 UiaPropertyId.LiveSetting => InvokeSync(() => ToUiaLiveSetting(Peer.GetLiveSetting())),
+                UiaPropertyId.PositionInSet => InvokeSync(() => ToUiaPositionOrSizeOfSet(Peer.GetPositionInSet())),
+                UiaPropertyId.SizeOfSet => InvokeSync(() => ToUiaPositionOrSizeOfSet(Peer.GetSizeOfSet())),
                 UiaPropertyId.ProcessId => s_pid,
                 UiaPropertyId.RuntimeId => _runtimeId,
                 _ => null,
@@ -318,8 +327,8 @@ namespace Avalonia.Win32.Automation
                 UiaCoreProviderApi.UiaRaiseAutomationPropertyChangedEvent(
                     this,
                     (int)id,
-                    e.OldValue is ExpandCollapseState o ? ToUiaExpandCollapseState(o) : e.OldValue as IConvertible,
-                    e.NewValue is ExpandCollapseState n ? ToUiaExpandCollapseState(n) : e.NewValue as IConvertible);
+                    ToUiaPropertyValue(id, e.OldValue),
+                    ToUiaPropertyValue(id, e.NewValue));
             }
 
             if (id == UiaPropertyId.Name && Peer.GetLiveSetting() != AutomationLiveSetting.Off)
@@ -441,6 +450,19 @@ namespace Avalonia.Win32.Automation
         }
 
         private static UiaLiveSetting ToUiaLiveSetting(AutomationLiveSetting liveSetting) => (UiaLiveSetting)liveSetting;
+
+        private static int? ToUiaPositionOrSizeOfSet(int value)
+            => value > 0 ? value : null;
+
+        private static object? ToUiaPropertyValue(UiaPropertyId id, object? value)
+        {
+            return value switch
+            {
+                ExpandCollapseState state => ToUiaExpandCollapseState(state),
+                int i when id is UiaPropertyId.PositionInSet or UiaPropertyId.SizeOfSet => ToUiaPositionOrSizeOfSet(i),
+                _ => value as IConvertible,
+            };
+        }
 
         private static int GetProcessId()
         {
