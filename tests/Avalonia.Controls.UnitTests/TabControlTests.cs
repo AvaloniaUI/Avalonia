@@ -216,6 +216,37 @@ namespace Avalonia.Controls.UnitTests
             Assert.Equal(collection[0], target.SelectedContent);
         }
 
+        [Theory]
+        [InlineData(2, 0)]
+        [InlineData(1, 0)]
+        public void Removing_Item_Before_Selected_Item_Should_Not_Change_SelectedContent(int selected, int removed)
+        {
+            using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+            var collection = new ObservableCollection<string> { "a", "b", "c", "d" };
+            var target = new TabControl
+            {
+                Template = TabControlTemplate(),
+                ItemsSource = collection,
+            };
+
+            Prepare(target);
+            target.SelectedIndex = selected;
+
+            var expected = collection[selected];
+            var changes = new List<object?>();
+            target.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == TabControl.SelectedContentProperty)
+                    changes.Add(e.NewValue);
+            };
+
+            collection.RemoveAt(removed);
+
+            Assert.Empty(changes);
+            Assert.Equal(expected, target.SelectedContent);
+        }
+
         [Fact]
         public void TabItem_Templates_Should_Be_Set_Before_TabItem_ApplyTemplate()
         {
