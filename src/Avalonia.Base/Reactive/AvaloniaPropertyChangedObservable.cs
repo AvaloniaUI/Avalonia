@@ -1,10 +1,12 @@
 ﻿using System;
+using Avalonia.PropertyStore;
 
 namespace Avalonia.Reactive
 {
     internal class AvaloniaPropertyChangedObservable : 
         LightweightObservableBase<AvaloniaPropertyChangedEventArgs>,
-        IDescription
+        IDescription,
+        IPropertyChangedObserver
     {
         private readonly WeakReference<AvaloniaObject> _target;
         private readonly AvaloniaProperty _property;
@@ -23,7 +25,7 @@ namespace Avalonia.Reactive
         {
             if (_target.TryGetTarget(out var target))
             {
-                target.PropertyChanged += PropertyChanged;
+                target.AddPropertyChangedObserver(_property, this);
             }
         }
 
@@ -31,16 +33,13 @@ namespace Avalonia.Reactive
         {
             if (_target.TryGetTarget(out var target))
             {
-                target.PropertyChanged -= PropertyChanged;
+                target.RemovePropertyChangedObserver(_property, this);
             }
         }
 
-        private void PropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        void IPropertyChangedObserver.OnPropertyChanged(AvaloniaObject sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (e.Property == _property)
-            {
-                PublishNext(e);
-            }
+            PublishNext(e);
         }
     }
 }

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Avalonia.Data;
 using Avalonia.Diagnostics;
@@ -146,6 +147,26 @@ namespace Avalonia.Base.UnitTests
             Assert.Null(((IAvaloniaObjectDebug)target).GetPropertyChangedSubscribers());
         }
 
+        [Fact]
+        public void GetObservable_Variants_Remove_Their_Observers_When_Disposed()
+        {
+            var target = new Class1();
+
+            var subscriptions = new[]
+            {
+                target.GetObservable(Class1.FooProperty).Subscribe(_ => { }),
+                target.GetBindingObservable(Class1.FooProperty).Subscribe(_ => { }),
+                target.GetPropertyChangedObservable(Class1.FooProperty).Subscribe(_ => { }),
+            };
+
+            Assert.Equal(3, ((IAvaloniaObjectDebug)target).GetPropertyChangedSubscribers()!.Length);
+
+            foreach (var subscription in subscriptions)
+                subscription.Dispose();
+
+            Assert.Null(((IAvaloniaObjectDebug)target).GetPropertyChangedSubscribers());
+        }
+
         private class Class1 : AvaloniaObject
         {
             public static readonly StyledProperty<string> FooProperty =
@@ -175,7 +196,7 @@ namespace Avalonia.Base.UnitTests
         private class Observer : IPropertyChangedObserver
         {
             public List<object?> Values { get; } = new();
-            public System.Action? Callback { get; set; }
+            public Action? Callback { get; set; }
 
             public void OnPropertyChanged(AvaloniaObject sender, AvaloniaPropertyChangedEventArgs e)
             {
