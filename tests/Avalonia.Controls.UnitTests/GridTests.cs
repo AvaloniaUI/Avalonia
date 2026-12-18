@@ -2313,6 +2313,31 @@ namespace Avalonia.Controls.UnitTests
             Assert.False(renderer.HasMirrorTransform);
         }
 
+        [Fact]
+        public void Toggling_ShowGridLines_Does_Not_Leak_GridLinesRenderer()
+        {
+            var target = new Grid
+            {
+                ShowGridLines = true,
+                FlowDirection = FlowDirection.RightToLeft,
+                ColumnDefinitions = new ColumnDefinitions("*,*"),
+            };
+
+            var root = new TestRoot(target);
+            root.LayoutManager.ExecuteInitialLayoutPass();
+
+            for (var i = 0; i < 3; i++)
+            {
+                target.ShowGridLines = false;
+                root.LayoutManager.ExecuteLayoutPass();
+                target.ShowGridLines = true;
+                root.LayoutManager.ExecuteLayoutPass();
+            }
+
+            var renderer = Assert.Single(target.GetVisualChildren().OfType<Grid.GridLinesRenderer>());
+            Assert.Same(renderer, Assert.Single(target.GetInheritanceChildren()!.OfType<Grid.GridLinesRenderer>()));
+        }
+
         private class TestControl : Control
         {
             public Size MeasureSize { get; set; }
