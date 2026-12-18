@@ -419,6 +419,44 @@ public partial class TypedBindingExpressionTests : ScopedTestBase
         Assert.IsType<BindingExpression>(expression);
     }
 
+    [Fact]
+    public void UpdateTarget_Reads_Value_From_Source()
+    {
+        var data = new ViewModel { StringValue = "foo" };
+        var target = CreateTarget(data);
+
+        data.SetStringValueWithoutNotification("bar");
+        BindingOperations.GetBindingExpressionBase(target, TextBlock.TextProperty)!.UpdateTarget();
+
+        Assert.Equal("bar", target.Text);
+    }
+
+    [Fact]
+    public void UpdateTarget_Reads_Value_From_Source_For_OneTime_Binding()
+    {
+        var data = new ViewModel { StringValue = "foo" };
+        var target = CreateTarget(data, mode: BindingMode.OneTime);
+
+        data.StringValue = "bar";
+        Assert.Equal("foo", target.Text);
+
+        BindingOperations.GetBindingExpressionBase(target, TextBlock.TextProperty)!.UpdateTarget();
+
+        Assert.Equal("bar", target.Text);
+    }
+
+    [Fact]
+    public void UpdateSource_Writes_Target_Value_To_Source()
+    {
+        var data = new ViewModel { StringValue = "foo" };
+        var target = CreateTarget(data, mode: BindingMode.TwoWay);
+
+        data.SetStringValueWithoutNotification("bar");
+        BindingOperations.GetBindingExpressionBase(target, TextBlock.TextProperty)!.UpdateSource();
+
+        Assert.Equal("foo", data.StringValue);
+    }
+
     private static TypedBindingExpression<ViewModel, string?> BindAndAssert(StyledElement target, BindingBase binding)
     {
         var expression = target.Bind(TextBlock.TextProperty, binding);
