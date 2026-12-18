@@ -2,6 +2,7 @@
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Rendering.Composition;
+using Avalonia.VisualTree;
 
 namespace Avalonia.Controls.PullToRefresh
 {
@@ -12,7 +13,8 @@ namespace Avalonia.Controls.PullToRefresh
         private PullDirection _refreshPullDirection;
         private Size _refreshVisualizerSize;
 
-        private readonly CompositionVisual? _visual;
+        private readonly ScrollViewer? _scrollViewer;
+        private readonly Visual? _root;
         private bool _isInteractingForRefresh;
         private double _interactionRatio;
         private bool _entered;
@@ -100,7 +102,9 @@ namespace Avalonia.Controls.PullToRefresh
             get => DefaultExecutionRatio;
         }
 
-        internal CompositionVisual? Visual => _visual;
+        internal ScrollViewer? ScrollViewer => _root is null || _root.IsVisualAncestorOf(_scrollViewer) ? _scrollViewer : null;
+
+        internal CompositionVisual? Visual => ScrollViewer?.Content is Visual content ? ElementComposition.GetElementVisual(content) : null;
 
         public event EventHandler<RoutedEventArgs> RefreshStarted
         {
@@ -134,11 +138,12 @@ namespace Avalonia.Controls.PullToRefresh
         }
 
 
-        public RefreshInfoProvider(PullDirection refreshPullDirection, Size? refreshVIsualizerSize, CompositionVisual? visual)
+        public RefreshInfoProvider(PullDirection refreshPullDirection, Size? refreshVIsualizerSize, ScrollViewer? scrollViewer, Visual? root = null)
         {
             _refreshPullDirection = refreshPullDirection;
             _refreshVisualizerSize = refreshVIsualizerSize ?? default;
-            _visual = visual;
+            _scrollViewer = scrollViewer;
+            _root = root;
         }
 
         public void OnRefreshStarted()
