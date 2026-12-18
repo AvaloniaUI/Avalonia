@@ -261,9 +261,6 @@ namespace Avalonia.Controls
             impl.AllowedWindowActionsChanged = OnAllowedWindowActionsChanged;
             _allowedWindowActions = impl.AllowedWindowActions;
 
-            if (impl is IMacOSOptionsTopLevelImpl macOSImpl)
-                MacOSTrafficLightsHost.Attach(this, macOSImpl);
-
             this.GetObservable(ClientSizeProperty).Skip(1).Subscribe(x =>
             {
                 ResizePlatformImpl(x, WindowResizeReason.Application);

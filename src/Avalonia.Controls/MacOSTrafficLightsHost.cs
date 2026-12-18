@@ -47,11 +47,11 @@ public class MacOSTrafficLightsHost : Control
     public static Size GetTrafficLightsSize(Window window)
     {
         ArgumentNullException.ThrowIfNull(window);
-        return window.GetValue(LayoutProperty)?.TrafficLightsSize ?? default;
-    }
+        if (window.GetValue(LayoutProperty) is { } layout)
+            return layout.TrafficLightsSize;
 
-    internal static void Attach(Window window, IMacOSOptionsTopLevelImpl impl) =>
-        window.SetValue(LayoutProperty, new WindowTrafficLightsLayout(window, impl));
+        return window.PlatformImpl is IMacOSOptionsTopLevelImpl impl ? impl.TrafficLightsSize : default;
+    }
 
     /// <inheritdoc />
     protected override Size MeasureOverride(Size availableSize) => _layout?.TrafficLightsSize ?? default;
@@ -61,8 +61,17 @@ public class MacOSTrafficLightsHost : Control
     {
         base.OnAttachedToVisualTree(e);
 
-        _layout = TopLevel.GetTopLevel(this) is Window window ? window.GetValue(LayoutProperty) : null;
-        _layout?.AddHost(this);
+        if (TopLevel.GetTopLevel(this) is not Window window || window.PlatformImpl is not IMacOSOptionsTopLevelImpl impl)
+            return;
+
+        _layout = window.GetValue(LayoutProperty);
+        if (_layout is null)
+        {
+            _layout = new WindowTrafficLightsLayout(window, impl);
+            window.SetValue(LayoutProperty, _layout);
+        }
+
+        _layout.AddHost(this);
         InvalidateMeasure();
     }
 
@@ -91,32 +100,35 @@ public class MacOSTrafficLightsHost : Control
             _trafficLightsSize = impl.TrafficLightsSize;
             impl.TrafficLightsSizeChanged += OnTrafficLightsSizeChanged;
             window.Closed += OnWindowClosed;
+            window.LayoutUpdated += OnWindowLayoutUpdated;
         }
 
         public Size TrafficLightsSize => _trafficLightsSize;
 
         public void AddHost(MacOSTrafficLightsHost host)
         {
-            if (_hosts.Contains(host))
-                return;
-
             _hosts.Add(host);
-
-            if (_hosts.Count == 1)
-                _window.LayoutUpdated += OnWindowLayoutUpdated;
-
             Update();
         }
 
         public void RemoveHost(MacOSTrafficLightsHost host)
         {
-            if (!_hosts.Remove(host))
+            if (_window.PlatformImpl is null || !_hosts.Remove(host))
                 return;
 
-            if (_hosts.Count == 0)
-                _window.LayoutUpdated -= OnWindowLayoutUpdated;
+            if (_hosts.Count > 0)
+            {
+                Update();
+                return;
+            }
 
-            Update();
+            if (_position is not null)
+            {
+                _position = null;
+                _impl.SetTrafficLightsPosition(null);
+            }
+
+            Detach();
         }
 
         private void OnTrafficLightsSizeChanged(Size size)
@@ -136,6 +148,9 @@ public class MacOSTrafficLightsHost : Control
 
         private void Update()
         {
+            if (_window.PlatformImpl is null)
+                return;
+
             var position = CalculatePosition();
             if (position == _position)
                 return;
@@ -188,7 +203,11 @@ public class MacOSTrafficLightsHost : Control
                 host._layout = null;
 
             _hosts.Clear();
-            _trafficLightsSize = default;
+            Detach();
+        }
+
+        private void Detach()
+        {
             _window.LayoutUpdated -= OnWindowLayoutUpdated;
             _window.Closed -= OnWindowClosed;
             _window.ClearValue(LayoutProperty);

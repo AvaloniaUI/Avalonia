@@ -50,10 +50,11 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
     public void GetTrafficLightsSize_Should_Follow_Platform_Changes()
     {
         var window = new Window();
+        _macOS.Setup(x => x.TrafficLightsSize).Returns(new Size(60, 20));
 
-        _macOS.Object.TrafficLightsSizeChanged!(new Size(60, 20));
+        var size = MacOSTrafficLightsHost.GetTrafficLightsSize(window);
 
-        Assert.Equal(new Size(60, 20), MacOSTrafficLightsHost.GetTrafficLightsSize(window));
+        Assert.Equal(new Size(60, 20), size);
     }
 
     [Fact]
@@ -62,6 +63,74 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
         var window = new Window(MockWindowingPlatform.CreateWindowMock().Object);
 
         Assert.Equal(default, MacOSTrafficLightsHost.GetTrafficLightsSize(window));
+    }
+
+    [Fact]
+    public void Window_Without_Host_Should_Not_Subscribe_To_Traffic_Lights_Size_Changes()
+    {
+        var window = CreateWindow(new Canvas());
+
+        window.Show();
+
+        Assert.Null(_macOS.Object.TrafficLightsSizeChanged);
+    }
+
+    [Fact]
+    public void Removing_Active_Host_Should_Switch_To_Remaining_Host()
+    {
+        var first = new MacOSTrafficLightsHost();
+        var second = new MacOSTrafficLightsHost();
+        var canvas = CreateCanvas(first, 10, 20);
+        canvas.Children.Add(second);
+        Canvas.SetLeft(second, 200);
+        Canvas.SetTop(second, 20);
+        var window = CreateWindow(canvas);
+        window.Show();
+
+        canvas.Children.Remove(first);
+        window.LayoutManager.ExecuteLayoutPass();
+
+        Assert.NotNull(_macOS.Object.TrafficLightsSizeChanged);
+        _macOS.Verify(m => m.SetTrafficLightsPosition(new Point(200, 20)));
+    }
+
+    [Fact]
+    public void Closing_Window_Should_Unsubscribe_Without_Restoring_System_Layout()
+    {
+        var window = CreateWindow(CreateCanvas(new MacOSTrafficLightsHost(), 10, 20));
+        window.Show();
+
+        window.Close();
+
+        Assert.Null(_macOS.Object.TrafficLightsSizeChanged);
+        _macOS.Verify(m => m.SetTrafficLightsPosition(null), Times.Never);
+    }
+
+    [Fact]
+    public void Moving_Host_Between_Windows_Should_Transfer_Placement_And_Subscription()
+    {
+        var host = new MacOSTrafficLightsHost();
+        var source = CreateCanvas(host, 10, 20);
+        var first = CreateWindow(source);
+        first.Show();
+
+        var otherImpl = MockWindowingPlatform.CreateWindowMock();
+        var otherMacOS = otherImpl.As<IMacOSOptionsTopLevelImpl>();
+        otherMacOS.Setup(x => x.TrafficLightsSize).Returns(new Size(60, 20));
+        otherMacOS.SetupProperty(x => x.TrafficLightsSizeChanged);
+        var destination = new Canvas();
+        var second = new Window(otherImpl.Object) { Content = destination };
+        second.Show();
+
+        source.Children.Remove(host);
+        destination.Children.Add(host);
+        second.LayoutManager.ExecuteLayoutPass();
+
+        Assert.Null(_macOS.Object.TrafficLightsSizeChanged);
+        _macOS.Verify(m => m.SetTrafficLightsPosition(null));
+        Assert.NotNull(otherMacOS.Object.TrafficLightsSizeChanged);
+        Assert.Equal(new Size(60, 20), host.Bounds.Size);
+        otherMacOS.Verify(m => m.SetTrafficLightsPosition(new Point(10, 20)));
     }
 
     [Fact]
@@ -157,6 +226,19 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
         _macOS.Verify(m => m.SetTrafficLightsPosition(new Point(10, 20)));
     }
 
+    [Theory]
+    [InlineData(-8, 20)]
+    [InlineData(12, -4)]
+    [InlineData(-12, -20)]
+    public void Traffic_Lights_Should_Preserve_Negative_Coordinates(double x, double y)
+    {
+        var window = CreateWindow(CreateCanvas(new MacOSTrafficLightsHost(), x, y));
+
+        window.Show();
+
+        _macOS.Verify(m => m.SetTrafficLightsPosition(new Point(x, y)));
+    }
+
     [Fact]
     public void Traffic_Lights_Should_Follow_Host_Position()
     {
@@ -219,7 +301,7 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
     }
 
     [Fact]
-    public void Removing_Host_Should_Restore_System_Layout()
+    public void Removing_Host_Should_Restore_System_Layout_And_Unsubscribe()
     {
         var host = new MacOSTrafficLightsHost { Width = 100, Height = 40 };
         var canvas = CreateCanvas(host, 10, 20);
@@ -228,6 +310,7 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
 
         canvas.Children.Remove(host);
 
+        Assert.Null(_macOS.Object.TrafficLightsSizeChanged);
         _macOS.Verify(m => m.SetTrafficLightsPosition(null));
     }
 
@@ -243,6 +326,37 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
 
         Assert.Equal(default, host.Bounds.Size);
         _macOS.Verify(m => m.SetTrafficLightsPosition(null));
+    }
+
+    [Fact]
+    public void Host_Should_Apply_Placement_When_Initially_Zero_Size_Becomes_Available()
+    {
+        _macOS.Setup(x => x.TrafficLightsSize).Returns(default(Size));
+        var host = new MacOSTrafficLightsHost();
+        var window = CreateWindow(CreateCanvas(host, 10, 20));
+        window.Show();
+
+        _macOS.Object.TrafficLightsSizeChanged!(new Size(54, 16));
+        window.LayoutManager.ExecuteLayoutPass();
+
+        Assert.Equal(new Size(54, 16), host.Bounds.Size);
+        _macOS.Verify(m => m.SetTrafficLightsPosition(new Point(10, 20)), Times.Once);
+    }
+
+    [Fact]
+    public void Host_Should_Restore_Placement_When_Size_Recovers_From_Zero()
+    {
+        var host = new MacOSTrafficLightsHost();
+        var window = CreateWindow(CreateCanvas(host, 10, 20));
+        window.Show();
+        _macOS.Object.TrafficLightsSizeChanged!(default);
+        window.LayoutManager.ExecuteLayoutPass();
+
+        _macOS.Object.TrafficLightsSizeChanged!(new Size(54, 16));
+        window.LayoutManager.ExecuteLayoutPass();
+
+        Assert.Equal(new Size(54, 16), host.Bounds.Size);
+        _macOS.Verify(m => m.SetTrafficLightsPosition(new Point(10, 20)), Times.Exactly(2));
     }
 
     [Fact]
