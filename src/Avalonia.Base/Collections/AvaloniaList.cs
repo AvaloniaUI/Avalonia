@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using Avalonia.Diagnostics;
 
 namespace Avalonia.Collections
@@ -171,6 +172,11 @@ namespace Avalonia.Collections
 
         /// <inheritdoc/>
         bool ICollection<T>.IsReadOnly => false;
+
+        /// <summary>
+        /// Gets the items as a span. The span is only valid until the list is next changed.
+        /// </summary>
+        internal ReadOnlySpan<T> AsSpan() => CollectionsMarshal.AsSpan(_inner);
 
         /// <summary>
         /// Gets or sets the item at the specified index.

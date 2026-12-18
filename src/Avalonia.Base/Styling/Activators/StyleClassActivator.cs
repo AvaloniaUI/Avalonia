@@ -1,4 +1,6 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using Avalonia.Controls;
 
 namespace Avalonia.Styling.Activators
@@ -9,31 +11,32 @@ namespace Avalonia.Styling.Activators
     /// </summary>
     internal sealed class StyleClassActivator : StyleActivatorBase, IClassesChangedListener
     {
-        private readonly IList<string> _match;
+        private readonly List<string> _match;
         private readonly Classes _classes;
 
-        public StyleClassActivator(Classes classes, IList<string> match)
+        public StyleClassActivator(Classes classes, List<string> match)
         {
             _classes = classes;
             _match = match;
         }
 
-        public static bool AreClassesMatching(IReadOnlyList<string> classes, IList<string> toMatch)
+        public static bool AreClassesMatching(Classes classes, List<string> toMatch)
         {
-            int remainingMatches = toMatch.Count;
-            int classesCount = classes.Count;
+            // Spans and string equality avoid interface calls and shared generic code,
+            // which ahead-of-time compiled code can't devirtualize.
+            var controlClasses = classes.AsSpan();
+            var match = CollectionsMarshal.AsSpan(toMatch);
+            var remainingMatches = match.Length;
 
             // Early bail out - we can't match if control does not have enough classes.
-            if (classesCount < remainingMatches)
+            if (controlClasses.Length < remainingMatches)
             {
                 return false;
             }
 
-            for (var i = 0; i < classesCount; i++)
+            foreach (var c in controlClasses)
             {
-                var c = classes[i];
-
-                if (toMatch.Contains(c))
+                if (Contains(match, c))
                 {
                     --remainingMatches;
 
@@ -46,6 +49,17 @@ namespace Avalonia.Styling.Activators
             }
 
             return remainingMatches == 0;
+        }
+
+        private static bool Contains(ReadOnlySpan<string> values, string value)
+        {
+            foreach (var v in values)
+            {
+                if (string.Equals(v, value))
+                    return true;
+            }
+
+            return false;
         }
 
         void IClassesChangedListener.Changed() => ReevaluateIsActive();
