@@ -507,9 +507,9 @@ public class NativeControlHostTests : ScopedTestBase
     public void Unsubscribes_From_Transforms_When_Detached_From_VisualTree()
     {
         using var app = StartApp();
-        var (window, hostImpl) = CreateWindow(new Size(400, 300));
+        var (window, _) = CreateWindow(new Size(400, 300));
 
-        var translate = new TranslateTransform(15, 0);
+        var transform = new TrackingTransform();
         var nativeHost = new NativeControlHost
         {
             Width = 100,
@@ -519,25 +519,19 @@ public class NativeControlHostTests : ScopedTestBase
         };
         var container = new Border
         {
-            RenderTransform = translate,
+            RenderTransform = transform,
             Child = nativeHost,
         };
         window.Content = container;
         window.Show();
         Flush(window);
 
-        var attachment = Assert.Single(hostImpl.Attachments);
-        Assert.Equal(new Rect(15, 0, 100, 50), attachment.LastBounds);
+        Assert.True(transform.HasSubscriber(nativeHost));
 
         container.Child = null;
         Flush(window);
 
-        var callsAfterDetach = attachment.ShowInBoundsCallCount;
-        translate.X = 99;
-        container.RenderTransform = new TranslateTransform(50, 0);
-        Flush(window);
-
-        Assert.Equal(callsAfterDetach, attachment.ShowInBoundsCallCount);
+        Assert.False(transform.HasSubscriber(nativeHost));
     }
 
     private static IDisposable StartApp(IGlobalClock? clock = null)
@@ -605,6 +599,23 @@ public class NativeControlHostTests : ScopedTestBase
                 },
             };
         });
+    }
+
+    private sealed class TrackingTransform : IMutableTransform
+    {
+        private EventHandler? _changed;
+
+        public Matrix Value => Matrix.Identity;
+
+        public event EventHandler Changed
+        {
+            add => _changed += value;
+            remove => _changed -= value;
+        }
+
+        public bool HasSubscriber(object target)
+            => _changed is not null &&
+               Array.Exists(_changed.GetInvocationList(), handler => ReferenceEquals(handler.Target, target));
     }
 
     private sealed class FakeDestroyableHandle : PlatformHandle, INativeControlHostDestroyableControlHandle
