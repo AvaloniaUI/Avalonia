@@ -28,6 +28,8 @@ internal partial class TopLevelHost : Control
         VisualChildren.Add(tl);
     }
 
+    internal TopLevel TopLevel => _topLevel;
+
     /// <summary>
     /// Gets or sets the decoration inset applied to the TopLevel child in forced decoration mode.
     /// When non-zero, the TopLevel is measured and arranged within the inset area while
