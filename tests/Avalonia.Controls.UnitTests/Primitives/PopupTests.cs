@@ -676,6 +676,28 @@ namespace Avalonia.Controls.UnitTests.Primitives
         }
 
         [Fact]
+        public void Changing_IsLightDismissEnabled_While_Open_Should_Update_Overlay()
+        {
+            using (CreateServices())
+            {
+                var window = PreparedWindow();
+                var target = new Popup { PlacementTarget = window, IsLightDismissEnabled = true };
+
+                target.Open();
+
+                var overlay = LightDismissOverlayLayer.GetLightDismissOverlayLayer(window);
+                Assert.NotNull(overlay);
+                Assert.True(overlay.IsVisible);
+
+                target.IsLightDismissEnabled = false;
+                Assert.False(overlay.IsVisible);
+
+                target.IsLightDismissEnabled = true;
+                Assert.True(overlay.IsVisible);
+            }
+        }
+
+        [Fact]
         public void Focusable_Controls_In_Popup_Should_Get_Focus()
         {
             using (CreateServicesWithFocus())
