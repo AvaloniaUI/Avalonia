@@ -115,7 +115,8 @@ namespace Avalonia.Reactive
 
         protected void PublishNext(T value)
         {
-            if (Volatile.Read(ref _observers) != null)
+            // Most subjects, such as AvaloniaProperty.Changed, have no observers: skip the lock for them.
+            if (Volatile.Read(ref _observers) is { Count: > 0 })
             {
                 IObserver<T>[]? observers = null;
                 int count = 0;
