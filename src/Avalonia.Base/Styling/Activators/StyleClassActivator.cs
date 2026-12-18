@@ -1,7 +1,6 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Runtime.InteropServices;
+﻿using System.Collections.Generic;
 using Avalonia.Controls;
+using Avalonia.Utilities;
 
 namespace Avalonia.Styling.Activators
 {
@@ -20,23 +19,21 @@ namespace Avalonia.Styling.Activators
             _match = match;
         }
 
+        // Concrete types avoid interface calls, which ahead-of-time compiled code can't devirtualize.
         public static bool AreClassesMatching(Classes classes, List<string> toMatch)
         {
-            // Spans and string equality avoid interface calls and shared generic code,
-            // which ahead-of-time compiled code can't devirtualize.
-            var controlClasses = classes.AsSpan();
-            var match = CollectionsMarshal.AsSpan(toMatch);
-            var remainingMatches = match.Length;
+            int remainingMatches = toMatch.Count;
+            int classesCount = classes.Count;
 
             // Early bail out - we can't match if control does not have enough classes.
-            if (controlClasses.Length < remainingMatches)
+            if (classesCount < remainingMatches)
             {
                 return false;
             }
 
-            foreach (var c in controlClasses)
+            for (var i = 0; i < classesCount; i++)
             {
-                if (Contains(match, c))
+                if (StringListHelpers.ContainsOrdinal(toMatch, classes[i]))
                 {
                     --remainingMatches;
 
@@ -49,17 +46,6 @@ namespace Avalonia.Styling.Activators
             }
 
             return remainingMatches == 0;
-        }
-
-        private static bool Contains(ReadOnlySpan<string> values, string value)
-        {
-            foreach (var v in values)
-            {
-                if (string.Equals(v, value))
-                    return true;
-            }
-
-            return false;
         }
 
         void IClassesChangedListener.Changed() => ReevaluateIsActive();
