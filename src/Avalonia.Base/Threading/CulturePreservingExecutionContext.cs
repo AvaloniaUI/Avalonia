@@ -41,7 +41,12 @@ namespace Avalonia.Threading;
 internal sealed class CulturePreservingExecutionContext
 {
     private readonly ExecutionContext _context;
-    private CultureAndContext? _cultureAndContext;
+
+    // State of the current Run. A dispatcher operation runs once, so one instance needs no more.
+    private ContextCallback? _callback;
+    private object? _state;
+    private CultureInfo? _culture;
+    private CultureInfo? _uiCulture;
 
     private static readonly ContextCallback s_callbackWrapperDelegate = CallbackWrapper;
 
@@ -52,11 +57,8 @@ internal sealed class CulturePreservingExecutionContext
 
     public static CulturePreservingExecutionContext? Capture()
     {
-        // Match ExecutionContext.Capture(): when the flow is suppressed it returns null and there is
-        // nothing to restore later, so we behave the same way.
-        if (ExecutionContext.IsFlowSuppressed())
-            return null;
-
+        // Like ExecutionContext.Capture(), which returns null when the flow is suppressed:
+        // there is nothing to restore later.
         var context = ExecutionContext.Capture();
         if (context is null)
             return null;
@@ -71,63 +73,47 @@ internal sealed class CulturePreservingExecutionContext
 
         // Snapshot the live culture of the thread that is about to run the callback (the dispatcher thread).
         // We need it to override the culture that ExecutionContext.Run flows in from the captured context.
-        executionContext._cultureAndContext = CultureAndContext.Initialize(callback, state);
+        executionContext._callback = callback;
+        executionContext._state = state;
+        executionContext.ReadCultureInfosFromCurrentThread();
 
         try
         {
-            ExecutionContext.Run(
-                executionContext._context,
-                s_callbackWrapperDelegate,
-                executionContext._cultureAndContext);
+            ExecutionContext.Run(executionContext._context, s_callbackWrapperDelegate, executionContext);
         }
         finally
         {
             // ExecutionContext.Run has reverted the context, discarding any culture change made inside it.
             // Re-apply the culture we read back after the callback so the change persists on the thread.
-            executionContext._cultureAndContext.WriteCultureInfosToCurrentThread();
+            executionContext.WriteCultureInfosToCurrentThread();
+            executionContext._callback = null;
+            executionContext._state = null;
         }
     }
 
     private static void CallbackWrapper(object? obj)
     {
-        var cultureAndContext = (CultureAndContext)obj!;
+        var executionContext = (CulturePreservingExecutionContext)obj!;
 
         // Override the culture flowed in by the captured context with the live UI-thread culture, run the
         // callback, then capture whatever culture the callback leaves behind.
-        cultureAndContext.WriteCultureInfosToCurrentThread();
-        cultureAndContext.Callback(cultureAndContext.State);
-        cultureAndContext.ReadCultureInfosFromCurrentThread();
+        executionContext.WriteCultureInfosToCurrentThread();
+        executionContext._callback!(executionContext._state);
+        executionContext.ReadCultureInfosFromCurrentThread();
     }
 
-    private sealed class CultureAndContext
+    private void ReadCultureInfosFromCurrentThread()
     {
-        private CultureInfo _culture;
-        private CultureInfo _uiCulture;
+        _culture = CultureInfo.CurrentCulture;
+        _uiCulture = CultureInfo.CurrentUICulture;
+    }
 
-        public ContextCallback Callback { get; }
-        public object? State { get; }
-
-        private CultureAndContext(ContextCallback callback, object? state)
-        {
-            Callback = callback;
-            State = state;
-            _culture = Thread.CurrentThread.CurrentCulture;
-            _uiCulture = Thread.CurrentThread.CurrentUICulture;
-        }
-
-        public static CultureAndContext Initialize(ContextCallback callback, object? state)
-            => new(callback, state);
-
-        public void ReadCultureInfosFromCurrentThread()
-        {
-            _culture = Thread.CurrentThread.CurrentCulture;
-            _uiCulture = Thread.CurrentThread.CurrentUICulture;
-        }
-
-        public void WriteCultureInfosToCurrentThread()
-        {
-            Thread.CurrentThread.CurrentCulture = _culture;
-            Thread.CurrentThread.CurrentUICulture = _uiCulture;
-        }
+    private void WriteCultureInfosToCurrentThread()
+    {
+        // Each write goes through an AsyncLocal, so skip it when the culture is already the same.
+        if (!ReferenceEquals(CultureInfo.CurrentCulture, _culture))
+            CultureInfo.CurrentCulture = _culture!;
+        if (!ReferenceEquals(CultureInfo.CurrentUICulture, _uiCulture))
+            CultureInfo.CurrentUICulture = _uiCulture!;
     }
 }
