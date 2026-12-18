@@ -351,6 +351,8 @@ namespace Avalonia.Headless
             return null;
         }
 
+        bool IHeadlessWindow.RunJobsOnInput => _options.RunJobsOnInput;
+
         void IHeadlessWindow.KeyPress(Key key, RawInputModifiers modifiers, PhysicalKey physicalKey, string? keySymbol)
         {
             Input?.Invoke(new RawKeyEventArgs(

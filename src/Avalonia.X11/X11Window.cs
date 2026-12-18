@@ -33,7 +33,7 @@ using Avalonia.X11.XShm;
 
 namespace Avalonia.X11
 {
-    internal unsafe partial class X11Window : IWindowImpl, IPopupImpl, IXI2Client,
+    internal unsafe partial class X11Window : IWindowImpl, IPopupWithKindImpl, IXI2Client,
         IX11OptionsToplevelImplFeature, IXdndWindow
     {
         private readonly AvaloniaX11Platform _platform;
@@ -238,6 +238,13 @@ namespace Avalonia.X11
                 
                 SetWmClass(_handle, _platform.Options.WmClass);
             }
+            else if (_popup)
+            {
+                // Window managers ignore override-redirect windows, but XWayland compositors (e.g. Hyprland) focus
+                // them when they are mapped unless they have a popup window type.
+                SetNetWmWindowType(_x11.Atoms._NET_WM_WINDOW_TYPE_POPUP_MENU);
+                SetWmClass(_handle, _platform.Options.WmClass);
+            }
 
             var surfaces = new List<IPlatformRenderSurface>
             {
@@ -373,27 +380,30 @@ namespace Avalonia.X11
                 || _windowDecorations == WindowDecorations.None) 
                 decorations = 0;
 
-            var isDisabled = !IsEnabled;
+            // Don't restrict a maximized or fullscreen window: some window managers (e.g. openbox)
+            // leave the maximized state when the window can no longer be resized or maximized.
+            var restrictGeometry = !IsEnabled &&
+                                   _lastWindowState is not (WindowState.Maximized or WindowState.FullScreen);
 
-            if (!_canResize || isDisabled)
+            if (!_canResize || restrictGeometry)
             {
                 functions &= ~MotifFunctions.Resize;
                 decorations &= ~MotifDecorations.ResizeH;
             }
 
-            if (!_canMinimize || isDisabled)
+            if (!_canMinimize || restrictGeometry)
             {
                 functions &= ~MotifFunctions.Minimize;
                 decorations &= ~MotifDecorations.Minimize;
             }
 
-            if (!_canMaximize || isDisabled)
+            if (!_canMaximize || restrictGeometry)
             {
                 functions &= ~MotifFunctions.Maximize;
                 decorations &= ~MotifDecorations.Maximize;
             }
 
-            UpdateSizeHints(null, isDisabled);
+            UpdateSizeHints(null, restrictGeometry);
 
             var hints = new MotifWmHints
             {
@@ -670,7 +680,12 @@ namespace Avalonia.X11
                                 : new Vector(-1, 0);
                     ScheduleInput(new RawMouseWheelEventArgs(_mouse, (ulong)ev.ButtonEvent.time.ToInt64(),
                         _inputRoot, new Point(ev.ButtonEvent.x, ev.ButtonEvent.y), delta,
-                        ev.ButtonEvent.state.ToRawInputModifiers()), ref ev);
+                        ev.ButtonEvent.state.ToRawInputModifiers())
+                    {
+                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                            KnownPointerWheelPlatformDeltaFormats.X11,
+                            delta, PointerWheelPlatformDeltaUnit.Detents)
+                    }, ref ev);
                 }
                 
             }
@@ -967,6 +982,11 @@ namespace Avalonia.X11
                         _realSize = newSize;
                         Resized?.Invoke(ClientSize, WindowResizeReason.Unspecified);
                     }
+
+                    // The restrictions of a disabled window depend on the window state (see UpdateMotifHints):
+                    // apply them again when the state changes while the window is disabled
+                    if (!IsEnabled && state != WindowState.Minimized)
+                        UpdateMotifHints();
                 }
 
                 _activationTracker?.OnNetWmStateChanged(atoms);
@@ -1850,9 +1870,20 @@ namespace Avalonia.X11
                 _ => _x11.Atoms._NET_WM_WINDOW_TYPE_NORMAL
             };
 
+            SetNetWmWindowType(atom);
+        }
+
+        private void SetNetWmWindowType(IntPtr atom)
+        {
             XChangeProperty(_x11.Display, _handle, _x11.Atoms._NET_WM_WINDOW_TYPE, _x11.Atoms.ATOM,
                 32, PropertyMode.Replace, new[] { atom }, 1);
+        }
 
+        public void SetPopupKind(PopupKind kind)
+        {
+            SetNetWmWindowType(kind == PopupKind.ToolTip
+                ? _x11.Atoms._NET_WM_WINDOW_TYPE_TOOLTIP
+                : _x11.Atoms._NET_WM_WINDOW_TYPE_POPUP_MENU);
         }
 
         public void TakeFocus()

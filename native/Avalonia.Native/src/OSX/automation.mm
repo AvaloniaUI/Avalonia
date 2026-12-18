@@ -180,6 +180,10 @@
         case AutomationList: return @"AXContentList";
         case AutomationListItem: return NSAccessibilityTableRowSubrole;
         case AutomationTabItem: return NSAccessibilityTabButtonSubrole;
+        case AutomationEdit:
+            if (_peer->IsPassword())
+                return NSAccessibilitySecureTextFieldSubrole;
+            break;
     }
 
     auto landmarkType = _peer->GetLandmarkType();
@@ -664,6 +668,9 @@
             break;
         case ToggleProvider_ToggleState:
             NSAccessibilityPostNotification(self, NSAccessibilityValueChangedNotification);
+            break;
+        case AutomationPeer_IsPassword:
+            NSAccessibilityPostNotification(self, NSAccessibilityLayoutChangedNotification);
             break;
         case ExpandCollapseProvider_ExpandCollapseState:
             NSAccessibilityPostNotification(self, NSAccessibilityValueChangedNotification);

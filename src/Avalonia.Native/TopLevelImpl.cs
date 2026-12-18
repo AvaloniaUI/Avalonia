@@ -264,7 +264,9 @@ internal class TopLevelImpl : ITopLevelImpl, IFramebufferPlatformSurface
         float xTilt,
         float yTilt,
         AvnGesturePhase phase,
-        AvnGesturePhase momentumPhase)
+        AvnGesturePhase momentumPhase,
+        AvnVector rawDelta,
+        bool hasPreciseScrollingDeltas)
     {
         if (_inputRoot is null)
             return;
@@ -288,7 +290,13 @@ internal class TopLevelImpl : ITopLevelImpl, IFramebufferPlatformSurface
                     point.ToAvaloniaPoint(), new Vector(delta.X, delta.Y), (RawInputModifiers)modifiers)
                 {
                     Phase = effectivePhase,
-                    IsInertial = isInertial
+                    IsInertial = isInertial,
+                    PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                        KnownPointerWheelPlatformDeltaFormats.MacOS,
+                        new Vector(rawDelta.X, rawDelta.Y),
+                        hasPreciseScrollingDeltas ?
+                            PointerWheelPlatformDeltaUnit.Pixels :
+                            PointerWheelPlatformDeltaUnit.Lines)
                 });
                 break;
             }
@@ -531,9 +539,11 @@ internal class TopLevelImpl : ITopLevelImpl, IFramebufferPlatformSurface
             float xTilt,
             float yTilt,
             AvnGesturePhase phase,
-            AvnGesturePhase momentumPhase)
+            AvnGesturePhase momentumPhase,
+            AvnVector rawDelta,
+            int hasPreciseScrollingDeltas)
         {
-            _parent.RawMouseEvent(type, pointerDeviceType, timeStamp, modifiers, point, delta, pressure, pressureStage, xTilt, yTilt, phase, momentumPhase);
+            _parent.RawMouseEvent(type, pointerDeviceType, timeStamp, modifiers, point, delta, pressure, pressureStage, xTilt, yTilt, phase, momentumPhase, rawDelta, hasPreciseScrollingDeltas.FromComBool());
         }
 
         int IAvnTopLevelEvents.RawKeyEvent(AvnRawKeyEventType type, ulong timeStamp, AvnInputModifiers modifiers, AvnKey key, AvnPhysicalKey physicalKey, string keySymbol,

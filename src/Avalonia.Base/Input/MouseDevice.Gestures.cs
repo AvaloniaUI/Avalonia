@@ -30,7 +30,8 @@ public partial class MouseDevice
         KeyModifiers modifiers,
         Vector delta,
         RawPointerGesturePhase phase,
-        bool isInertial)
+        bool isInertial = false,
+        PointerWheelPlatformDeltaInfo platformDeltaInfo = default)
         => tracker.Process(new GestureInput(
             _pointer,
             e.Root,
@@ -41,7 +42,8 @@ public partial class MouseDevice
             delta,
             phase,
             isInertial,
-            e.InputHitTestResult.firstEnabledAncestor));
+            e.InputHitTestResult.firstEnabledAncestor,
+            platformDeltaInfo));
 
     private bool RaiseDiscreteGesture(
         RoutedEvent<PointerEventArgs> routedEvent,
@@ -85,7 +87,8 @@ public partial class MouseDevice
         Vector delta,
         RawPointerGesturePhase phase,
         bool isInertial,
-        IInputElement? hitTest)
+        IInputElement? hitTest,
+        PointerWheelPlatformDeltaInfo wheelDeltaInfo)
     {
         public Pointer Pointer { get; } = pointer;
         public IInputRoot Root { get; } = root;
@@ -97,6 +100,7 @@ public partial class MouseDevice
         public RawPointerGesturePhase Phase { get; } = phase;
         public bool IsInertial { get; } = isInertial;
         public IInputElement? HitTest { get; } = hitTest;
+        public PointerWheelPlatformDeltaInfo WheelDeltaInfo { get; } = wheelDeltaInfo;
     }
 
     /// <summary>
@@ -309,7 +313,8 @@ public partial class MouseDevice
                 input.Modifiers,
                 input.Delta)
             {
-                IsInertial = input.IsInertial
+                IsInertial = input.IsInertial,
+                PlatformDeltaInfo = input.WheelDeltaInfo
             };
 
         protected override RoutedEventArgs CreateEndedArgs(in GestureInput input, GestureLatch latch, bool isCanceled)
