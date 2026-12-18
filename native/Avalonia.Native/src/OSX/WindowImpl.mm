@@ -826,15 +826,22 @@ WindowImpl::TrafficLightsGroup WindowImpl::MeasureTrafficLightsGroup(const Traff
 }
 
 AvnSize WindowImpl::CalculateTrafficLightsSize() {
-    TrafficLightsViews views;
-    if (!CanCustomizeTrafficLightsLayout() || !TryGetTrafficLightsViews(&views)) {
+    if (!CanCustomizeTrafficLightsLayout()) {
         return {};
     }
 
-    // AppKit retiles one button at a time, so live frames are only consistent while AppKit owns the buttons.
-    auto group = _trafficLightsState == TrafficLightsState::Custom
-        ? _trafficLightsGroup
-        : MeasureTrafficLightsGroup(views);
+    // While in the custom state, the views were already validated and AppKit may be midway through
+    // retiling one button at a time, so return the cached group size without querying the buttons again.
+    if (_trafficLightsState == TrafficLightsState::Custom) {
+        return { _trafficLightsGroup.Size.width, _trafficLightsGroup.Size.height };
+    }
+
+    TrafficLightsViews views;
+    if (!TryGetTrafficLightsViews(&views)) {
+        return {};
+    }
+
+    auto group = MeasureTrafficLightsGroup(views);
     return { group.Size.width, group.Size.height };
 }
 
