@@ -108,10 +108,7 @@ internal sealed class CulturePreservingExecutionContext
 
     private void WriteCultureInfosToCurrentThread()
     {
-        // Writes go through an AsyncLocal, so skip unchanged ones.
-        if (!ReferenceEquals(CultureInfo.CurrentCulture, _culture))
-            CultureInfo.CurrentCulture = _culture!;
-        if (!ReferenceEquals(CultureInfo.CurrentUICulture, _uiCulture))
-            CultureInfo.CurrentUICulture = _uiCulture!;
+        CultureInfo.CurrentCulture = _culture!;
+        CultureInfo.CurrentUICulture = _uiCulture!;
     }
 }
