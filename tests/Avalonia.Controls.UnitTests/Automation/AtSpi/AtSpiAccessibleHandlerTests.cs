@@ -13,7 +13,7 @@ using Avalonia.UnitTests;
 using Moq;
 using Xunit;
 
-namespace Avalonia.Controls.UnitTests.Automation
+namespace Avalonia.Controls.UnitTests.Automation.AtSpi
 {
     public class AtSpiAccessibleHandlerTests : ScopedTestBase
     {
