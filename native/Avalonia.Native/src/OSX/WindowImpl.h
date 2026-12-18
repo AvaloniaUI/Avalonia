@@ -129,6 +129,7 @@ private:
     struct TrafficLightsGroup
     {
         NSSize Size;
+        double BottomPadding;
         NSPoint CloseOrigin;
         NSPoint MiniaturizeOrigin;
         NSPoint ZoomOrigin;
@@ -140,7 +141,7 @@ private:
     TrafficLightsGroup MeasureTrafficLightsGroup(const TrafficLightsViews& views);
     AvnSize CalculateTrafficLightsSize();
     void ApplyCustomTrafficLightsLayout(const TrafficLightsViews& views);
-    void RestoreSystemTrafficLightsLayout(const TrafficLightsViews& views);
+    void RestoreSystemTrafficLightsLayout();
     bool TryGetTrafficLightsViews(TrafficLightsViews* views);
     void UpdateTrafficLightsTrackingAreas(const TrafficLightsViews& views);
 

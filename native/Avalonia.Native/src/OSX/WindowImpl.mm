@@ -4,6 +4,7 @@
 //
 
 #import <AppKit/AppKit.h>
+#include <algorithm>
 #include "AutoFitContentView.h"
 #include "AvnView.h"
 #include "automation.h"
@@ -743,7 +744,7 @@ void WindowImpl::TransitionTrafficLightsState(TrafficLightsState state) {
         if (state == TrafficLightsState::Custom) {
             ApplyCustomTrafficLightsLayout(views);
         } else if (_trafficLightsState == TrafficLightsState::Custom) {
-            RestoreSystemTrafficLightsLayout(views);
+            RestoreSystemTrafficLightsLayout();
         }
     }
 
@@ -780,6 +781,7 @@ WindowImpl::TrafficLightsGroup WindowImpl::MeasureTrafficLightsGroup(const Traff
 
     return {
         groupFrame.size,
+        std::max(0.0, (double)NSMinY(groupFrame)),
         originInGroup(views.Close),
         originInGroup(views.Miniaturize),
         originInGroup(views.Zoom)
@@ -800,9 +802,17 @@ AvnSize WindowImpl::CalculateTrafficLightsSize() {
 }
 
 void WindowImpl::ApplyCustomTrafficLightsLayout(const TrafficLightsViews& views) {
+    // AppKit clips button hit-testing and hover tracking to NSTitlebarContainerView.
+    // Grow the container when the buttons move below the system title bar, while keeping it within
+    // [systemHeight, windowHeight] so negative Y offsets never shrink it or produce a negative height.
+    double windowHeight = std::max(0.0, (double)NSHeight(Window.frame));
+    double systemHeight = [GetWindowProtocol() getExtendedTitleBarHeight];
+    double targetHeight = std::max(
+        systemHeight,
+        _trafficLightsPosition.Y + _trafficLightsGroup.Size.height + _trafficLightsGroup.BottomPadding);
+
     NSRect containerFrame = views.Container.frame;
-    // Equal bottom padding keeps the titlebar tracking geometry around the moved buttons.
-    containerFrame.size.height = _trafficLightsGroup.Size.height + 2 * _trafficLightsPosition.Y;
+    containerFrame.size.height = std::min(windowHeight, targetHeight);
     containerFrame.origin.y = NSHeight(Window.frame) - NSHeight(containerFrame);
     [views.Container setFrame:containerFrame];
 
@@ -826,14 +836,17 @@ void WindowImpl::ApplyCustomTrafficLightsLayout(const TrafficLightsViews& views)
     UpdateTrafficLightsTrackingAreas(views);
 }
 
-void WindowImpl::RestoreSystemTrafficLightsLayout(const TrafficLightsViews& views) {
+void WindowImpl::RestoreSystemTrafficLightsLayout() {
     // Changing the title visibility makes AppKit retile the titlebar for the current window size.
     // Cached frames would be stale after a resize.
     NSWindowTitleVisibility visibility = Window.titleVisibility;
     Window.titleVisibility = visibility == NSWindowTitleVisible ? NSWindowTitleHidden : NSWindowTitleVisible;
     Window.titleVisibility = visibility;
 
-    UpdateTrafficLightsTrackingAreas(views);
+    TrafficLightsViews views;
+    if (TryGetTrafficLightsViews(&views)) {
+        UpdateTrafficLightsTrackingAreas(views);
+    }
 }
 
 bool WindowImpl::TryGetTrafficLightsViews(TrafficLightsViews* views) {
@@ -868,6 +881,7 @@ bool WindowImpl::TryGetTrafficLightsViews(TrafficLightsViews* views) {
 void WindowImpl::UpdateTrafficLightsTrackingAreas(const TrafficLightsViews& views) {
     // Moving frames alone can leave AppKit's hover and hit-test geometry stale.
     [views.Container updateTrackingAreas];
+    [views.Titlebar updateTrackingAreas];
     [views.Close updateTrackingAreas];
     [views.Miniaturize updateTrackingAreas];
     [views.Zoom updateTrackingAreas];
