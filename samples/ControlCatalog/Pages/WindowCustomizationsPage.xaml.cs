@@ -10,7 +10,7 @@ namespace ControlCatalog.Pages
             InitializeComponent();
         }
 
-        private void OpenTrafficLightPlaceholder(object? sender, RoutedEventArgs e) =>
-            new TrafficLightPlaceholderWindow().Show();
+        private void OpenTrafficLightsPlaceholder(object? sender, RoutedEventArgs e) =>
+            new TrafficLightsPlaceholderWindow().Show();
     }
 }

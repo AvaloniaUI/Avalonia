@@ -12,18 +12,18 @@
 
 // Tells WindowImpl when AppKit moves the standard window buttons. AppKit retiles the titlebar from many
 // code paths, including deferred layout passes, so frame notifications are the only reliable hook.
-@interface AvnTrafficLightFrameObserver : NSObject
--(AvnTrafficLightFrameObserver*) initWithParent: (const ComPtr<WindowImpl>&) parent;
+@interface AvnTrafficLightsFrameObserver : NSObject
+-(AvnTrafficLightsFrameObserver*) initWithParent: (const ComPtr<WindowImpl>&) parent;
 -(void) observeViews: (NSArray<NSView*>*) views;
 @end
 
-@implementation AvnTrafficLightFrameObserver
+@implementation AvnTrafficLightsFrameObserver
 {
     ComObjectWeakPtr<WindowImpl> _parent;
     NSArray<NSView*>* _views;
 }
 
--(AvnTrafficLightFrameObserver*) initWithParent: (const ComPtr<WindowImpl>&) parent
+-(AvnTrafficLightsFrameObserver*) initWithParent: (const ComPtr<WindowImpl>&) parent
 {
     self = [super init];
     _parent = parent;
@@ -50,7 +50,7 @@
 {
     auto parent = _parent.tryGet();
     if (parent) {
-        parent->InvalidateTrafficLightLayout();
+        parent->InvalidateTrafficLightsLayout();
     }
 }
 @end
@@ -68,12 +68,12 @@ WindowImpl::WindowImpl(const ComPtr<IAvnWindowEvents>& events) : TopLevelImpl(ev
     _lastWindowState = Normal;
     _actualWindowState = Normal;
     _lastTitle = @"";
-    _trafficLightState = TrafficLightState::System;
-    _isUpdatingTrafficLightLayout = false;
-    _trafficLightPosition = { 0, 0 };
-    _trafficLightSize = { 0, 0 };
-    _trafficLightGroup = {};
-    _trafficLightFrameObserver = [[AvnTrafficLightFrameObserver alloc] initWithParent:comself(this)];
+    _trafficLightsState = TrafficLightsState::System;
+    _isUpdatingTrafficLightsLayout = false;
+    _trafficLightsPosition = { 0, 0 };
+    _trafficLightsSize = { 0, 0 };
+    _trafficLightsGroup = {};
+    _trafficLightsFrameObserver = [[AvnTrafficLightsFrameObserver alloc] initWithParent:comself(this)];
     Parent = nullptr;
     WindowEvents = events;
 
@@ -484,21 +484,21 @@ HRESULT WindowImpl::SetExtendTitleBarHeight(double value) {
     }
 }
 
-HRESULT WindowImpl::SetTrafficLightPosition(AvnPoint position, bool useCustomLayout) {
+HRESULT WindowImpl::SetTrafficLightsPosition(AvnPoint position, bool useCustomLayout) {
     @autoreleasepool {
-        _trafficLightPosition = position;
-        TransitionTrafficLightState(useCustomLayout ? ResolveRequestedTrafficLightState() : TrafficLightState::System);
+        _trafficLightsPosition = position;
+        TransitionTrafficLightsState(useCustomLayout ? ResolveRequestedTrafficLightsState() : TrafficLightsState::System);
         return S_OK;
     }
 }
 
-HRESULT WindowImpl::GetTrafficLightSize(AvnSize* ret) {
+HRESULT WindowImpl::GetTrafficLightsSize(AvnSize* ret) {
     @autoreleasepool {
         if (ret == nullptr) {
             return E_POINTER;
         }
 
-        *ret = CalculateTrafficLightSize();
+        *ret = CalculateTrafficLightsSize();
         return S_OK;
     }
 }
@@ -697,12 +697,12 @@ void WindowImpl::UpdateAppearance() {
     [zoomButton setEnabled:CanZoom() || (([Window styleMask] & NSWindowStyleMaskFullScreen) != 0 && _isEnabled)];
 
     // Style and button visibility changes can make AppKit lay out the titlebar again.
-    UpdateTrafficLightLayout();
+    UpdateTrafficLightsLayout();
 }
 
-void WindowImpl::InvalidateTrafficLightLayout() {
+void WindowImpl::InvalidateTrafficLightsLayout() {
     // Only moved buttons need to be put back, and our own frame changes also post notifications.
-    if (_trafficLightState != TrafficLightState::Custom || _isUpdatingTrafficLightLayout) {
+    if (_trafficLightsState != TrafficLightsState::Custom || _isUpdatingTrafficLightsLayout) {
         return;
     }
 
@@ -711,58 +711,58 @@ void WindowImpl::InvalidateTrafficLightLayout() {
     [View setNeedsLayout:YES];
 }
 
-void WindowImpl::UpdateTrafficLightLayout() {
+void WindowImpl::UpdateTrafficLightsLayout() {
     // Window state changes and AppKit retiles keep the requested position.
-    TransitionTrafficLightState(_trafficLightState == TrafficLightState::System
-        ? TrafficLightState::System
-        : ResolveRequestedTrafficLightState());
+    TransitionTrafficLightsState(_trafficLightsState == TrafficLightsState::System
+        ? TrafficLightsState::System
+        : ResolveRequestedTrafficLightsState());
 }
 
-void WindowImpl::TransitionTrafficLightState(TrafficLightState state) {
+void WindowImpl::TransitionTrafficLightsState(TrafficLightsState state) {
     if (Window == nil) {
         return;
     }
 
-    _isUpdatingTrafficLightLayout = true;
+    _isUpdatingTrafficLightsLayout = true;
 
-    TrafficLightViews views;
-    bool hasViews = TryGetTrafficLightViews(&views);
-    if (!hasViews && state == TrafficLightState::Custom) {
+    TrafficLightsViews views;
+    bool hasViews = TryGetTrafficLightsViews(&views);
+    if (!hasViews && state == TrafficLightsState::Custom) {
         // The position stays requested until AppKit creates the buttons.
-        state = TrafficLightState::Suspended;
+        state = TrafficLightsState::Suspended;
     }
 
     if (hasViews) {
-        [_trafficLightFrameObserver observeViews:@[views.Container, views.Close, views.Miniaturize, views.Zoom]];
+        [_trafficLightsFrameObserver observeViews:@[views.Container, views.Close, views.Miniaturize, views.Zoom]];
 
         // AppKit retiles one button at a time, so the group is only measured while AppKit owns the buttons.
-        if (_trafficLightState != TrafficLightState::Custom) {
-            _trafficLightGroup = MeasureTrafficLightGroup(views);
+        if (_trafficLightsState != TrafficLightsState::Custom) {
+            _trafficLightsGroup = MeasureTrafficLightsGroup(views);
         }
 
-        if (state == TrafficLightState::Custom) {
-            ApplyCustomTrafficLightLayout(views);
-        } else if (_trafficLightState == TrafficLightState::Custom) {
-            RestoreSystemTrafficLightLayout(views);
+        if (state == TrafficLightsState::Custom) {
+            ApplyCustomTrafficLightsLayout(views);
+        } else if (_trafficLightsState == TrafficLightsState::Custom) {
+            RestoreSystemTrafficLightsLayout(views);
         }
     }
 
-    _trafficLightState = state;
-    _isUpdatingTrafficLightLayout = false;
+    _trafficLightsState = state;
+    _isUpdatingTrafficLightsLayout = false;
 
     // Notify after the update, so a handler can set a new position.
-    AvnSize size = CalculateTrafficLightSize();
-    if (size.Width != _trafficLightSize.Width || size.Height != _trafficLightSize.Height) {
-        _trafficLightSize = size;
-        WindowEvents->TrafficLightSizeChanged(size);
+    AvnSize size = CalculateTrafficLightsSize();
+    if (size.Width != _trafficLightsSize.Width || size.Height != _trafficLightsSize.Height) {
+        _trafficLightsSize = size;
+        WindowEvents->TrafficLightsSizeChanged(size);
     }
 }
 
-WindowImpl::TrafficLightState WindowImpl::ResolveRequestedTrafficLightState() {
-    return CanCustomizeTrafficLightLayout() ? TrafficLightState::Custom : TrafficLightState::Suspended;
+WindowImpl::TrafficLightsState WindowImpl::ResolveRequestedTrafficLightsState() {
+    return CanCustomizeTrafficLightsLayout() ? TrafficLightsState::Custom : TrafficLightsState::Suspended;
 }
 
-bool WindowImpl::CanCustomizeTrafficLightLayout() {
+bool WindowImpl::CanCustomizeTrafficLightsLayout() {
     // The buttons can only be placed inside the client area of an extended, fully decorated window.
     // AppKit owns them in every other state, including native fullscreen.
     return _isClientAreaExtended &&
@@ -770,7 +770,7 @@ bool WindowImpl::CanCustomizeTrafficLightLayout() {
         ([Window styleMask] & NSWindowStyleMaskFullScreen) == 0;
 }
 
-WindowImpl::TrafficLightGroup WindowImpl::MeasureTrafficLightGroup(const TrafficLightViews& views) {
+WindowImpl::TrafficLightsGroup WindowImpl::MeasureTrafficLightsGroup(const TrafficLightsViews& views) {
     // Measure the native group instead of assuming fixed button sizes or spacing.
     NSRect groupFrame = NSUnionRect(views.Close.frame,
         NSUnionRect(views.Miniaturize.frame, views.Zoom.frame));
@@ -786,23 +786,23 @@ WindowImpl::TrafficLightGroup WindowImpl::MeasureTrafficLightGroup(const Traffic
     };
 }
 
-AvnSize WindowImpl::CalculateTrafficLightSize() {
-    TrafficLightViews views;
-    if (!CanCustomizeTrafficLightLayout() || !TryGetTrafficLightViews(&views)) {
+AvnSize WindowImpl::CalculateTrafficLightsSize() {
+    TrafficLightsViews views;
+    if (!CanCustomizeTrafficLightsLayout() || !TryGetTrafficLightsViews(&views)) {
         return {};
     }
 
     // AppKit retiles one button at a time, so live frames are only consistent while AppKit owns the buttons.
-    auto group = _trafficLightState == TrafficLightState::Custom
-        ? _trafficLightGroup
-        : MeasureTrafficLightGroup(views);
+    auto group = _trafficLightsState == TrafficLightsState::Custom
+        ? _trafficLightsGroup
+        : MeasureTrafficLightsGroup(views);
     return { group.Size.width, group.Size.height };
 }
 
-void WindowImpl::ApplyCustomTrafficLightLayout(const TrafficLightViews& views) {
+void WindowImpl::ApplyCustomTrafficLightsLayout(const TrafficLightsViews& views) {
     NSRect containerFrame = views.Container.frame;
     // Equal bottom padding keeps the titlebar tracking geometry around the moved buttons.
-    containerFrame.size.height = _trafficLightGroup.Size.height + 2 * _trafficLightPosition.Y;
+    containerFrame.size.height = _trafficLightsGroup.Size.height + 2 * _trafficLightsPosition.Y;
     containerFrame.origin.y = NSHeight(Window.frame) - NSHeight(containerFrame);
     [views.Container setFrame:containerFrame];
 
@@ -812,31 +812,31 @@ void WindowImpl::ApplyCustomTrafficLightLayout(const TrafficLightViews& views) {
     bool isRightToLeft = GetTitlebarFlowDirection() == AvnFlowDirectionRightToLeft;
     NSPoint groupOrigin = NSMakePoint(
         isRightToLeft
-            ? NSWidth(titlebarBounds) - _trafficLightPosition.X - _trafficLightGroup.Size.width
-            : _trafficLightPosition.X,
-        NSHeight(titlebarBounds) - _trafficLightPosition.Y - _trafficLightGroup.Size.height);
+            ? NSWidth(titlebarBounds) - _trafficLightsPosition.X - _trafficLightsGroup.Size.width
+            : _trafficLightsPosition.X,
+        NSHeight(titlebarBounds) - _trafficLightsPosition.Y - _trafficLightsGroup.Size.height);
     auto moveButton = [&](NSButton* button, NSPoint originInGroup) {
         [button setFrameOrigin:NSMakePoint(groupOrigin.x + originInGroup.x, groupOrigin.y + originInGroup.y)];
     };
 
-    moveButton(views.Close, _trafficLightGroup.CloseOrigin);
-    moveButton(views.Miniaturize, _trafficLightGroup.MiniaturizeOrigin);
-    moveButton(views.Zoom, _trafficLightGroup.ZoomOrigin);
+    moveButton(views.Close, _trafficLightsGroup.CloseOrigin);
+    moveButton(views.Miniaturize, _trafficLightsGroup.MiniaturizeOrigin);
+    moveButton(views.Zoom, _trafficLightsGroup.ZoomOrigin);
 
-    UpdateTrafficLightTrackingAreas(views);
+    UpdateTrafficLightsTrackingAreas(views);
 }
 
-void WindowImpl::RestoreSystemTrafficLightLayout(const TrafficLightViews& views) {
+void WindowImpl::RestoreSystemTrafficLightsLayout(const TrafficLightsViews& views) {
     // Changing the title visibility makes AppKit retile the titlebar for the current window size.
     // Cached frames would be stale after a resize.
     NSWindowTitleVisibility visibility = Window.titleVisibility;
     Window.titleVisibility = visibility == NSWindowTitleVisible ? NSWindowTitleHidden : NSWindowTitleVisible;
     Window.titleVisibility = visibility;
 
-    UpdateTrafficLightTrackingAreas(views);
+    UpdateTrafficLightsTrackingAreas(views);
 }
 
-bool WindowImpl::TryGetTrafficLightViews(TrafficLightViews* views) {
+bool WindowImpl::TryGetTrafficLightsViews(TrafficLightsViews* views) {
     if (Window == nil || views == nullptr) {
         return false;
     }
@@ -865,7 +865,7 @@ bool WindowImpl::TryGetTrafficLightViews(TrafficLightViews* views) {
     return true;
 }
 
-void WindowImpl::UpdateTrafficLightTrackingAreas(const TrafficLightViews& views) {
+void WindowImpl::UpdateTrafficLightsTrackingAreas(const TrafficLightsViews& views) {
     // Moving frames alone can leave AppKit's hover and hit-test geometry stale.
     [views.Container updateTrackingAreas];
     [views.Close updateTrackingAreas];

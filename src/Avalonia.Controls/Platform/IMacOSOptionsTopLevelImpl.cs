@@ -18,12 +18,12 @@ public interface IMacOSOptionsTopLevelImpl : ITopLevelImpl
     /// The size is zero while the buttons can't be placed in the client area, for example when the client area
     /// isn't extended, when the window isn't fully decorated, or while the window is in native full-screen mode.
     /// </remarks>
-    Size TrafficLightSize { get; }
+    Size TrafficLightsSize { get; }
 
     /// <summary>
-    /// Gets or sets a method called when <see cref="TrafficLightSize"/> changes.
+    /// Gets or sets a method called when <see cref="TrafficLightsSize"/> changes.
     /// </summary>
-    Action<Size>? TrafficLightSizeChanged { get; set; }
+    Action<Size>? TrafficLightsSizeChanged { get; set; }
 
     /// <summary>
     /// Gets the direction in which the native window buttons are laid out.
@@ -41,8 +41,8 @@ public interface IMacOSOptionsTopLevelImpl : ITopLevelImpl
     /// the window, or <see langword="null"/> to restore the system layout.
     /// </param>
     /// <remarks>
-    /// The position takes effect only while <see cref="TrafficLightSize"/> is nonzero.
+    /// The position takes effect only while <see cref="TrafficLightsSize"/> is nonzero.
     /// Until then, the buttons use the system layout.
     /// </remarks>
-    void SetTrafficLightPosition(Point? position);
+    void SetTrafficLightsPosition(Point? position);
 }

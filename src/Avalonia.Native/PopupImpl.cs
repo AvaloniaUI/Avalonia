@@ -83,7 +83,7 @@ namespace Avalonia.Native
             {
             }
 
-            void IAvnWindowEvents.TrafficLightSizeChanged(AvnSize size)
+            void IAvnWindowEvents.TrafficLightsSizeChanged(AvnSize size)
             {
             }
         }

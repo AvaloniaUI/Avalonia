@@ -9,7 +9,7 @@
 #import "WindowBaseImpl.h"
 #include "IWindowStateChanged.h"
 
-@class AvnTrafficLightFrameObserver;
+@class AvnTrafficLightsFrameObserver;
 
 class WindowImpl : public virtual WindowBaseImpl, public virtual MicroComImpl<IAvnWindow>, public IWindowStateChanged
 {
@@ -71,9 +71,9 @@ BEGIN_INTERFACE_MAP()
 
     virtual HRESULT GetWindowZOrder (long* zOrder) override;
 
-    virtual HRESULT SetTrafficLightPosition (AvnPoint position, bool useCustomLayout) override;
+    virtual HRESULT SetTrafficLightsPosition (AvnPoint position, bool useCustomLayout) override;
 
-    virtual HRESULT GetTrafficLightSize (AvnSize* ret) override;
+    virtual HRESULT GetTrafficLightsSize (AvnSize* ret) override;
 
     virtual AvnFlowDirection GetTitlebarFlowDirection () override;
 
@@ -97,16 +97,16 @@ BEGIN_INTERFACE_MAP()
 
     bool IsTransitioningWindowState() { return _transitioningWindowState; }
 
-    void UpdateTrafficLightLayout();
+    void UpdateTrafficLightsLayout();
 
-    void InvalidateTrafficLightLayout();
+    void InvalidateTrafficLightsLayout();
 
 protected:
     virtual NSWindowStyleMask CalculateStyleMask() override;
     virtual void UpdateAppearance() override;
 
 private:
-    enum class TrafficLightState
+    enum class TrafficLightsState
     {
         // No custom position is requested. AppKit owns the buttons.
         System,
@@ -116,7 +116,7 @@ private:
         Custom
     };
 
-    struct TrafficLightViews
+    struct TrafficLightsViews
     {
         NSView* Container;
         NSView* Titlebar;
@@ -126,7 +126,7 @@ private:
     };
 
     // Button origins are relative to the group's bottom-left corner in titlebar coordinates.
-    struct TrafficLightGroup
+    struct TrafficLightsGroup
     {
         NSSize Size;
         NSPoint CloseOrigin;
@@ -134,15 +134,15 @@ private:
         NSPoint ZoomOrigin;
     };
 
-    void TransitionTrafficLightState(TrafficLightState state);
-    TrafficLightState ResolveRequestedTrafficLightState();
-    bool CanCustomizeTrafficLightLayout();
-    TrafficLightGroup MeasureTrafficLightGroup(const TrafficLightViews& views);
-    AvnSize CalculateTrafficLightSize();
-    void ApplyCustomTrafficLightLayout(const TrafficLightViews& views);
-    void RestoreSystemTrafficLightLayout(const TrafficLightViews& views);
-    bool TryGetTrafficLightViews(TrafficLightViews* views);
-    void UpdateTrafficLightTrackingAreas(const TrafficLightViews& views);
+    void TransitionTrafficLightsState(TrafficLightsState state);
+    TrafficLightsState ResolveRequestedTrafficLightsState();
+    bool CanCustomizeTrafficLightsLayout();
+    TrafficLightsGroup MeasureTrafficLightsGroup(const TrafficLightsViews& views);
+    AvnSize CalculateTrafficLightsSize();
+    void ApplyCustomTrafficLightsLayout(const TrafficLightsViews& views);
+    void RestoreSystemTrafficLightsLayout(const TrafficLightsViews& views);
+    bool TryGetTrafficLightsViews(TrafficLightsViews* views);
+    void UpdateTrafficLightsTrackingAreas(const TrafficLightsViews& views);
 
     void ZOrderChildWindows();
     void OnInitialiseNSWindow();
@@ -161,13 +161,13 @@ private:
     bool _transitioningWindowState;
     bool _isClientAreaExtended;
     bool _isModal;
-    TrafficLightState _trafficLightState;
-    bool _isUpdatingTrafficLightLayout;
+    TrafficLightsState _trafficLightsState;
+    bool _isUpdatingTrafficLightsLayout;
     // Only meaningful while the state isn't System.
-    AvnPoint _trafficLightPosition;
-    AvnSize _trafficLightSize;
-    TrafficLightGroup _trafficLightGroup;
-    AvnTrafficLightFrameObserver* _trafficLightFrameObserver;
+    AvnPoint _trafficLightsPosition;
+    AvnSize _trafficLightsSize;
+    TrafficLightsGroup _trafficLightsGroup;
+    AvnTrafficLightsFrameObserver* _trafficLightsFrameObserver;
 };
 
 #endif //AVALONIA_NATIVE_OSX_WINDOWIMPL_H

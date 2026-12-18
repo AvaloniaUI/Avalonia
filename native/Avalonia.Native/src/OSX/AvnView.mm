@@ -146,7 +146,7 @@
     auto window = _parent.tryGetWithCast<WindowImpl>();
     if (window != nullptr)
     {
-        window->UpdateTrafficLightLayout();
+        window->UpdateTrafficLightsLayout();
     }
 }
 

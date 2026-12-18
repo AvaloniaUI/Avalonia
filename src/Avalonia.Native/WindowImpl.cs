@@ -73,9 +73,9 @@ namespace Avalonia.Native
                 _parent.GotInputWhenDisabled?.Invoke();
             }
 
-            void IAvnWindowEvents.TrafficLightSizeChanged(AvnSize size)
+            void IAvnWindowEvents.TrafficLightsSizeChanged(AvnSize size)
             {
-                _parent.TrafficLightSizeChanged?.Invoke(size.ToAvaloniaSize());
+                _parent.TrafficLightsSizeChanged?.Invoke(size.ToAvaloniaSize());
             }
         }
         
@@ -227,10 +227,10 @@ namespace Avalonia.Native
         }
 
         /// <inheritdoc/>
-        public Size TrafficLightSize => _native.TrafficLightSize.ToAvaloniaSize();
+        public Size TrafficLightsSize => _native.TrafficLightsSize.ToAvaloniaSize();
 
         /// <inheritdoc/>
-        public Action<Size>? TrafficLightSizeChanged { get; set; }
+        public Action<Size>? TrafficLightsSizeChanged { get; set; }
 
         /// <inheritdoc/>
         public FlowDirection TitlebarFlowDirection =>
@@ -239,9 +239,9 @@ namespace Avalonia.Native
                 : FlowDirection.LeftToRight;
 
         /// <inheritdoc/>
-        public void SetTrafficLightPosition(Point? position)
+        public void SetTrafficLightsPosition(Point? position)
         {
-            _native.SetTrafficLightPosition(position?.ToAvnPoint() ?? default, position.HasValue.AsComBool());
+            _native.SetTrafficLightsPosition(position?.ToAvnPoint() ?? default, position.HasValue.AsComBool());
         }
 
         /// <inheritdoc/>

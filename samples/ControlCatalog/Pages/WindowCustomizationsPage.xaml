@@ -93,7 +93,7 @@
                Grid.Column="0" />
 
         <Button Content="Open demo window"
-                Click="OpenTrafficLightPlaceholder"
+                Click="OpenTrafficLightsPlaceholder"
                 IsEnabled="{OnPlatform False, macOS=True}"
                 Grid.Row="1"
                 Grid.Column="1" />

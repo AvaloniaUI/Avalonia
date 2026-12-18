@@ -20,8 +20,8 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
     {
         _windowImpl = MockWindowingPlatform.CreateWindowMock();
         _macOS = _windowImpl.As<IMacOSOptionsTopLevelImpl>();
-        _macOS.Setup(x => x.TrafficLightSize).Returns(new Size(54, 16));
-        _macOS.SetupProperty(x => x.TrafficLightSizeChanged);
+        _macOS.Setup(x => x.TrafficLightsSize).Returns(new Size(54, 16));
+        _macOS.SetupProperty(x => x.TrafficLightsSizeChanged);
         _app = UnitTestApplication.Start(TestServices.StyledWindow.With(
             windowingPlatform: new MockWindowingPlatform(() => _windowImpl.Object)));
     }
@@ -51,7 +51,7 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
     {
         var window = new Window();
 
-        _macOS.Object.TrafficLightSizeChanged!(new Size(60, 20));
+        _macOS.Object.TrafficLightsSizeChanged!(new Size(60, 20));
 
         Assert.Equal(new Size(60, 20), MacOSTrafficLightsHost.GetTrafficLightsSize(window));
     }
@@ -82,7 +82,7 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
         var window = CreateWindow(new Canvas { Children = { host } });
         window.Show();
 
-        _macOS.Object.TrafficLightSizeChanged!(new Size(60, 20));
+        _macOS.Object.TrafficLightsSizeChanged!(new Size(60, 20));
         window.LayoutManager.ExecuteLayoutPass();
 
         Assert.Equal(new Size(60, 20), host.Bounds.Size);
@@ -143,7 +143,7 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
 
         window.Show();
 
-        _macOS.Verify(m => m.SetTrafficLightPosition(new Point(x, y)));
+        _macOS.Verify(m => m.SetTrafficLightsPosition(new Point(x, y)));
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
 
         window.Show();
 
-        _macOS.Verify(m => m.SetTrafficLightPosition(new Point(10, 20)));
+        _macOS.Verify(m => m.SetTrafficLightsPosition(new Point(10, 20)));
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
         Canvas.SetLeft(host, 50);
         window.LayoutManager.ExecuteLayoutPass();
 
-        _macOS.Verify(m => m.SetTrafficLightPosition(new Point(73, 32)));
+        _macOS.Verify(m => m.SetTrafficLightsPosition(new Point(73, 32)));
     }
 
     [Theory]
@@ -186,7 +186,7 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
 
         window.Show();
 
-        _macOS.Verify(m => m.SetTrafficLightPosition(new Point(x, 32)));
+        _macOS.Verify(m => m.SetTrafficLightsPosition(new Point(x, 32)));
     }
 
     [Fact]
@@ -202,7 +202,7 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
 
         window.Show();
 
-        _macOS.Verify(m => m.SetTrafficLightPosition(new Point(223, 32)));
+        _macOS.Verify(m => m.SetTrafficLightsPosition(new Point(223, 32)));
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
         host.IsVisible = false;
         window.LayoutManager.ExecuteLayoutPass();
 
-        _macOS.Verify(m => m.SetTrafficLightPosition(null));
+        _macOS.Verify(m => m.SetTrafficLightsPosition(null));
     }
 
     [Fact]
@@ -228,7 +228,7 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
 
         canvas.Children.Remove(host);
 
-        _macOS.Verify(m => m.SetTrafficLightPosition(null));
+        _macOS.Verify(m => m.SetTrafficLightsPosition(null));
     }
 
     [Fact]
@@ -238,11 +238,11 @@ public class MacOSTrafficLightsHostTests : ScopedTestBase
         var window = CreateWindow(CreateCanvas(host, 10, 20));
         window.Show();
 
-        _macOS.Object.TrafficLightSizeChanged!(default);
+        _macOS.Object.TrafficLightsSizeChanged!(default);
         window.LayoutManager.ExecuteLayoutPass();
 
         Assert.Equal(default, host.Bounds.Size);
-        _macOS.Verify(m => m.SetTrafficLightPosition(null));
+        _macOS.Verify(m => m.SetTrafficLightsPosition(null));
     }
 
     [Fact]

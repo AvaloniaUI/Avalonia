@@ -1,6 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="ControlCatalog.TrafficLightPlaceholderWindow"
+        x:Class="ControlCatalog.TrafficLightsPlaceholderWindow"
         x:CompileBindings="True"
         Title="Traffic Light Placeholder"
         Width="640" Height="540"

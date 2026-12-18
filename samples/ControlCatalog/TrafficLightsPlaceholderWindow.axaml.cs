@@ -3,9 +3,9 @@ using Avalonia.Controls;
 
 namespace ControlCatalog
 {
-    public partial class TrafficLightPlaceholderWindow : Window
+    public partial class TrafficLightsPlaceholderWindow : Window
     {
-        public TrafficLightPlaceholderWindow()
+        public TrafficLightsPlaceholderWindow()
         {
             InitializeComponent();
 

@@ -840,8 +840,8 @@ interface IAvnWindow : IAvnWindowBase
      HRESULT GetExtendTitleBarHeight(double*ret);
      HRESULT SetExtendTitleBarHeight(double value);
      HRESULT GetWindowZOrder(long*ret);
-     HRESULT SetTrafficLightPosition(AvnPoint position, bool useCustomLayout);
-     HRESULT GetTrafficLightSize(AvnSize*ret);
+     HRESULT SetTrafficLightsPosition(AvnPoint position, bool useCustomLayout);
+     HRESULT GetTrafficLightsSize(AvnSize*ret);
      AvnFlowDirection GetTitlebarFlowDirection();
 }
 
@@ -907,7 +907,7 @@ interface IAvnWindowEvents : IAvnWindowBaseEvents
       * Called when the size of the standard window button group available for custom placement changes.
       * The size is empty while the buttons cannot be placed in the client area.
       */
-     void TrafficLightSizeChanged(AvnSize size);
+     void TrafficLightsSizeChanged(AvnSize size);
 }
 
 [uuid(f2079145-a2d9-42b8-a85e-2732e3c2b055)]

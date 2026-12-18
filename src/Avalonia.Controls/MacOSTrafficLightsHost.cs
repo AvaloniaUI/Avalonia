@@ -88,8 +88,8 @@ public class MacOSTrafficLightsHost : Control
         {
             _window = window;
             _impl = impl;
-            _trafficLightsSize = impl.TrafficLightSize;
-            impl.TrafficLightSizeChanged += OnTrafficLightSizeChanged;
+            _trafficLightsSize = impl.TrafficLightsSize;
+            impl.TrafficLightsSizeChanged += OnTrafficLightsSizeChanged;
             window.Closed += OnWindowClosed;
         }
 
@@ -119,7 +119,7 @@ public class MacOSTrafficLightsHost : Control
             Update();
         }
 
-        private void OnTrafficLightSizeChanged(Size size)
+        private void OnTrafficLightsSizeChanged(Size size)
         {
             if (_trafficLightsSize == size)
                 return;
@@ -141,7 +141,7 @@ public class MacOSTrafficLightsHost : Control
                 return;
 
             _position = position;
-            _impl.SetTrafficLightPosition(position);
+            _impl.SetTrafficLightsPosition(position);
         }
 
         private Point? CalculatePosition()
@@ -192,7 +192,7 @@ public class MacOSTrafficLightsHost : Control
             _window.LayoutUpdated -= OnWindowLayoutUpdated;
             _window.Closed -= OnWindowClosed;
             _window.ClearValue(LayoutProperty);
-            _impl.TrafficLightSizeChanged -= OnTrafficLightSizeChanged;
+            _impl.TrafficLightsSizeChanged -= OnTrafficLightsSizeChanged;
         }
     }
 }
