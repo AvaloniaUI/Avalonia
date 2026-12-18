@@ -399,6 +399,12 @@ enum SystemDecorations
     SystemDecorationsFull = 2,
 }
 
+enum AvnFlowDirection
+{
+    AvnFlowDirectionLeftToRight = 0,
+    AvnFlowDirectionRightToLeft = 1,
+}
+
 enum AvnAutomationProperty
 {
     AutomationPeer_AutomationId,
@@ -411,6 +417,7 @@ enum AvnAutomationProperty
     ExpandCollapseProvider_ExpandCollapseState,
     SelectionItemProvider_IsSelected,
     SelectionProvider_Selection,
+    AutomationPeer_IsPassword,
 }
 
 struct AvnSize
@@ -504,6 +511,17 @@ enum AvnRawMouseEventType
     Magnify,
     Rotate,
     Swipe,
+    SmartMagnify,
+    QuickLook,
+}
+
+enum AvnGesturePhase
+{
+    AvnGesturePhaseNone,
+    AvnGesturePhaseBegan,
+    AvnGesturePhaseChanged,
+    AvnGesturePhaseEnded,
+    AvnGesturePhaseCancelled
 }
 
 enum AvnRawKeyEventType
@@ -822,6 +840,10 @@ interface IAvnWindow : IAvnWindowBase
      HRESULT GetExtendTitleBarHeight(double*ret);
      HRESULT SetExtendTitleBarHeight(double value);
      HRESULT GetWindowZOrder(long*ret);
+     HRESULT SetTrafficLightsPosition(AvnPoint position, bool useCustomLayout);
+     HRESULT GetTrafficLightsSize(AvnSize*ret);
+     AvnFlowDirection GetTitlebarFlowDirection();
+     HRESULT SetTrafficLightsEventsEnabled(bool enable);
 }
 
 [uuid(fda9c1b3-69e0-43d7-9459-8cc97cb41f6a)]
@@ -838,9 +860,13 @@ interface IAvnTopLevelEvents : IUnknown
                                     AvnPoint point,
                                     AvnVector delta,
                                     float pressure,
+                                    int pressureStage,
                                     float xTilt,
-                                    float yTilt
-                                    );
+                                    float yTilt,
+                                    AvnGesturePhase phase,
+                                    AvnGesturePhase momentumPhase,
+                                    AvnVector rawDelta,
+                                    bool hasPreciseScrollingDeltas);
     bool RawKeyEvent(AvnRawKeyEventType type, u_int64_t timeStamp, AvnInputModifiers modifiers,
                           AvnKey key, AvnPhysicalKey physicalKey, [const] char* keySymbol,
                           IAvnString* keyText, IAvnString* alternateKeyText, AvnKeyEventInfo info);
@@ -875,8 +901,14 @@ interface IAvnWindowEvents : IAvnWindowBaseEvents
      bool Closing();
     
      void WindowStateChanged(AvnWindowState state);
-    
+
      void GotInputWhenDisabled();
+
+     /**
+      * Called when the size of the standard window button group available for custom placement changes.
+      * The size is empty while the buttons cannot be placed in the client area.
+      */
+     void TrafficLightsSizeChanged(AvnSize size);
 }
 
 [uuid(f2079145-a2d9-42b8-a85e-2732e3c2b055)]
@@ -1051,7 +1083,7 @@ interface IAvnCursor : IUnknown
 interface IAvnCursorFactory : IUnknown
 {
      HRESULT GetCursor(AvnStandardCursorType cursorType, IAvnCursor** retOut);
-     HRESULT CreateCustomCursor (void* bitmapData, size_t length, AvnPixelSize hotPixel, IAvnCursor** retOut);
+     HRESULT CreateCustomCursor (void* bitmapData, size_t length, AvnSize size, AvnPoint hotSpot, IAvnCursor** retOut);
 }
 
 [uuid(931062d2-5bc8-4062-8588-83dd8deb99c2)]
@@ -1118,6 +1150,7 @@ interface IAvnMetalDevice : IUnknown
 interface IAvnMetalRenderTarget : IUnknown
 {
     HRESULT BeginDrawing(AvnPixelSize size, double scaling, IAvnMetalRenderingSession** ret);
+    bool IsReady();
 }
 
 [uuid(a1f4fcde-9152-48bd-bf8a-b1b651134a69)]
@@ -1362,6 +1395,7 @@ interface IAvnAutomationPeer : IUnknown
 
      AvnLandmarkType GetLandmarkType();
      int GetHeadingLevel();
+     bool IsPassword();
 
      AvnLiveSetting GetLiveSetting();
 }

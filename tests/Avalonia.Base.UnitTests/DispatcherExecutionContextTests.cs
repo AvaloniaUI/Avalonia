@@ -102,6 +102,37 @@ public class DispatcherExecutionContextTests : global::Avalonia.UnitTests.Scoped
         }
     }
 
+    [CrossFact]
+    public void Culture_Set_To_Default_Inside_Dispatcher_Operation_Is_Not_Affected_By_Default_Change()
+    {
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        var custom = CultureInfo.GetCultureInfo(CustomCultureName);
+        var oldCulture = CultureInfo.CurrentCulture;
+        var oldDefaultCulture = CultureInfo.DefaultThreadCurrentCulture;
+        try
+        {
+            string? nextOpSaw = null;
+
+            dispatcher.InvokeAsync(() => CultureInfo.CurrentCulture = oldCulture, DispatcherPriority.Normal);
+            dispatcher.InvokeAsync(() =>
+            {
+                CultureInfo.DefaultThreadCurrentCulture = custom;
+                nextOpSaw = CultureInfo.CurrentCulture.Name;
+            }, DispatcherPriority.Normal);
+
+            DispatcherTestServices.DrainQueue(dispatcher, DispatcherPriority.Background);
+
+            Assert.Equal(oldCulture.Name, nextOpSaw);
+            Assert.Equal(oldCulture.Name, CultureInfo.CurrentCulture.Name);
+        }
+        finally
+        {
+            CultureInfo.DefaultThreadCurrentCulture = oldDefaultCulture;
+            CultureInfo.CurrentCulture = oldCulture;
+            Assert.NotEqual(CustomCultureName, oldCulture.Name);
+        }
+    }
+
     // Non-culture ExecutionContext state (an AsyncLocal) DOES flow into an operation from the context that
     // was captured when it was queued - this is preserved, unlike culture which is special-cased.
     [CrossFact]
