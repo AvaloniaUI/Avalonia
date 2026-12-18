@@ -1,7 +1,9 @@
 using System;
+using System.Collections;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
+using Avalonia.Collections;
 using Avalonia.Controls.Presenters;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
@@ -152,11 +154,14 @@ namespace Avalonia.Controls
                     break;
 
                 case NotifyCollectionChangedAction.Remove:
-                    if (!IsItemsHost)
+                    if (!IsItemsHost && !TryRemoveRange(LogicalChildren, e.OldStartingIndex, e.OldItems!))
                     {
                         LogicalChildren.RemoveAll(e.OldItems!.OfType<Control>().ToList());
                     }
-                    VisualChildren.RemoveAll(e.OldItems!.OfType<Visual>());
+                    if (!TryRemoveRange(VisualChildren, e.OldStartingIndex, e.OldItems!))
+                    {
+                        VisualChildren.RemoveAll(e.OldItems!.OfType<Visual>());
+                    }
                     break;
 
                 case NotifyCollectionChangedAction.Replace:
@@ -178,6 +183,28 @@ namespace Avalonia.Controls
 
             _childIndexChanged?.Invoke(this, ChildIndexChangedEventArgs.ChildIndexesReset);
             InvalidateMeasureOnChildrenChanged();
+        }
+
+        /// <summary>
+        /// Removes <paramref name="items"/> from <paramref name="list"/> as one range when they sit at
+        /// <paramref name="index"/> in the same order, which they do unless a derived panel has put other
+        /// elements into the list. Searching the list for each item is linear in the number of children.
+        /// </summary>
+        private static bool TryRemoveRange<T>(IAvaloniaList<T> list, int index, IList items) where T : class
+        {
+            var count = items.Count;
+
+            if (index < 0 || index > list.Count - count)
+                return false;
+
+            for (var i = 0; i < count; ++i)
+            {
+                if (!ReferenceEquals(list[index + i], items[i]))
+                    return false;
+            }
+
+            list.RemoveRange(index, count);
+            return true;
         }
 
         private protected virtual void InvalidateMeasureOnChildrenChanged()
