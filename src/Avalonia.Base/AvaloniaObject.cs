@@ -834,8 +834,7 @@ namespace Avalonia
             return description?.Description ?? o.ToString() ?? o.GetType().Name;
         }
 
-        // Both sentinels are classes, so a value type never matches. Checking IsValueType first
-        // avoids boxing the value in ahead-of-time compiled code, which doesn't fold the type test.
+        // Both sentinels are classes. Checking IsValueType first avoids a box in ahead-of-time compiled code.
         private static bool IsUnsetValue<T>(T value) => !typeof(T).IsValueType && value is UnsetValueType;
         private static bool IsDoNothing<T>(T value) => !typeof(T).IsValueType && value is DoNothingType;
 

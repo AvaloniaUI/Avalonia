@@ -57,8 +57,6 @@ internal sealed class CulturePreservingExecutionContext
 
     public static CulturePreservingExecutionContext? Capture()
     {
-        // Like ExecutionContext.Capture(), which returns null when the flow is suppressed:
-        // there is nothing to restore later.
         var context = ExecutionContext.Capture();
         if (context is null)
             return null;
@@ -110,7 +108,7 @@ internal sealed class CulturePreservingExecutionContext
 
     private void WriteCultureInfosToCurrentThread()
     {
-        // Each write goes through an AsyncLocal, so skip it when the culture is already the same.
+        // Writes go through an AsyncLocal, so skip unchanged ones.
         if (!ReferenceEquals(CultureInfo.CurrentCulture, _culture))
             CultureInfo.CurrentCulture = _culture!;
         if (!ReferenceEquals(CultureInfo.CurrentUICulture, _uiCulture))

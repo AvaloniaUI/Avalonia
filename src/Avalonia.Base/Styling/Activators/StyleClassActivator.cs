@@ -19,7 +19,6 @@ namespace Avalonia.Styling.Activators
             _match = match;
         }
 
-        // Concrete types avoid interface calls, which ahead-of-time compiled code can't devirtualize.
         public static bool AreClassesMatching(Classes classes, List<string> toMatch)
         {
             int remainingMatches = toMatch.Count;

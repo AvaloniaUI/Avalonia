@@ -144,9 +144,8 @@ public partial class Dispatcher
 
         job.Execute();
         // The backend might be firing timers with a low priority,
-        // so we manually check if our high priority timers are due for execution.
-        // _dueTimeFound is only written on the dispatcher thread, so it can be read without the lock,
-        // and the clock isn't read when no timer is pending.
+        // so we manually check if our high priority timers are due for execution
+        // _dueTimeFound is only written on the dispatcher thread, so no lock is needed to read it.
         if (_dueTimeFound)
             PromoteTimers();
     }
