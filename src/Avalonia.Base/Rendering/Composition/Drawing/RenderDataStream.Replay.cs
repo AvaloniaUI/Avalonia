@@ -1,4 +1,4 @@
-using Avalonia.Media;
+﻿using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Rendering.SceneGraph;
@@ -18,34 +18,39 @@ internal partial class RenderDataStream
     internal struct ReplayVisitor : IRenderDataVisitor<ReplayScope>
     {
         private readonly IDrawingContextImpl _context;
+        private readonly bool _useClientResources;
 
-        public ReplayVisitor(IDrawingContextImpl context)
+        public ReplayVisitor(IDrawingContextImpl context, bool useClientResources)
         {
             _context = context;
+            _useClientResources = useClientResources;
         }
+
+        private IPen? EffectivePen(IPen? serverPen, IPen? clientPen)
+            => _useClientResources ? clientPen : serverPen;
 
         public bool StopVisiting => false;
 
         public void OnDrawLine(IPen? serverPen, IPen? clientPen, Point p1, Point p2)
-            => _context.DrawLine(serverPen, p1, p2);
+            => _context.DrawLine(EffectivePen(serverPen, clientPen), p1, p2);
 
-        public void OnDrawRectangle(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, RoundedRect rect,
+        public void OnDrawRectangle(IBrush? brush, IPen? serverPen, IPen? clientPen, RoundedRect rect,
             BoxShadows boxShadows)
-            => _context.DrawRectangle(serverBrush, serverPen, rect, boxShadows);
+            => _context.DrawRectangle(brush, EffectivePen(serverPen, clientPen), rect, boxShadows);
 
-        public void OnDrawEllipse(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, Rect rect)
-            => _context.DrawEllipse(serverBrush, serverPen, rect);
+        public void OnDrawEllipse(IBrush? brush, IPen? serverPen, IPen? clientPen, Rect rect)
+            => _context.DrawEllipse(brush, EffectivePen(serverPen, clientPen), rect);
 
-        public void OnDrawGeometry(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, IGeometryImpl? geometry)
+        public void OnDrawGeometry(IBrush? brush, IPen? serverPen, IPen? clientPen, IGeometryImpl? geometry)
         {
             if (geometry != null)
-                _context.DrawGeometry(serverBrush, serverPen, geometry);
+                _context.DrawGeometry(brush, EffectivePen(serverPen, clientPen), geometry);
         }
 
-        public void OnDrawGlyphRun(IBrush? serverBrush, IRef<IGlyphRunImpl>? glyphRun)
+        public void OnDrawGlyphRun(IBrush? brush, IRef<IGlyphRunImpl>? glyphRun)
         {
             if (glyphRun != null)
-                _context.DrawGlyphRun(serverBrush, glyphRun.Item);
+                _context.DrawGlyphRun(brush, glyphRun.Item);
         }
 
         public void OnDrawBitmap(IRef<IBitmapImpl>? bitmap, double opacity, Rect sourceRect, Rect destRect)
@@ -56,6 +61,35 @@ internal partial class RenderDataStream
 
         public void OnDrawCustom(ICustomDrawOperation? operation)
             => operation?.Render(new ImmediateDrawingContext(_context, false));
+
+        public void OnDrawRecording(ServerCompositionRenderData? server, CompositionRenderData? client,
+            IRef<RecordedStream>? recorded, Matrix transform)
+        {
+            if (transform.IsIdentity)
+            {
+                RenderRecordingContent(server, client, recorded);
+                return;
+            }
+
+            var saved = _context.Transform;
+            _context.Transform = transform * saved;
+            RenderRecordingContent(server, client, recorded);
+            _context.Transform = saved;
+        }
+
+        // A compositor-bound child follows the side this replay reads: the compositor draws its
+        // server data, while an immediate replay on the UI thread draws its client data, which is
+        // valid without a commit. An immutable child replays its own retained stream.
+        private void RenderRecordingContent(ServerCompositionRenderData? server, CompositionRenderData? client,
+            IRef<RecordedStream>? recorded)
+        {
+            if (_useClientResources && client != null)
+                client.Render(_context);
+            else if (server != null)
+                server.Render(_context);
+            else
+                recorded?.Item.Stream.Replay(_context);
+        }
 
         public ReplayScope OnPushClip(RoundedRect clip)
         {
@@ -151,9 +185,12 @@ internal partial class RenderDataStream
         }
     }
 
-    public void Replay(IDrawingContextImpl context)
+    /// <param name="context">The context to draw into.</param>
+    /// <param name="useClientResources">True for an immediate replay on the UI thread, which draws with
+    /// the live client-side resources; false for the compositor's replay on the render thread.</param>
+    public void Replay(IDrawingContextImpl context, bool useClientResources = false)
     {
-        var visitor = new ReplayVisitor(context);
-        Visit<ReplayVisitor, ReplayScope>(ref visitor);
+        var visitor = new ReplayVisitor(context, useClientResources);
+        Visit<ReplayVisitor, ReplayScope>(ref visitor, useClientResources);
     }
 }
