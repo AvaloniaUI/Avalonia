@@ -304,7 +304,11 @@ namespace Avalonia.Controls.Primitives
                     e.Timestamp,
                     new PointerPointProperties((RawInputModifiers)e.KeyModifiers, PointerUpdateKind.Other),
                     e.KeyModifiers,
-                    e.Delta);
+                    e.Delta)
+                {
+                    IsInertial = e.IsInertial,
+                    PlatformDeltaInfo = e.PlatformDeltaInfo
+                };
                 presenter.RaiseEvent(e);
             }
         }

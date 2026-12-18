@@ -17,6 +17,7 @@
 #endif
 
 #import <AppKit/AppKit.h>
+#include <algorithm>
 #include "common.h"
 #include "menu.h"
 #include "automation.h"
@@ -38,7 +39,6 @@
     bool _isTitlebarSession;
     AvnMenu* _menu;
     ComPtr<IAvnAutomationPeer> _automationPeer;
-    ComPtr<AvnAutomationNode> _automationNode;
 }
 
 -(AvnView* _Nullable) view
@@ -60,24 +60,12 @@
 
 -(double) getExtendedTitleBarHeight
 {
-    if(_isExtended)
-    {
-        for (id subview in self.contentView.superview.subviews)
-        {
-            if ([subview isKindOfClass:NSClassFromString(@"NSTitlebarContainerView")])
-            {
-                NSView *titlebarView = [subview subviews][0];
-
-                return (double)titlebarView.frame.size.height;
-            }
-        }
-
-        return -1;
-    }
-    else
-    {
+    if (!_isExtended)
         return 0;
-    }
+
+    // Derive the system title bar height from contentLayoutRect rather than NSTitlebarView's live frame,
+    // which grows when NSTitlebarContainerView is resized to host custom traffic lights.
+    return std::max(0.0, (double)(NSHeight(self.frame) - NSMaxY(self.contentLayoutRect)));
 }
 
 - (void)performClose:(id _Nullable )sender
@@ -543,7 +531,20 @@
                     auto point = [self translateLocalPoint:avnPoint];
                     AvnVector delta = { 0, 0 };
 
-                    parent->BaseEvents->RawMouseEvent(NonClientLeftButtonDown, AvnPointerDeviceType::Mouse, static_cast<uint64>([event timestamp] * 1000), AvnInputModifiersNone, point, delta, .5f, .0f, .0f);
+                    parent->BaseEvents->RawMouseEvent(
+                        NonClientLeftButtonDown,
+                        AvnPointerDeviceType::Mouse,
+                        static_cast<uint64>([event timestamp] * 1000),
+                        AvnInputModifiersNone,
+                        point, delta,
+                        [event pressure],
+                        0,
+                        .0f,
+                        .0f,
+                        AvnGesturePhaseNone,
+                        AvnGesturePhaseNone,
+                        delta,
+                        false);
                 }
                 
                 if(!_isTransitioningToFullScreen)
@@ -647,8 +648,7 @@
         if (peer != nullptr)
         {
             _automationPeer = peer;
-            _automationNode = comnew<AvnAutomationNode>(self);
-            _automationPeer->SetNode(_automationNode);
+            AvnAutomationNode::Bind(_automationPeer, self);
         }
     }
 

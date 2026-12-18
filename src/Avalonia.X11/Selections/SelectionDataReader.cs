@@ -60,7 +60,8 @@ internal abstract class SelectionDataReader<TItem>(
             return null;
 
         using var session = CreateReadSession();
-        var result = await session.SendDataRequest(formatAtom, 0).ConfigureAwait(false);
+        // No ConfigureAwait(false) here: the session must be disposed on the UI thread, which owns the X11 windows.
+        var result = await session.SendDataRequest(formatAtom, 0);
         return ConvertDataResult(result, format, formatAtom);
     }
 

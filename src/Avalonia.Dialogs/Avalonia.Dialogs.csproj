@@ -4,7 +4,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <AvaloniaResource Include="Assets\*" />
     <AvaloniaResource Include="**/*.xaml" />
   </ItemGroup>
 
