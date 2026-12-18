@@ -16,6 +16,7 @@
 @interface AvnTrafficLightsFrameObserver : NSObject
 -(AvnTrafficLightsFrameObserver*) initWithParent: (const ComPtr<WindowImpl>&) parent;
 -(void) observeViews: (NSArray<NSView*>*) views;
+-(void) stopObserving;
 @end
 
 @implementation AvnTrafficLightsFrameObserver
@@ -38,13 +39,23 @@
         return;
     }
 
-    auto center = [NSNotificationCenter defaultCenter];
-    [center removeObserver:self name:NSViewFrameDidChangeNotification object:nil];
+    [self stopObserving];
     _views = views;
+    auto center = [NSNotificationCenter defaultCenter];
 
     for (NSView* view in views) {
         [center addObserver:self selector:@selector(viewFrameDidChange:) name:NSViewFrameDidChangeNotification object:view];
     }
+}
+
+-(void) stopObserving
+{
+    if (_views == nil) {
+        return;
+    }
+
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSViewFrameDidChangeNotification object:nil];
+    _views = nil;
 }
 
 -(void) viewFrameDidChange: (NSNotification*) notification
@@ -74,13 +85,17 @@ WindowImpl::WindowImpl(const ComPtr<IAvnWindowEvents>& events) : TopLevelImpl(ev
     _trafficLightsPosition = { 0, 0 };
     _trafficLightsSize = { 0, 0 };
     _trafficLightsGroup = {};
-    _trafficLightsFrameObserver = [[AvnTrafficLightsFrameObserver alloc] initWithParent:comself(this)];
+    _trafficLightsFrameObserver = nil;
     Parent = nullptr;
     WindowEvents = events;
 
     [Window setHasShadow:true];
     
     OnInitialiseNSWindow();
+}
+
+WindowImpl::~WindowImpl() {
+    [_trafficLightsFrameObserver stopObserving];
 }
 
 void WindowImpl::OnInitialiseNSWindow(){
@@ -493,6 +508,16 @@ HRESULT WindowImpl::SetTrafficLightsPosition(AvnPoint position, bool useCustomLa
     }
 }
 
+HRESULT WindowImpl::SetTrafficLightsEventsEnabled(bool enable) {
+    @autoreleasepool {
+        _trafficLightsEventsEnabled = enable;
+        if (enable) {
+            _trafficLightsSize = CalculateTrafficLightsSize();
+        }
+        return S_OK;
+    }
+}
+
 HRESULT WindowImpl::GetTrafficLightsSize(AvnSize* ret) {
     @autoreleasepool {
         if (ret == nullptr) {
@@ -698,7 +723,11 @@ void WindowImpl::UpdateAppearance() {
     [zoomButton setEnabled:CanZoom() || (([Window styleMask] & NSWindowStyleMaskFullScreen) != 0 && _isEnabled)];
 
     // Style and button visibility changes can make AppKit lay out the titlebar again.
-    UpdateTrafficLightsLayout();
+    if (_trafficLightsState != TrafficLightsState::System) {
+        UpdateTrafficLightsLayout();
+    } else if (_trafficLightsEventsEnabled) {
+        NotifyTrafficLightsSizeIfChanged();
+    }
 }
 
 void WindowImpl::InvalidateTrafficLightsLayout() {
@@ -713,10 +742,12 @@ void WindowImpl::InvalidateTrafficLightsLayout() {
 }
 
 void WindowImpl::UpdateTrafficLightsLayout() {
+    if (_trafficLightsState == TrafficLightsState::System) {
+        return;
+    }
+
     // Window state changes and AppKit retiles keep the requested position.
-    TransitionTrafficLightsState(_trafficLightsState == TrafficLightsState::System
-        ? TrafficLightsState::System
-        : ResolveRequestedTrafficLightsState());
+    TransitionTrafficLightsState(ResolveRequestedTrafficLightsState());
 }
 
 void WindowImpl::TransitionTrafficLightsState(TrafficLightsState state) {
@@ -727,31 +758,37 @@ void WindowImpl::TransitionTrafficLightsState(TrafficLightsState state) {
     _isUpdatingTrafficLightsLayout = true;
 
     TrafficLightsViews views;
-    bool hasViews = TryGetTrafficLightsViews(&views);
-    if (!hasViews && state == TrafficLightsState::Custom) {
+    if (state == TrafficLightsState::Custom && !TryGetTrafficLightsViews(&views)) {
         // The position stays requested until AppKit creates the buttons.
         state = TrafficLightsState::Suspended;
     }
 
-    if (hasViews) {
-        [_trafficLightsFrameObserver observeViews:@[views.Container, views.Close, views.Miniaturize, views.Zoom]];
-
+    if (state == TrafficLightsState::Custom) {
         // AppKit retiles one button at a time, so the group is only measured while AppKit owns the buttons.
         if (_trafficLightsState != TrafficLightsState::Custom) {
             _trafficLightsGroup = MeasureTrafficLightsGroup(views);
+            _trafficLightsFrameObserver = [[AvnTrafficLightsFrameObserver alloc] initWithParent:comself(this)];
         }
-
-        if (state == TrafficLightsState::Custom) {
-            ApplyCustomTrafficLightsLayout(views);
-        } else if (_trafficLightsState == TrafficLightsState::Custom) {
-            RestoreSystemTrafficLightsLayout();
-        }
+        [_trafficLightsFrameObserver observeViews:@[views.Container, views.Close, views.Miniaturize, views.Zoom]];
+        ApplyCustomTrafficLightsLayout(views);
+    } else if (_trafficLightsState == TrafficLightsState::Custom) {
+        [_trafficLightsFrameObserver stopObserving];
+        _trafficLightsFrameObserver = nil;
+        RestoreSystemTrafficLightsLayout();
     }
 
     _trafficLightsState = state;
     _isUpdatingTrafficLightsLayout = false;
 
     // Notify after the update, so a handler can set a new position.
+    NotifyTrafficLightsSizeIfChanged();
+}
+
+void WindowImpl::NotifyTrafficLightsSizeIfChanged() {
+    if (!_trafficLightsEventsEnabled) {
+        return;
+    }
+
     AvnSize size = CalculateTrafficLightsSize();
     if (size.Width != _trafficLightsSize.Width || size.Height != _trafficLightsSize.Height) {
         _trafficLightsSize = size;

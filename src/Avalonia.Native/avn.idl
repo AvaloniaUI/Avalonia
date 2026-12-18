@@ -843,6 +843,7 @@ interface IAvnWindow : IAvnWindowBase
      HRESULT SetTrafficLightsPosition(AvnPoint position, bool useCustomLayout);
      HRESULT GetTrafficLightsSize(AvnSize*ret);
      AvnFlowDirection GetTitlebarFlowDirection();
+     HRESULT SetTrafficLightsEventsEnabled(bool enable);
 }
 
 [uuid(fda9c1b3-69e0-43d7-9459-8cc97cb41f6a)]

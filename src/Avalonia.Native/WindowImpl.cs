@@ -230,7 +230,20 @@ namespace Avalonia.Native
         public Size TrafficLightsSize => _native.TrafficLightsSize.ToAvaloniaSize();
 
         /// <inheritdoc/>
-        public Action<Size>? TrafficLightsSizeChanged { get; set; }
+        public Action<Size>? TrafficLightsSizeChanged
+        {
+            get;
+            set
+            {
+                var wasEnabled = field is not null;
+                field = value;
+                var isEnabled = value is not null;
+                if (wasEnabled == isEnabled || _native is MicroComProxyBase { IsDisposed: true })
+                    return;
+
+                _native.SetTrafficLightsEventsEnabled(isEnabled.AsComBool());
+            }
+        }
 
         /// <inheritdoc/>
         public FlowDirection TitlebarFlowDirection =>

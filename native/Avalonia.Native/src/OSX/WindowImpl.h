@@ -19,9 +19,7 @@ BEGIN_INTERFACE_MAP()
         INHERIT_INTERFACE_MAP(WindowBaseImpl)
         INTERFACE_MAP_ENTRY(IAvnWindow, IID_IAvnWindow)
     END_INTERFACE_MAP()
-    virtual ~WindowImpl()
-    {
-    }
+    virtual ~WindowImpl();
 
     ComPtr<IAvnWindowEvents> WindowEvents;
 
@@ -74,6 +72,8 @@ BEGIN_INTERFACE_MAP()
     virtual HRESULT SetTrafficLightsPosition (AvnPoint position, bool useCustomLayout) override;
 
     virtual HRESULT GetTrafficLightsSize (AvnSize* ret) override;
+
+    virtual HRESULT SetTrafficLightsEventsEnabled (bool enable) override;
 
     virtual AvnFlowDirection GetTitlebarFlowDirection () override;
 
@@ -136,6 +136,7 @@ private:
     };
 
     void TransitionTrafficLightsState(TrafficLightsState state);
+    void NotifyTrafficLightsSizeIfChanged();
     TrafficLightsState ResolveRequestedTrafficLightsState();
     bool CanCustomizeTrafficLightsLayout();
     TrafficLightsGroup MeasureTrafficLightsGroup(const TrafficLightsViews& views);
@@ -164,6 +165,7 @@ private:
     bool _isModal;
     TrafficLightsState _trafficLightsState;
     bool _isUpdatingTrafficLightsLayout;
+    bool _trafficLightsEventsEnabled = false;
     // Only meaningful while the state isn't System.
     AvnPoint _trafficLightsPosition;
     AvnSize _trafficLightsSize;
