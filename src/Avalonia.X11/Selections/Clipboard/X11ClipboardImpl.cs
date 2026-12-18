@@ -106,7 +106,8 @@ internal sealed class X11ClipboardImpl : SelectionDataProvider, IOwnedClipboardI
             return storedDataTransfer;
 
         // Get the formats while we're in an async method, since IAsyncDataTransfer.GetFormats() is synchronous.
-        var (dataFormats, textFormatAtoms) = await GetDataFormatsCoreAsync().ConfigureAwait(false);
+        // No ConfigureAwait(false) here: CreateItemsAsync() below opens read sessions, which must stay on the UI thread.
+        var (dataFormats, textFormatAtoms) = await GetDataFormatsCoreAsync();
         if (dataFormats.Length == 0)
             return null;
 

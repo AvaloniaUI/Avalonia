@@ -4,11 +4,68 @@
 //
 
 #import <AppKit/AppKit.h>
+#include <algorithm>
 #include "AutoFitContentView.h"
 #include "AvnView.h"
 #include "automation.h"
 #include "WindowProtocol.h"
 #include "WindowImpl.h"
+
+// Tells WindowImpl when AppKit moves the standard window buttons. AppKit retiles the titlebar from many
+// code paths, including deferred layout passes, so frame notifications are the only reliable hook.
+@interface AvnTrafficLightsFrameObserver : NSObject
+-(AvnTrafficLightsFrameObserver*) initWithParent: (const ComPtr<WindowImpl>&) parent;
+-(void) observeViews: (NSArray<NSView*>*) views;
+-(void) stopObserving;
+@end
+
+@implementation AvnTrafficLightsFrameObserver
+{
+    ComObjectWeakPtr<WindowImpl> _parent;
+    NSArray<NSView*>* _views;
+}
+
+-(AvnTrafficLightsFrameObserver*) initWithParent: (const ComPtr<WindowImpl>&) parent
+{
+    self = [super init];
+    _parent = parent;
+    return self;
+}
+
+-(void) observeViews: (NSArray<NSView*>*) views
+{
+    // AppKit recreates the standard buttons when the style mask changes.
+    if ([views isEqualToArray:_views]) {
+        return;
+    }
+
+    [self stopObserving];
+    _views = views;
+    auto center = [NSNotificationCenter defaultCenter];
+
+    for (NSView* view in views) {
+        [center addObserver:self selector:@selector(viewFrameDidChange:) name:NSViewFrameDidChangeNotification object:view];
+    }
+}
+
+-(void) stopObserving
+{
+    if (_views == nil) {
+        return;
+    }
+
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:NSViewFrameDidChangeNotification object:nil];
+    _views = nil;
+}
+
+-(void) viewFrameDidChange: (NSNotification*) notification
+{
+    auto parent = _parent.tryGet();
+    if (parent) {
+        parent->InvalidateTrafficLightsLayout();
+    }
+}
+@end
 
 WindowImpl::WindowImpl(const ComPtr<IAvnWindowEvents>& events) : TopLevelImpl(events), WindowBaseImpl(events, false) {
     _isEnabled = true;
@@ -23,6 +80,12 @@ WindowImpl::WindowImpl(const ComPtr<IAvnWindowEvents>& events) : TopLevelImpl(ev
     _lastWindowState = Normal;
     _actualWindowState = Normal;
     _lastTitle = @"";
+    _trafficLightsState = TrafficLightsState::System;
+    _isUpdatingTrafficLightsLayout = false;
+    _trafficLightsPosition = { 0, 0 };
+    _trafficLightsSize = { 0, 0 };
+    _trafficLightsGroup = {};
+    _trafficLightsFrameObserver = nil;
     Parent = nullptr;
     WindowEvents = events;
 
@@ -31,12 +94,16 @@ WindowImpl::WindowImpl(const ComPtr<IAvnWindowEvents>& events) : TopLevelImpl(ev
     OnInitialiseNSWindow();
 }
 
+WindowImpl::~WindowImpl() {
+    [_trafficLightsFrameObserver stopObserving];
+}
+
 void WindowImpl::OnInitialiseNSWindow(){
     [GetWindowProtocol() setCanBecomeKeyWindow:true];
     
     [Window disableCursorRects];
     [Window setTabbingMode:NSWindowTabbingModeDisallowed];
-    [Window setCollectionBehavior:NSWindowCollectionBehaviorFullScreenPrimary];
+    UpdateFullScreenCollectionBehavior();
 
     [Window setTitle:_lastTitle];
     
@@ -130,6 +197,7 @@ void WindowImpl::StartStateTransition() {
 void WindowImpl::EndStateTransition() {
     _transitioningWindowState = false;
     UpdateAppearance();
+    UpdateFullScreenCollectionBehavior();
 
     // Ensure correct order of child windows after fullscreen transition.
     ZOrderChildWindows();
@@ -208,7 +276,36 @@ HRESULT WindowImpl::SetCanMinimize(bool value) {
 HRESULT WindowImpl::SetCanMaximize(bool value) {
     _canMaximize = value;
     UpdateAppearance();
+    UpdateFullScreenCollectionBehavior();
     return S_OK;
+}
+
+void WindowImpl::UpdateFullScreenCollectionBehavior() {
+    if (Window == nullptr) {
+        return;
+    }
+
+    // While the window is in (or moving into or out of) full screen, keep the current behavior so that AppKit can
+    // still take it out of full screen. EndStateTransition calls this again once the exit transition is done.
+    if (_transitioningWindowState ||
+        ([Window styleMask] & NSWindowStyleMaskFullScreen) == NSWindowStyleMaskFullScreen) {
+        return;
+    }
+
+    auto behavior = [Window collectionBehavior];
+
+    // Child windows join their owner's full screen space instead of getting their own.
+    if (behavior & NSWindowCollectionBehaviorFullScreenAuxiliary) {
+        return;
+    }
+
+    // The green button, Fn+F, Window > Enter Full Screen and full screen tiling all check this flag, so a window that
+    // can't be maximized (including any window with CanResize=false) must opt out here, not only in the style mask.
+    // FullScreenNone is set explicitly, rather than only clearing Primary, so AppKit has no default to fall back on.
+    behavior &= ~(NSWindowCollectionBehaviorFullScreenPrimary | NSWindowCollectionBehaviorFullScreenNone);
+    behavior |= _canMaximize ? NSWindowCollectionBehaviorFullScreenPrimary : NSWindowCollectionBehaviorFullScreenNone;
+
+    [Window setCollectionBehavior:behavior];
 }
 
 HRESULT WindowImpl::SetDecorations(SystemDecorations value) {
@@ -403,8 +500,50 @@ HRESULT WindowImpl::SetExtendTitleBarHeight(double value) {
     }
 }
 
+HRESULT WindowImpl::SetTrafficLightsPosition(AvnPoint position, bool useCustomLayout) {
+    @autoreleasepool {
+        _trafficLightsPosition = position;
+        TransitionTrafficLightsState(useCustomLayout ? ResolveRequestedTrafficLightsState() : TrafficLightsState::System);
+        return S_OK;
+    }
+}
+
+HRESULT WindowImpl::SetTrafficLightsEventsEnabled(bool enable) {
+    @autoreleasepool {
+        _trafficLightsEventsEnabled = enable;
+        if (enable) {
+            _trafficLightsSize = CalculateTrafficLightsSize();
+        }
+        return S_OK;
+    }
+}
+
+HRESULT WindowImpl::GetTrafficLightsSize(AvnSize* ret) {
+    @autoreleasepool {
+        if (ret == nullptr) {
+            return E_POINTER;
+        }
+
+        *ret = CalculateTrafficLightsSize();
+        return S_OK;
+    }
+}
+
+AvnFlowDirection WindowImpl::GetTitlebarFlowDirection() {
+    return Window.windowTitlebarLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft
+        ? AvnFlowDirectionRightToLeft
+        : AvnFlowDirectionLeftToRight;
+}
+
 void WindowImpl::EnterFullScreenMode() {
     _fullScreenActive = true;
+
+    // CanMaximize only restricts what the user can do; WindowState = FullScreen set from code must still work. AppKit
+    // ignores toggleFullScreen: on a FullScreenNone window, so allow full screen until the window has left it again.
+    auto behavior = [Window collectionBehavior];
+    if (behavior & NSWindowCollectionBehaviorFullScreenNone) {
+        [Window setCollectionBehavior:(behavior & ~NSWindowCollectionBehaviorFullScreenNone) | NSWindowCollectionBehaviorFullScreenPrimary];
+    }
 
     [Window setTitle:_lastTitle];
     [Window toggleFullScreen:nullptr];
@@ -582,6 +721,214 @@ void WindowImpl::UpdateAppearance() {
     [miniaturizeButton setEnabled:_isEnabled && _canMinimize];
     [zoomButton setHidden:!hasTrafficLights];
     [zoomButton setEnabled:CanZoom() || (([Window styleMask] & NSWindowStyleMaskFullScreen) != 0 && _isEnabled)];
+
+    // Style and button visibility changes can make AppKit lay out the titlebar again.
+    if (_trafficLightsState != TrafficLightsState::System) {
+        UpdateTrafficLightsLayout();
+    } else if (_trafficLightsEventsEnabled) {
+        NotifyTrafficLightsSizeIfChanged();
+    }
+}
+
+void WindowImpl::InvalidateTrafficLightsLayout() {
+    // Only moved buttons need to be put back, and our own frame changes also post notifications.
+    if (_trafficLightsState != TrafficLightsState::Custom || _isUpdatingTrafficLightsLayout) {
+        return;
+    }
+
+    // AppKit ignores frame changes made while a view posts its own frame notification, so the layout is
+    // reapplied in the next layout pass. The content view is laid out after the titlebar and before display.
+    [View setNeedsLayout:YES];
+}
+
+void WindowImpl::UpdateTrafficLightsLayout() {
+    if (_trafficLightsState == TrafficLightsState::System) {
+        return;
+    }
+
+    // Window state changes and AppKit retiles keep the requested position.
+    TransitionTrafficLightsState(ResolveRequestedTrafficLightsState());
+}
+
+void WindowImpl::TransitionTrafficLightsState(TrafficLightsState state) {
+    if (Window == nil) {
+        return;
+    }
+
+    _isUpdatingTrafficLightsLayout = true;
+
+    TrafficLightsViews views;
+    if (state == TrafficLightsState::Custom && !TryGetTrafficLightsViews(&views)) {
+        // The position stays requested until AppKit creates the buttons.
+        state = TrafficLightsState::Suspended;
+    }
+
+    if (state == TrafficLightsState::Custom) {
+        // AppKit retiles one button at a time, so the group is only measured while AppKit owns the buttons.
+        if (_trafficLightsState != TrafficLightsState::Custom) {
+            _trafficLightsGroup = MeasureTrafficLightsGroup(views);
+            _trafficLightsFrameObserver = [[AvnTrafficLightsFrameObserver alloc] initWithParent:comself(this)];
+        }
+        [_trafficLightsFrameObserver observeViews:@[views.Container, views.Close, views.Miniaturize, views.Zoom]];
+        ApplyCustomTrafficLightsLayout(views);
+    } else if (_trafficLightsState == TrafficLightsState::Custom) {
+        [_trafficLightsFrameObserver stopObserving];
+        _trafficLightsFrameObserver = nil;
+        RestoreSystemTrafficLightsLayout();
+    }
+
+    _trafficLightsState = state;
+    _isUpdatingTrafficLightsLayout = false;
+
+    // Notify after the update, so a handler can set a new position.
+    NotifyTrafficLightsSizeIfChanged();
+}
+
+void WindowImpl::NotifyTrafficLightsSizeIfChanged() {
+    if (!_trafficLightsEventsEnabled) {
+        return;
+    }
+
+    AvnSize size = CalculateTrafficLightsSize();
+    if (size.Width != _trafficLightsSize.Width || size.Height != _trafficLightsSize.Height) {
+        _trafficLightsSize = size;
+        WindowEvents->TrafficLightsSizeChanged(size);
+    }
+}
+
+WindowImpl::TrafficLightsState WindowImpl::ResolveRequestedTrafficLightsState() {
+    return CanCustomizeTrafficLightsLayout() ? TrafficLightsState::Custom : TrafficLightsState::Suspended;
+}
+
+bool WindowImpl::CanCustomizeTrafficLightsLayout() {
+    // The buttons can only be placed inside the client area of an extended, fully decorated window.
+    // AppKit owns them in every other state, including native fullscreen.
+    return _isClientAreaExtended &&
+        _decorations == SystemDecorationsFull &&
+        ([Window styleMask] & NSWindowStyleMaskFullScreen) == 0;
+}
+
+WindowImpl::TrafficLightsGroup WindowImpl::MeasureTrafficLightsGroup(const TrafficLightsViews& views) {
+    // Measure the native group instead of assuming fixed button sizes or spacing.
+    NSRect groupFrame = NSUnionRect(views.Close.frame,
+        NSUnionRect(views.Miniaturize.frame, views.Zoom.frame));
+    auto originInGroup = [&](NSButton* button) {
+        return NSMakePoint(NSMinX(button.frame) - NSMinX(groupFrame), NSMinY(button.frame) - NSMinY(groupFrame));
+    };
+
+    return {
+        groupFrame.size,
+        std::max(0.0, (double)NSMinY(groupFrame)),
+        originInGroup(views.Close),
+        originInGroup(views.Miniaturize),
+        originInGroup(views.Zoom)
+    };
+}
+
+AvnSize WindowImpl::CalculateTrafficLightsSize() {
+    if (!CanCustomizeTrafficLightsLayout()) {
+        return {};
+    }
+
+    // While in the custom state, the views were already validated and AppKit may be midway through
+    // retiling one button at a time, so return the cached group size without querying the buttons again.
+    if (_trafficLightsState == TrafficLightsState::Custom) {
+        return { _trafficLightsGroup.Size.width, _trafficLightsGroup.Size.height };
+    }
+
+    TrafficLightsViews views;
+    if (!TryGetTrafficLightsViews(&views)) {
+        return {};
+    }
+
+    auto group = MeasureTrafficLightsGroup(views);
+    return { group.Size.width, group.Size.height };
+}
+
+void WindowImpl::ApplyCustomTrafficLightsLayout(const TrafficLightsViews& views) {
+    // AppKit clips button hit-testing and hover tracking to NSTitlebarContainerView.
+    // Grow the container when the buttons move below the system title bar, while keeping it within
+    // [systemHeight, windowHeight] so negative Y offsets never shrink it or produce a negative height.
+    double windowHeight = std::max(0.0, (double)NSHeight(Window.frame));
+    double systemHeight = [GetWindowProtocol() getExtendedTitleBarHeight];
+    double targetHeight = std::max(
+        systemHeight,
+        _trafficLightsPosition.Y + _trafficLightsGroup.Size.height + _trafficLightsGroup.BottomPadding);
+
+    NSRect containerFrame = views.Container.frame;
+    containerFrame.size.height = std::min(windowHeight, targetHeight);
+    containerFrame.origin.y = NSHeight(Window.frame) - NSHeight(containerFrame);
+    [views.Container setFrame:containerFrame];
+
+    // Write absolute origins from the measured group shape. AppKit may be midway through retiling,
+    // so the current frames can't be used as a reference.
+    NSRect titlebarBounds = views.Titlebar.bounds;
+    bool isRightToLeft = GetTitlebarFlowDirection() == AvnFlowDirectionRightToLeft;
+    NSPoint groupOrigin = NSMakePoint(
+        isRightToLeft
+            ? NSWidth(titlebarBounds) - _trafficLightsPosition.X - _trafficLightsGroup.Size.width
+            : _trafficLightsPosition.X,
+        NSHeight(titlebarBounds) - _trafficLightsPosition.Y - _trafficLightsGroup.Size.height);
+    auto moveButton = [&](NSButton* button, NSPoint originInGroup) {
+        [button setFrameOrigin:NSMakePoint(groupOrigin.x + originInGroup.x, groupOrigin.y + originInGroup.y)];
+    };
+
+    moveButton(views.Close, _trafficLightsGroup.CloseOrigin);
+    moveButton(views.Miniaturize, _trafficLightsGroup.MiniaturizeOrigin);
+    moveButton(views.Zoom, _trafficLightsGroup.ZoomOrigin);
+
+    UpdateTrafficLightsTrackingAreas(views);
+}
+
+void WindowImpl::RestoreSystemTrafficLightsLayout() {
+    // Changing the title visibility makes AppKit retile the titlebar for the current window size.
+    // Cached frames would be stale after a resize.
+    NSWindowTitleVisibility visibility = Window.titleVisibility;
+    Window.titleVisibility = visibility == NSWindowTitleVisible ? NSWindowTitleHidden : NSWindowTitleVisible;
+    Window.titleVisibility = visibility;
+
+    TrafficLightsViews views;
+    if (TryGetTrafficLightsViews(&views)) {
+        UpdateTrafficLightsTrackingAreas(views);
+    }
+}
+
+bool WindowImpl::TryGetTrafficLightsViews(TrafficLightsViews* views) {
+    if (Window == nil || views == nullptr) {
+        return false;
+    }
+
+    // Standard buttons can be removed and recreated, so always fetch the live views.
+    NSButton* closeButton = [Window standardWindowButton:NSWindowCloseButton];
+    NSButton* miniaturizeButton = [Window standardWindowButton:NSWindowMiniaturizeButton];
+    NSButton* zoomButton = [Window standardWindowButton:NSWindowZoomButton];
+    NSView* titlebar = closeButton.superview;
+
+    if (closeButton == nil ||
+        miniaturizeButton == nil ||
+        zoomButton == nil ||
+        titlebar == nil ||
+        miniaturizeButton.superview != titlebar ||
+        zoomButton.superview != titlebar ||
+        titlebar.superview == nil) {
+        return false;
+    }
+
+    views->Container = titlebar.superview;
+    views->Titlebar = titlebar;
+    views->Close = closeButton;
+    views->Miniaturize = miniaturizeButton;
+    views->Zoom = zoomButton;
+    return true;
+}
+
+void WindowImpl::UpdateTrafficLightsTrackingAreas(const TrafficLightsViews& views) {
+    // Moving frames alone can leave AppKit's hover and hit-test geometry stale.
+    [views.Container updateTrackingAreas];
+    [views.Titlebar updateTrackingAreas];
+    [views.Close updateTrackingAreas];
+    [views.Miniaturize updateTrackingAreas];
+    [views.Zoom updateTrackingAreas];
 }
 
 extern ComPtr<IAvnWindow> CreateAvnWindow(const ComPtr<IAvnWindowEvents>& events)

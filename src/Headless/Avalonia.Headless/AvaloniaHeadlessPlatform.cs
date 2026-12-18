@@ -159,6 +159,13 @@ namespace Avalonia.Headless
         /// The default value is false: screen coordinates are physical pixels, as on Windows and X11.
         /// </summary>
         public bool UseLogicalDesktopCoordinates { get; set; }
+
+        /// <summary>
+        /// When true, the input methods in <see cref="HeadlessWindowExtensions"/> run pending dispatcher jobs
+        /// and render before and after the input, which suits unit tests. When false, they only raise the input.
+        /// Set it to false in an app that runs its own dispatcher loop. The default value is true.
+        /// </summary>
+        public bool RunJobsOnInput { get; set; } = true;
     }
 
     public static class AvaloniaHeadlessPlatformExtensions

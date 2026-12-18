@@ -1,5 +1,8 @@
 using System;
 using Avalonia.Media;
+using Avalonia.Rendering.Composition;
+using Avalonia.Rendering.Composition.Drawing;
+using Avalonia.Rendering.Composition.Server;
 using Xunit;
 
 namespace Avalonia.Base.UnitTests.Media
@@ -105,6 +108,107 @@ namespace Avalonia.Base.UnitTests.Media
             var target = new SolidColorBrush();
 
             RenderResourceTestHelper.AssertResourceInvalidation(target, () => { target.Opacity = 0.5; });
+        }
+
+        [Fact]
+        public void Changing_Transform_Angle_Updates_Server_Brush_Transform()
+        {
+            var transform = new RotateTransform(0);
+            AssertServerBrushTransformUpdated(transform, () => transform.Angle = 90);
+        }
+
+        [Fact]
+        public void Changing_Transform_CenterX_Updates_Server_Brush_Transform()
+        {
+            var transform = new RotateTransform(90);
+            AssertServerBrushTransformUpdated(transform, () => transform.CenterX = 10);
+        }
+
+        [Fact]
+        public void Changing_Transform_CenterY_Updates_Server_Brush_Transform()
+        {
+            var transform = new RotateTransform(90);
+            AssertServerBrushTransformUpdated(transform, () => transform.CenterY = 10);
+        }
+
+        [Fact]
+        public void Changing_Transform_Scale_Updates_Server_Brush_Transform()
+        {
+            var transform = new ScaleTransform(1, 1);
+            AssertServerBrushTransformUpdated(transform, () => transform.ScaleX = 2);
+        }
+
+        [Fact]
+        public void Changing_Transform_Translate_Updates_Server_Brush_Transform()
+        {
+            var transform = new TranslateTransform(0, 0);
+            AssertServerBrushTransformUpdated(transform, () => transform.X = 15);
+        }
+
+        [Fact]
+        public void Changing_Transform_Matrix_Updates_Server_Brush_Transform()
+        {
+            var transform = new MatrixTransform();
+            AssertServerBrushTransformUpdated(transform, () => transform.Matrix = Matrix.CreateScale(2, 3));
+        }
+
+        [Fact]
+        public void Changing_TransformGroup_Child_Updates_Server_Brush_Transform()
+        {
+            var rotate = new RotateTransform(0);
+            var group = new TransformGroup { Children = { rotate } };
+            AssertServerBrushTransformUpdated(group, () => rotate.Angle = 90);
+        }
+
+        [Fact]
+        public void Released_Brush_Is_Removed_From_Shared_Transform_Observers()
+        {
+            var transform = new RotateTransform(0);
+            var brush1 = new SolidColorBrush(Colors.Red) { Transform = transform };
+            var brush2 = new SolidColorBrush(Colors.Blue) { Transform = transform };
+            using var helper = new RenderResourceTestHelper();
+            helper.AddToCompositor(brush1);
+            helper.AddToCompositor(brush2);
+            Render(helper);
+
+            var serverTransform = (ServerCompositionSimpleTransform)((ICompositorSerializable)transform).TryGetServer(helper.Compositor)!;
+            var serverBrush1 = GetServerBrush(helper, brush1);
+            var serverBrush2 = GetServerBrush(helper, brush2);
+            Assert.True(serverTransform.UnitTestHasObserver(serverBrush1));
+            Assert.True(serverTransform.UnitTestHasObserver(serverBrush2));
+
+            ((ICompositionRenderResource)brush1).ReleaseOnCompositor(helper.Compositor);
+            Render(helper);
+
+            Assert.False(serverTransform.UnitTestHasObserver(serverBrush1));
+            Assert.True(serverTransform.UnitTestHasObserver(serverBrush2));
+        }
+
+        private static void AssertServerBrushTransformUpdated(Transform transform, Action mutate)
+        {
+            var brush = new SolidColorBrush(Colors.Red) { Transform = transform };
+            using var helper = new RenderResourceTestHelper();
+            helper.AddToCompositor(brush);
+            Render(helper);
+
+            var serverBrush = GetServerBrush(helper, brush);
+            var before = serverBrush.Transform?.Value;
+            Assert.Equal(transform.Value, before);
+
+            mutate();
+            Assert.NotEqual(before, transform.Value);
+            Render(helper);
+
+            Assert.Equal(transform.Value, serverBrush.Transform?.Value);
+        }
+
+        private static ServerCompositionSimpleBrush GetServerBrush(RenderResourceTestHelper helper, Brush brush) =>
+            (ServerCompositionSimpleBrush)((ICompositorSerializable)brush).TryGetServer(helper.Compositor)!;
+
+        private static void Render(RenderResourceTestHelper helper)
+        {
+            helper.Compositor.Commit();
+            helper.Compositor.Server.Render(false);
         }
     }
 }
