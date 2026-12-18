@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
@@ -25,19 +26,29 @@ public class D3D11DemoControl : DrawingSurfaceDemoBase
     private ComPtr<ID3D11Buffer> _constantBuffer;
     private readonly Stopwatch _st = Stopwatch.StartNew();
 
+    static D3D11DemoControl()
+    {
+        // Silk.NET unloads these when its API objects are disposed, unless something else in the process
+        // keeps them loaded (e. g. ANGLE). Pin them so the device stays valid.
+        NativeLibrary.Load("d3d11.dll");
+        NativeLibrary.Load("dxgi.dll");
+    }
+
     protected override unsafe (bool success, string info) InitializeGraphicsResources(Compositor compositor,
         CompositionDrawingSurface surface, ICompositionGpuInterop interop)
     {
-        if (interop.SupportedImageHandleTypes.Contains(KnownPlatformGraphicsExternalImageHandleTypes
-                .D3D11TextureGlobalSharedHandle) != true)
+        const string imageType = KnownPlatformGraphicsExternalImageHandleTypes.D3D11TextureGlobalSharedHandle;
+        if (!interop.SupportedImageHandleTypes.Contains(imageType))
             return (false, "DXGI shared handle import is not supported by the current graphics backend");
+        if (!interop.GetSynchronizationCapabilities(imageType)
+                .HasFlag(CompositionGpuImportedImageSynchronizationCapabilities.KeyedMutex))
+            return (false, "Keyed mutex synchronization is not supported by the current graphics backend");
 
         using var dxgi = new DXGI(DXGI.CreateDefaultContext(["DXGI.dll"]));
         using var d3d11 = new D3D11(D3D11.CreateDefaultContext(["d3d11.dll"]));
         using var factory = dxgi.CreateDXGIFactory1<IDXGIFactory1>();
 
-        using ComPtr<IDXGIAdapter> adapter = default;
-        ThrowHResult(factory.EnumAdapters(0, adapter.GetAddressOf()));
+        using var adapter = FindAdapter(factory, interop.DeviceLuid);
 
         const int featureLevelCount = 8;
         var featureLevels = stackalloc D3DFeatureLevel[featureLevelCount]
@@ -78,6 +89,26 @@ public class D3D11DemoControl : DrawingSurfaceDemoBase
         var description = PtrToString((IntPtr)adapterDesc.Description, NativeStringEncoding.LPWStr);
 
         return (true, $"D3D11 ({actualFeatureLevel}) {description}");
+    }
+
+    private static unsafe ComPtr<IDXGIAdapter> FindAdapter(ComPtr<IDXGIFactory1> factory, byte[]? luid)
+    {
+        ComPtr<IDXGIAdapter> adapter = default;
+        if (luid is { Length: 8 })
+        {
+            for (uint c = 0; factory.EnumAdapters(c, adapter.GetAddressOf()) == 0; c++)
+            {
+                AdapterDesc desc;
+                ThrowHResult(adapter.GetDesc(&desc));
+                if (BitConverter.ToInt64(luid) == ((long)desc.AdapterLuid.High << 32 | desc.AdapterLuid.Low))
+                    return adapter;
+                adapter.Dispose();
+                adapter = default;
+            }
+        }
+
+        ThrowHResult(factory.EnumAdapters(0, adapter.GetAddressOf()));
+        return adapter;
     }
 
     protected override void FreeGraphicsResources()
