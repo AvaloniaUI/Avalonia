@@ -5,6 +5,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls.Automation.Peers;
 using Avalonia.Controls.Platform;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Rendering;
 using Avalonia.Threading;
@@ -21,6 +22,7 @@ namespace Avalonia.Controls
         private bool _queuedForDestruction;
         private bool _queuedForMoveResize;
         private readonly List<Visual> _propertyChangedSubscriptions = new();
+        private List<IMutableTransform>? _transformChangedSubscriptions;
 
         static NativeControlHost()
         {
@@ -52,6 +54,9 @@ namespace Avalonia.Controls
                 visual.PropertyChanged += PropertyChangedHandler;
                 _propertyChangedSubscriptions.Add(visual);
 
+                if (visual.RenderTransform is IMutableTransform mutableTransform)
+                    SubscribeToTransform(mutableTransform);
+
                 visual = visual.GetVisualParent();
             }
 
@@ -66,8 +71,46 @@ namespace Avalonia.Controls
 
         private void PropertyChangedHandler(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (e.IsEffectiveValueChange && (e.Property == BoundsProperty || e.Property == IsVisibleProperty))
+            if (!e.IsEffectiveValueChange)
+                return;
+
+            if (e.Property == BoundsProperty || e.Property == IsVisibleProperty)
+            {
                 EnqueueForMoveResize();
+            }
+            else if (e.Property == RenderTransformProperty)
+            {
+                if (e.OldValue is IMutableTransform oldTransform)
+                    UnsubscribeFromTransform(oldTransform);
+
+                if (e.NewValue is IMutableTransform newTransform)
+                    SubscribeToTransform(newTransform);
+
+                EnqueueForMoveResize();
+            }
+            else if (e.Property == RenderTransformOriginProperty &&
+                     sender is Visual { RenderTransform: not null })
+            {
+                EnqueueForMoveResize();
+            }
+        }
+
+        private void TransformChangedHandler(object? sender, EventArgs e)
+        {
+            EnqueueForMoveResize();
+        }
+
+        private void SubscribeToTransform(IMutableTransform transform)
+        {
+            _transformChangedSubscriptions ??= new List<IMutableTransform>();
+            _transformChangedSubscriptions.Add(transform);
+            transform.Changed += TransformChangedHandler;
+        }
+
+        private void UnsubscribeFromTransform(IMutableTransform transform)
+        {
+            if (_transformChangedSubscriptions != null && _transformChangedSubscriptions.Remove(transform))
+                transform.Changed -= TransformChangedHandler;
         }
 
         /// <inheritdoc />
@@ -77,6 +120,14 @@ namespace Avalonia.Controls
             foreach (var v in _propertyChangedSubscriptions)
                 v.PropertyChanged -= PropertyChangedHandler;
             _propertyChangedSubscriptions.Clear();
+
+            if (_transformChangedSubscriptions != null)
+            {
+                foreach (var transform in _transformChangedSubscriptions)
+                    transform.Changed -= TransformChangedHandler;
+                _transformChangedSubscriptions.Clear();
+            }
+
             UpdateHost();
         }
 
