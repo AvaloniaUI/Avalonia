@@ -44,6 +44,9 @@ public sealed class DataTransferItem : IDataTransferItem, IAsyncDataTransferItem
     public object? TryGetRaw(DataFormat format)
         => FindAccessor(format)?.GetValue();
 
+    internal object? TryGetStoredValue(DataFormat format)
+        => FindAccessor(format)?.StoredValue;
+
     Task<object?> IAsyncDataTransferItem.TryGetRawAsync(DataFormat format)
     {
         try
@@ -83,7 +86,7 @@ public sealed class DataTransferItem : IDataTransferItem, IAsyncDataTransferItem
         if (value is null)
             RemoveCore(format);
         else
-            SetCore(format, new DataAccessor(static state => state, value));
+            SetCore(format, new DataAccessor(value));
     }
 
     /// <summary>
@@ -98,7 +101,7 @@ public sealed class DataTransferItem : IDataTransferItem, IAsyncDataTransferItem
         ThrowHelper.ThrowIfNull(format);
         ThrowHelper.ThrowIfNull(getValue);
 
-        SetCore(format, new DataAccessor(static state => ((Func<T?>)state)(), getValue));
+        SetCore(format, new DataAccessor(getValue, static state => ((Func<T?>)state)()));
     }
 
     private void SetCore(DataFormat format, DataAccessor accessor)
@@ -224,10 +227,12 @@ public sealed class DataTransferItem : IDataTransferItem, IAsyncDataTransferItem
     public static DataTransferItem CreateFile(IStorageItem? value)
         => Create(DataFormat.File, value);
 
-    private readonly struct DataAccessor(Func<object, object?> getValue, object state)
+    private readonly struct DataAccessor(object state, Func<object, object?>? getValue = null)
     {
+        public object? StoredValue => getValue is null ? state : null;
+
         public object? GetValue()
-            => getValue(state);
+            => getValue is null ? state : getValue(state);
     }
 }
 
