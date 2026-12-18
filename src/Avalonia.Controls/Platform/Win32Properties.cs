@@ -37,6 +37,27 @@ namespace Avalonia.Controls
                 defaultValue: WindowCornerPreference.Default,
                 validate: ValidateWindowCornerPreference);
 
+        /// <summary>
+        /// Insets the WinUI backdrop from the client edges of a window or native popup, in device-independent units.
+        /// Does not inset the window content or affect hit testing. The default is zero.
+        /// </summary>
+        /// <remarks>Only applies with WinUI composition on Windows 10 version 1809 or later.</remarks>
+        public static readonly AttachedProperty<Thickness> BackdropInsetProperty =
+            AvaloniaProperty.RegisterAttached<TopLevel, Thickness>(
+                "BackdropInset", typeof(Win32Properties),
+                validate: inset => IsNonNegativeFinite(inset.Left) && IsNonNegativeFinite(inset.Top) &&
+                                   IsNonNegativeFinite(inset.Right) && IsNonNegativeFinite(inset.Bottom));
+
+        /// <summary>
+        /// Sets the uniform WinUI backdrop corner radius in device-independent units.
+        /// Null uses the platform default; zero explicitly requests square corners.
+        /// </summary>
+        /// <remarks>Only applies with WinUI composition on Windows 10 version 1809 or later.</remarks>
+        public static readonly AttachedProperty<double?> BackdropCornerRadiusProperty =
+            AvaloniaProperty.RegisterAttached<TopLevel, double?>(
+                "BackdropCornerRadius", typeof(Win32Properties),
+                validate: radius => radius is null || IsNonNegativeFinite(radius.Value));
+
         public delegate (uint style, uint exStyle) CustomWindowStylesCallback(uint style, uint exStyle);
         public delegate IntPtr CustomWndProcHookCallback(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, ref bool handled);
 
@@ -47,6 +68,14 @@ namespace Avalonia.Controls
                 if (window.PlatformImpl is IWin32OptionsTopLevelImpl toplevelImpl)
                     toplevelImpl.SetWindowCornerPreference(e.GetNewValue<WindowCornerPreference>());
             });
+            BackdropInsetProperty.Changed.AddClassHandler<TopLevel>((topLevel, _) => UpdateBackdropGeometry(topLevel));
+            BackdropCornerRadiusProperty.Changed.AddClassHandler<TopLevel>((topLevel, _) => UpdateBackdropGeometry(topLevel));
+        }
+
+        internal static void UpdateBackdropGeometry(TopLevel topLevel)
+        {
+            if (topLevel.PlatformImpl is IWin32BackdropImpl backdrop)
+                backdrop.SetBackdropGeometry(GetBackdropInset(topLevel), GetBackdropCornerRadius(topLevel));
         }
 
         /// <summary>
@@ -136,6 +165,24 @@ namespace Avalonia.Controls
         /// <returns>The window corner preference for <paramref name="window"/>.</returns>
         public static WindowCornerPreference GetWindowCornerPreference(Window window)
             => window.GetValue(WindowCornerPreferenceProperty);
+
+        /// <summary>Sets the inset of the WinUI backdrop, in device-independent units.</summary>
+        public static void SetBackdropInset(TopLevel topLevel, Thickness value)
+            => topLevel.SetValue(BackdropInsetProperty, value);
+
+        /// <summary>Gets the inset of the WinUI backdrop, in device-independent units.</summary>
+        public static Thickness GetBackdropInset(TopLevel topLevel)
+            => topLevel.GetValue(BackdropInsetProperty);
+
+        /// <summary>Sets the radius of the WinUI backdrop, in device-independent units, or null for the default.</summary>
+        public static void SetBackdropCornerRadius(TopLevel topLevel, double? value)
+            => topLevel.SetValue(BackdropCornerRadiusProperty, value);
+
+        /// <summary>Gets the radius of the WinUI backdrop, in device-independent units, or null for the default.</summary>
+        public static double? GetBackdropCornerRadius(TopLevel topLevel)
+            => topLevel.GetValue(BackdropCornerRadiusProperty);
+
+        private static bool IsNonNegativeFinite(double value) => value >= 0 && value < double.PositiveInfinity;
 
         private static bool ValidateWindowCornerPreference(WindowCornerPreference preference)
             => preference is >= WindowCornerPreference.Default and <= WindowCornerPreference.RoundSmall;

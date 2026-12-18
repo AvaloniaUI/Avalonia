@@ -3,7 +3,6 @@ using System.Threading;
 using Avalonia.OpenGL.Egl;
 using Avalonia.Platform;
 using Avalonia.Reactive;
-using Avalonia.Rendering.Composition;
 using Avalonia.Win32.DirectX;
 using MicroCom.Runtime;
 
@@ -52,7 +51,7 @@ internal class DirectCompositedWindow : ISwapchainVisualHost, IDisposable
     }
 
     // No composition effects on the DComp path
-    public void ApplyEffects(CompositionTransparencyLevel transparencyLevel, PlatformThemeVariant themeVariant)
+    public void ApplyEffects(in IRenderTarget.RenderTargetSceneInfo sceneInfo)
     {
     }
 

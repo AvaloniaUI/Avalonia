@@ -165,9 +165,7 @@ namespace Avalonia.Win32.WinRT.Composition
                 var size = sceneInfo.Size;
                 var scale = sceneInfo.Scaling;
                 _window.ResizeIfNeeded(size);
-                _window.ApplyEffects(sceneInfo.TransparencyLevel,
-                    (sceneInfo.PlatformSpecificSceneInfo as Win32TopLevelSceneInfo)?.ThemeVariant ??
-                    PlatformThemeVariant.Light);
+                _window.ApplyEffects(sceneInfo);
                 _window.SetSurface(_surface);
                 
                 void* pTexture;

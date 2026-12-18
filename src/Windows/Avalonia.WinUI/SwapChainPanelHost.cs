@@ -4,7 +4,6 @@ using System.Threading;
 using global::Avalonia.OpenGL.Egl;
 using global::Avalonia.Platform;
 using global::Avalonia.Reactive;
-using global::Avalonia.Rendering.Composition;
 using global::Avalonia.Win32.DirectX;
 using MicroCom.Runtime;
 using Microsoft.UI.Xaml.Controls;
@@ -106,7 +105,7 @@ internal sealed unsafe class SwapChainPanelHost : ISwapchainVisualHost, IDisposa
     }
 
     // No composition effects for embedded content
-    public void ApplyEffects(CompositionTransparencyLevel transparencyLevel, PlatformThemeVariant themeVariant)
+    public void ApplyEffects(in IRenderTarget.RenderTargetSceneInfo sceneInfo)
     {
     }
 

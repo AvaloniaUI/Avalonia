@@ -85,6 +85,10 @@
 
       </DockPanel>
 
+      <Button Content="Show WinUI backdrop geometry sample"
+              IsVisible="{OnPlatform false, Windows=true}"
+              Click="ShowBackdropGeometry" />
+
     </StackPanel>
 
     <StackPanel IsEnabled="{OnFormFactor false, Mobile=true}">

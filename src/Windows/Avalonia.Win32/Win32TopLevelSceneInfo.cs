@@ -1,4 +1,5 @@
 using Avalonia.Platform;
+using Avalonia.Win32.WinRT.Composition;
 
 namespace Avalonia.Win32;
 
@@ -7,4 +8,7 @@ namespace Avalonia.Win32;
 /// <see cref="ITopLevelImpl.PlatformSpecificSceneInfo"/> and consumed by render targets
 /// on the render thread.
 /// </summary>
-internal sealed record Win32TopLevelSceneInfo(PlatformThemeVariant ThemeVariant);
+internal sealed record Win32TopLevelSceneInfo(PlatformThemeVariant ThemeVariant)
+{
+    public Win32BackdropGeometry BackdropGeometry { get; init; } = Win32BackdropGeometry.Default;
+}

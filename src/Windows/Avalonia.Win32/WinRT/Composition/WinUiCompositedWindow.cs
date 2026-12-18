@@ -15,7 +15,12 @@ internal class WinUiCompositedWindow : ISwapchainVisualHost, IDisposable
 {
     public EglGlPlatformSurface.IEglWindowGlPlatformSurfaceInfo WindowInfo { get; }
     private readonly WinUiCompositionShared _shared;
-    private readonly ICompositionRoundedRectangleGeometry? _compositionRoundedRectangleGeometry;
+    private readonly float? _defaultBackdropCornerRadius;
+    private ICompositionRoundedRectangleGeometry? _backdropClip;
+    private Win32BackdropGeometry? _backdropGeometry;
+    private PixelSize _backdropSize;
+    private double _backdropScaling;
+    private bool _backdropClipIsEmpty;
     private readonly IVisual? _micaLight;
     private readonly IVisual? _micaDark;
     private readonly IVisual _blur;
@@ -31,7 +36,7 @@ internal class WinUiCompositedWindow : ISwapchainVisualHost, IDisposable
         lock (_shared.SyncRoot)
         {
             _swapchainSurface?.Dispose();
-            _compositionRoundedRectangleGeometry?.Dispose();
+            _backdropClip?.Dispose();
             _blur.Dispose();
             _micaLight?.Dispose();
             _micaDark?.Dispose();
@@ -46,6 +51,7 @@ internal class WinUiCompositedWindow : ISwapchainVisualHost, IDisposable
     {
         WindowInfo = info;
         _shared = shared;
+        _defaultBackdropCornerRadius = backdropCornerRadius;
         using var desktopTarget = shared.DesktopInterop.CreateDesktopWindowTarget(WindowInfo.Handle, 0);
         _target = desktopTarget.QueryInterface<ICompositionTarget>();
 
@@ -70,9 +76,6 @@ internal class WinUiCompositedWindow : ISwapchainVisualHost, IDisposable
             _micaDark = WinUiCompositionUtils.CreateBlurVisual(shared.Compositor, shared.MicaBrushDark);
             containerChildren.InsertAtTop(_micaDark);
         }
-
-        _compositionRoundedRectangleGeometry =
-            WinUiCompositionUtils.ClipVisual(shared.Compositor, backdropCornerRadius, _blur, _micaLight, _micaDark);
 
         containerChildren.InsertAtTop(_blur);
         using var spriteVisual = shared.Compositor.CreateSpriteVisual();
@@ -100,28 +103,66 @@ internal class WinUiCompositedWindow : ISwapchainVisualHost, IDisposable
 
     // Called from the render thread with the transaction (SyncRoot) held, so effect changes
     // are applied within the same composition batch as the frame they belong to.
-    public void ApplyEffects(CompositionTransparencyLevel transparencyLevel, PlatformThemeVariant themeVariant)
+    public void ApplyEffects(in IRenderTarget.RenderTargetSceneInfo sceneInfo)
     {
         Debug.Assert(Monitor.IsEntered(_shared.SyncRoot));
 
-        var blurEffect = transparencyLevel switch
+        var platformInfo = sceneInfo.PlatformSpecificSceneInfo as Win32TopLevelSceneInfo;
+        var wasClipEmpty = _backdropClipIsEmpty;
+        UpdateBackdropClip(platformInfo?.BackdropGeometry ?? Win32BackdropGeometry.Default, sceneInfo.Scaling);
+
+        var blurEffect = sceneInfo.TransparencyLevel switch
         {
             CompositionTransparencyLevel.AcrylicBlur => BlurEffect.Acrylic,
-            CompositionTransparencyLevel.Mica when themeVariant == PlatformThemeVariant.Dark => BlurEffect.MicaDark,
+            CompositionTransparencyLevel.Mica when platformInfo?.ThemeVariant == PlatformThemeVariant.Dark =>
+                BlurEffect.MicaDark,
             CompositionTransparencyLevel.Mica => BlurEffect.MicaLight,
             _ => BlurEffect.None
         };
-        if (_appliedBlurEffect == blurEffect)
+        if (_appliedBlurEffect == blurEffect && wasClipEmpty == _backdropClipIsEmpty)
             return;
 
-        _blur.SetIsVisible(blurEffect == BlurEffect.Acrylic
-                           || (blurEffect == BlurEffect.MicaLight && _micaLight == null) ||
-                           (blurEffect == BlurEffect.MicaDark && _micaDark == null) ?
-            1 :
-            0);
-        _micaLight?.SetIsVisible(blurEffect == BlurEffect.MicaLight ? 1 : 0);
-        _micaDark?.SetIsVisible(blurEffect == BlurEffect.MicaDark ? 1 : 0);
+        _blur.SetIsVisible(!_backdropClipIsEmpty && (blurEffect == BlurEffect.Acrylic ||
+            (blurEffect == BlurEffect.MicaLight && _micaLight == null) ||
+            (blurEffect == BlurEffect.MicaDark && _micaDark == null)) ? 1 : 0);
+        _micaLight?.SetIsVisible(!_backdropClipIsEmpty && blurEffect == BlurEffect.MicaLight ? 1 : 0);
+        _micaDark?.SetIsVisible(!_backdropClipIsEmpty && blurEffect == BlurEffect.MicaDark ? 1 : 0);
         _appliedBlurEffect = blurEffect;
+    }
+
+    private void UpdateBackdropClip(Win32BackdropGeometry geometry, double scaling)
+    {
+        if (!WinUiCompositionUtils.IsBackdropClipSupported ||
+            (_backdropGeometry == geometry && _backdropSize == _size && _backdropScaling == scaling))
+            return;
+
+        if (geometry.IsDefault && _defaultBackdropCornerRadius is null)
+        {
+            if (_backdropClip is { } oldClip)
+            {
+                _blur.SetClip(null!);
+                _micaLight?.SetClip(null!);
+                _micaDark?.SetClip(null!);
+                oldClip.Dispose();
+                _backdropClip = null;
+            }
+
+            _backdropClipIsEmpty = false;
+        }
+        else
+        {
+            _backdropClip ??= WinUiCompositionUtils.ClipBackdrop(_shared.Compositor, _blur, _micaLight, _micaDark);
+            var clip = geometry.ToPixels(_size, scaling, _defaultBackdropCornerRadius ?? 0);
+            var bounds = clip.Rect;
+            _backdropClip.SetOffset(new Vector2((float)bounds.X, (float)bounds.Y));
+            _backdropClip.SetSize(new Vector2((float)bounds.Width, (float)bounds.Height));
+            _backdropClip.SetCornerRadius(new Vector2((float)clip.RadiiTopLeft.X));
+            _backdropClipIsEmpty = bounds.Width <= 0 || bounds.Height <= 0;
+        }
+
+        _backdropGeometry = geometry;
+        _backdropSize = _size;
+        _backdropScaling = scaling;
     }
 
     public IDisposable BeginTransaction()
@@ -137,7 +178,6 @@ internal class WinUiCompositedWindow : ISwapchainVisualHost, IDisposable
         if (_size != size)
         {
             _visual.SetSize(new Vector2(size.Width, size.Height));
-            _compositionRoundedRectangleGeometry?.SetSize(new Vector2(size.Width, size.Height));
             _size = size;
         }
     }
