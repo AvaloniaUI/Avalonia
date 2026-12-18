@@ -27,6 +27,7 @@ namespace Avalonia
         private AvaloniaObject? _inheritanceParent;
         private PropertyChangedEventHandler? _inpcChanged;
         private EventHandler<AvaloniaPropertyChangedEventArgs>? _propertyChanged;
+        private PropertyChangedObserverList? _propertyChangedObservers;
         private List<AvaloniaObject>? _inheritanceChildren;
 
         /// <summary>
@@ -623,7 +624,32 @@ namespace Avalonia
         /// <inheritdoc/>
         Delegate[]? IAvaloniaObjectDebug.GetPropertyChangedSubscribers()
         {
-            return _propertyChanged?.GetInvocationList();
+            var handlers = _propertyChanged?.GetInvocationList();
+
+            if (_propertyChangedObservers is not { Count: > 0 } observers)
+                return handlers;
+
+            var handlerCount = handlers?.Length ?? 0;
+            var result = new Delegate[observers.Count + handlerCount];
+            observers.CopyObserversTo(result, 0);
+            handlers?.CopyTo(result, observers.Count);
+            return result;
+        }
+
+        /// <summary>
+        /// Adds an observer that is called when the effective value of <paramref name="property"/> changes.
+        /// </summary>
+        /// <remarks>
+        /// Observers are called before the <see cref="PropertyChanged"/> handlers.
+        /// </remarks>
+        internal void AddPropertyChangedObserver(AvaloniaProperty property, IPropertyChangedObserver observer)
+        {
+            (_propertyChangedObservers ??= new()).Add(property, observer);
+        }
+
+        internal void RemovePropertyChangedObserver(AvaloniaProperty property, IPropertyChangedObserver observer)
+        {
+            _propertyChangedObservers?.Remove(property, observer);
         }
 
         internal AvaloniaPropertyValue GetDiagnosticInternal(AvaloniaProperty property)
@@ -705,6 +731,7 @@ namespace Avalonia
             if (args.IsEffectiveValueChange && inpcArgs is not null)
             {
                 args.Property.NotifyChanged(args);
+                _propertyChangedObservers?.Notify(this, args.Property, args);
                 _propertyChanged?.Invoke(this, args);
                 _inpcChanged?.Invoke(this, inpcArgs);
             }
@@ -740,6 +767,7 @@ namespace Avalonia
             if (isEffectiveValue)
             {
                 property.NotifyChanged(e);
+                _propertyChangedObservers?.Notify(this, property, e);
                 _propertyChanged?.Invoke(this, e);
                 _inpcChanged?.Invoke(this, new PropertyChangedEventArgs(property.Name));
             }

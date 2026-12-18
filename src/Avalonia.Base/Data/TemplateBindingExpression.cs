@@ -5,10 +5,11 @@ using System.Globalization;
 using Avalonia.Data.Converters;
 using Avalonia.Data.Core;
 using Avalonia.Logging;
+using Avalonia.PropertyStore;
 
 namespace Avalonia.Data;
 
-internal class TemplateBindingExpression : UntypedBindingExpressionBase
+internal class TemplateBindingExpression : UntypedBindingExpressionBase, IPropertyChangedObserver
 {
     private IValueConverter? _converter;
     private CultureInfo? _converterCulture;
@@ -34,29 +35,46 @@ internal class TemplateBindingExpression : UntypedBindingExpressionBase
 
     public override string Description => $"{{TemplateBinding {_property}}}";
 
+    private bool WritesToSource => _mode is BindingMode.TwoWay or BindingMode.OneWayToSource;
+
     protected override void StartCore()
     {
         _hasPublishedValue = false;
         OnTemplatedParentChanged();
+
         if (TryGetTarget(out var target))
-            target.PropertyChanged += OnTargetPropertyChanged;
+        {
+            target.AddPropertyChangedObserver(StyledElement.TemplatedParentProperty, this);
+
+            if (WritesToSource && TargetProperty is { } targetProperty)
+                target.AddPropertyChangedObserver(targetProperty, this);
+        }
     }
 
     protected override void StopCore()
     {
         if (TryGetTarget(out var target))
         {
-            if (target is StyledElement targetElement &&
-                targetElement?.TemplatedParent is { } templatedParent)
+            if (_property is not null &&
+                target is StyledElement { TemplatedParent: { } templatedParent })
             {
-                templatedParent.PropertyChanged -= OnTemplatedParentPropertyChanged;
+                templatedParent.RemovePropertyChangedObserver(_property, this);
             }
 
-            if (target is not null)
-            {
-                target.PropertyChanged -= OnTargetPropertyChanged;
-            }
+            target.RemovePropertyChangedObserver(StyledElement.TemplatedParentProperty, this);
+
+            if (WritesToSource && TargetProperty is { } targetProperty)
+                target.RemovePropertyChangedObserver(targetProperty, this);
         }
+    }
+
+    void IPropertyChangedObserver.OnPropertyChanged(AvaloniaObject sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        // The target and the templated parent can change the same property, so tell them apart by sender.
+        if (TryGetTarget(out var target) && ReferenceEquals(sender, target))
+            OnTargetPropertyChanged(e);
+        else if (e.Property == _property)
+            PublishValue();
     }
 
     internal override bool WriteValueToSource(object? value)
@@ -127,28 +145,22 @@ internal class TemplateBindingExpression : UntypedBindingExpressionBase
 
     private void OnTemplatedParentChanged()
     {
-        if (TryGetTemplatedParent(out var templatedParent))
-            templatedParent.PropertyChanged += OnTemplatedParentPropertyChanged;
+        if (_property is not null && TryGetTemplatedParent(out var templatedParent))
+            templatedParent.AddPropertyChangedObserver(_property, this);
 
         PublishValue();
     }
 
-    private void OnTemplatedParentPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
-    {
-        if (e.Property == _property)
-            PublishValue();
-    }
-
-    private void OnTargetPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    private void OnTargetPropertyChanged(AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property == StyledElement.TemplatedParentProperty)
         {
-            if (e.OldValue is AvaloniaObject oldValue)
-                oldValue.PropertyChanged -= OnTemplatedParentPropertyChanged;
+            if (_property is not null && e.OldValue is AvaloniaObject oldValue)
+                oldValue.RemovePropertyChangedObserver(_property, this);
 
             OnTemplatedParentChanged();
         }
-        else if (_mode is BindingMode.TwoWay or BindingMode.OneWayToSource && e.Property == TargetProperty)
+        else if (WritesToSource && e.Property == TargetProperty)
         {
             WriteValueToSource(e.NewValue);
         }
