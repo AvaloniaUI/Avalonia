@@ -1042,8 +1042,26 @@ namespace Avalonia.Controls
                 var clientSizeChanged = initialSize != ClientSize;
                 ClientSize = initialSize; // ClientSize is required for Measure and Arrange
 
+                var widthBeforeLayout = Width;
+                var heightBeforeLayout = Height;
+
                 // this will call ArrangeSetBounds
                 LayoutManager.ExecuteInitialLayoutPass();
+
+                // Keep Width/Height changed during the initial layout pass (e.g. in OnApplyTemplate),
+                // but don't override a size the platform has constrained.
+                minMax = new MinMax(this);
+                var widthChanged = !double.IsNaN(Width) && !Width.Equals(widthBeforeLayout);
+                var heightChanged = !double.IsNaN(Height) && !Height.Equals(heightBeforeLayout);
+                if (widthChanged || heightChanged)
+                {
+                    if (widthChanged)
+                        initialSize = initialSize.WithWidth(MathUtilities.Clamp(Width, minMax.MinWidth, minMax.MaxWidth));
+                    if (heightChanged)
+                        initialSize = initialSize.WithHeight(MathUtilities.Clamp(Height, minMax.MinHeight, minMax.MaxHeight));
+                    clientSizeChanged |= initialSize != ClientSize;
+                    ClientSize = initialSize;
+                }
 
                 if (SizeToContent.HasFlag(SizeToContent.Width))
                 {
