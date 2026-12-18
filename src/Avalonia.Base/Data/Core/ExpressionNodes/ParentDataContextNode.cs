@@ -1,4 +1,5 @@
 ﻿using System;
+using Avalonia.PropertyStore;
 
 namespace Avalonia.Data.Core.ExpressionNodes;
 
@@ -6,7 +7,7 @@ namespace Avalonia.Data.Core.ExpressionNodes;
 /// A node in an <see cref="BindingExpression"/> which selects the value of the visual
 /// parent's DataContext.
 /// </summary>
-internal sealed class ParentDataContextNode : DataContextNodeBase
+internal sealed class ParentDataContextNode : DataContextNodeBase, IPropertyChangedObserver
 {
     private static readonly AvaloniaObject s_unset = new();
     private AvaloniaObject? _parent = s_unset;
@@ -17,7 +18,7 @@ internal sealed class ParentDataContextNode : DataContextNodeBase
             return;
 
         if (source is AvaloniaObject newElement)
-            newElement.PropertyChanged += OnPropertyChanged;
+            newElement.AddPropertyChangedObserver(Visual.VisualParentProperty, this);
 
         if (source is Visual v)
             SetParent(v.GetValue(Visual.VisualParentProperty));
@@ -28,7 +29,7 @@ internal sealed class ParentDataContextNode : DataContextNodeBase
     protected override void Unsubscribe(object oldSource)
     {
         if (oldSource is AvaloniaObject oldElement)
-            oldElement.PropertyChanged -= OnPropertyChanged;
+            oldElement.RemovePropertyChangedObserver(Visual.VisualParentProperty, this);
     }
 
     private void SetParent(AvaloniaObject? parent)
@@ -41,7 +42,7 @@ internal sealed class ParentDataContextNode : DataContextNodeBase
 
         if (_parent is IDataContextProvider)
         {
-            _parent.PropertyChanged += OnParentPropertyChanged;
+            _parent.AddPropertyChangedObserver(StyledElement.DataContextProperty, this);
             SetValue(_parent.GetValue(StyledElement.DataContextProperty));
         }
         else
@@ -53,18 +54,14 @@ internal sealed class ParentDataContextNode : DataContextNodeBase
     private void Unsubscribe()
     {
         if (_parent is not null)
-            _parent.PropertyChanged -= OnParentPropertyChanged;
+            _parent.RemovePropertyChangedObserver(StyledElement.DataContextProperty, this);
     }
 
-    private void OnPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    void IPropertyChangedObserver.OnPropertyChanged(AvaloniaObject sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property == Visual.VisualParentProperty)
             SetParent(e.NewValue as AvaloniaObject);
-    }
-
-    private void OnParentPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
-    {
-        if (e.Property == StyledElement.DataContextProperty)
+        else
             SetValue(e.NewValue);
     }
 }

@@ -9,6 +9,7 @@ using Avalonia.Data.Core.ExpressionNodes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Logging;
+using Avalonia.PropertyStore;
 using Avalonia.Threading;
 using Avalonia.Utilities;
 
@@ -21,7 +22,7 @@ namespace Avalonia.Data.Core;
 /// A <see cref="BindingExpression"/> represents a untyped binding which has been
 /// instantiated on an object.
 /// </remarks>
-internal class BindingExpression : UntypedBindingExpressionBase, IDescription, IDisposable
+internal class BindingExpression : UntypedBindingExpressionBase, IDescription, IDisposable, IPropertyChangedObserver
 {
     private static readonly List<ExpressionNode> s_emptyExpressionNodes = new();
     private readonly WeakReference<object?>? _source;
@@ -389,7 +390,7 @@ internal class BindingExpression : UntypedBindingExpressionBase, IDescription, I
                 var trigger = UpdateSourceTrigger;
 
                 if (trigger is UpdateSourceTrigger.PropertyChanged)
-                    target.PropertyChanged += OnTargetPropertyChanged;
+                    target.AddPropertyChangedObserver(TargetProperty, this);
                 else if (trigger is UpdateSourceTrigger.LostFocus && target is IInputElement ie)
                     ie.LostFocus += OnTargetLostFocus;
             }
@@ -412,8 +413,8 @@ internal class BindingExpression : UntypedBindingExpressionBase, IDescription, I
         {
             var trigger = UpdateSourceTrigger;
 
-            if (trigger is UpdateSourceTrigger.PropertyChanged)
-                target.PropertyChanged -= OnTargetPropertyChanged;
+            if (trigger is UpdateSourceTrigger.PropertyChanged && TargetProperty is not null)
+                target.RemovePropertyChangedObserver(TargetProperty, this);
             else if (trigger is UpdateSourceTrigger.LostFocus && target is IInputElement ie)
                 ie.LostFocus -= OnTargetLostFocus;
         }
@@ -517,13 +518,11 @@ internal class BindingExpression : UntypedBindingExpressionBase, IDescription, I
         WriteTargetValueToSource();
     }
 
-    private void OnTargetPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    void IPropertyChangedObserver.OnPropertyChanged(AvaloniaObject sender, AvaloniaPropertyChangedEventArgs e)
     {
         Debug.Assert(_mode is BindingMode.TwoWay or BindingMode.OneWayToSource);
         Debug.Assert(UpdateSourceTrigger is UpdateSourceTrigger.PropertyChanged);
-
-        if (e.Property != TargetProperty)
-            return;
+        Debug.Assert(e.Property == TargetProperty);
 
         // Don't write a value that this binding has just published back to the source: the
         // converter may not round-trip it (#22673). This includes UnsetValue, for which the target

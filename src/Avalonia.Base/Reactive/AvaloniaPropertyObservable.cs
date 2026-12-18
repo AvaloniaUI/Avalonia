@@ -1,10 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
 using Avalonia.Data;
+using Avalonia.PropertyStore;
 
 namespace Avalonia.Reactive
 {
-    internal class AvaloniaPropertyObservable<TSource,TResult> : LightweightObservableBase<TResult>, IDescription
+    internal class AvaloniaPropertyObservable<TSource,TResult> : LightweightObservableBase<TResult>, IDescription, IPropertyChangedObserver
     {
         private readonly WeakReference<AvaloniaObject> _target;
         private readonly AvaloniaProperty _property;
@@ -31,29 +32,20 @@ namespace Avalonia.Reactive
                 {
                     var unconvertedValue = (TSource)target.GetValue(_property)!;
                     _value = converter(unconvertedValue);
-                    target.PropertyChanged += PropertyChanged_WithConversion;
                 }
                 else
                 {
                     _value = (TResult)target.GetValue(_property)!;
-                    target.PropertyChanged += PropertyChanged;
                 }
+
+                target.AddPropertyChangedObserver(_property, this);
             }
         }
 
         protected override void Deinitialize()
         {
             if (_target.TryGetTarget(out var target))
-            {
-                if (_converter is not null)
-                {
-                    target.PropertyChanged -= PropertyChanged_WithConversion;
-                }
-                else
-                {
-                    target.PropertyChanged -= PropertyChanged;
-                }
-            }
+                target.RemovePropertyChangedObserver(_property, this);
 
             _value = default;
         }
@@ -64,41 +56,35 @@ namespace Avalonia.Reactive
                 observer.OnNext(_value.Value);
         }
 
-        private void PropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+        void IPropertyChangedObserver.OnPropertyChanged(AvaloniaObject sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (e.Property == _property)
-            {
-                TResult newValue;
-
-                if (e is AvaloniaPropertyChangedEventArgs<TResult> typed)
-                {
-                    newValue = AvaloniaObjectExtensions.GetValue(e.Sender, typed.Property);
-                }
-                else
-                {
-                    newValue = (TResult)e.Sender.GetValue(e.Property)!;
-                }
-
-                PublishNewValue(newValue);
-            }
-        }
-
-        private void PropertyChanged_WithConversion(object? sender, AvaloniaPropertyChangedEventArgs e)
-        {
-            if (e.Property == _property)
+            if (_converter is { } converter)
             {
                 TSource newValueRaw;
 
                 if (e is AvaloniaPropertyChangedEventArgs<TSource> typed)
                 {
-                    newValueRaw = AvaloniaObjectExtensions.GetValue(e.Sender, typed.Property);
+                    newValueRaw = AvaloniaObjectExtensions.GetValue(sender, typed.Property);
                 }
                 else
                 {
-                    newValueRaw = (TSource)e.Sender.GetValue(e.Property)!;
+                    newValueRaw = (TSource)sender.GetValue(e.Property)!;
                 }
 
-                var newValue = _converter!(newValueRaw);
+                PublishNewValue(converter(newValueRaw));
+            }
+            else
+            {
+                TResult newValue;
+
+                if (e is AvaloniaPropertyChangedEventArgs<TResult> typed)
+                {
+                    newValue = AvaloniaObjectExtensions.GetValue(sender, typed.Property);
+                }
+                else
+                {
+                    newValue = (TResult)sender.GetValue(e.Property)!;
+                }
 
                 PublishNewValue(newValue);
             }

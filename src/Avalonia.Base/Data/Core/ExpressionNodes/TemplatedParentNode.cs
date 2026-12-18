@@ -1,9 +1,10 @@
 ﻿using System;
 using System.Text;
+using Avalonia.PropertyStore;
 
 namespace Avalonia.Data.Core.ExpressionNodes;
 
-internal sealed class TemplatedParentNode : SourceNode
+internal sealed class TemplatedParentNode : SourceNode, IPropertyChangedObserver
 {
     public override void BuildString(StringBuilder builder)
     {         
@@ -29,7 +30,7 @@ internal sealed class TemplatedParentNode : SourceNode
 
         if (source is StyledElement newElement)
         {
-            newElement.PropertyChanged += OnPropertyChanged;
+            newElement.AddPropertyChangedObserver(StyledElement.TemplatedParentProperty, this);
             SetValue(newElement.TemplatedParent);
         }
         else
@@ -41,12 +42,12 @@ internal sealed class TemplatedParentNode : SourceNode
     protected override void Unsubscribe(object oldSource)
     {
         if (oldSource is StyledElement oldElement)
-            oldElement.PropertyChanged -= OnPropertyChanged;
+            oldElement.RemovePropertyChangedObserver(StyledElement.TemplatedParentProperty, this);
     }
 
-    private void OnPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    void IPropertyChangedObserver.OnPropertyChanged(AvaloniaObject sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (sender == Source && e.Property == StyledElement.TemplatedParentProperty)
+        if (sender == Source)
             SetValue(e.NewValue);
     }
 }

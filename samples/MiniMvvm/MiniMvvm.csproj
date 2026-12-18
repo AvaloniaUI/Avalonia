@@ -9,7 +9,7 @@
   </ItemGroup>
   
   <ItemGroup>
-    <Compile Include="../../src/Avalonia.Base/Reactive/**/*.cs" Exclude="../../src/Avalonia.Base/Reactive/AnonymousObserver.cs" />
+    <Compile Include="../../src/Avalonia.Base/Reactive/**/*.cs" Exclude="../../src/Avalonia.Base/Reactive/AnonymousObserver.cs;../../src/Avalonia.Base/Reactive/AvaloniaProperty*.cs" />
   </ItemGroup>
   
 </Project>
