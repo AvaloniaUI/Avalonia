@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -10,6 +11,9 @@ namespace Avalonia.Media.Fonts
     internal class SystemFontCollection : FontCollectionBase
     {
         private readonly IFontManagerImpl _platformImpl;
+
+        // Whether the platform lists a family name.
+        private readonly ConcurrentDictionary<string, bool> _listedFamilyNames = new(StringComparer.OrdinalIgnoreCase);
 
         public SystemFontCollection(IFontManagerImpl platformImpl)
         {
@@ -60,7 +64,7 @@ namespace Avalonia.Media.Fonts
             var platformFamilyName = platformTypeface.FamilyName;
 
             if (!TryGetOrAddPlatformGlyphTypeface(platformTypeface, platformFamilyName, platformKey,
-                    out var platformGlyphTypeface))
+                    isCharacterMatch: false, out var platformGlyphTypeface))
             {
                 return false;
             }
@@ -98,7 +102,7 @@ namespace Avalonia.Media.Fonts
         /// is disposed, unless it is the very instance the cached glyph typeface holds.
         /// </remarks>
         private bool TryGetOrAddPlatformGlyphTypeface(IPlatformTypeface platformTypeface, string platformFamilyName,
-            FontCollectionKey platformKey,
+            FontCollectionKey platformKey, bool isCharacterMatch,
             [NotNullWhen(true)] out GlyphTypeface? glyphTypeface)
         {
             if (TryGetCached(platformFamilyName, platformKey, out glyphTypeface))
@@ -130,10 +134,32 @@ namespace Avalonia.Media.Fonts
                 return true;
             }
 
-            // The face's own family names, under which a synthetic variant of it is looked up.
-            TryAddGlyphTypeface(glyphTypeface, platformKey);
+            // The face's own family names, under which a synthetic variant of it is looked up. A face
+            // only character fallback reaches must not answer a request for a name the platform does
+            // not list, or text asking for that name would change its font once fallback found the face.
+            if (!isCharacterMatch || IsListed(glyphTypeface))
+            {
+                TryAddGlyphTypeface(glyphTypeface, platformKey);
+            }
 
             return true;
+        }
+
+        /// <summary>
+        /// Gets the name a face reports when the platform lists it, or else the name the platform lists
+        /// the face under. Android lists its fallback fonts under generated names only.
+        /// </summary>
+        private protected override string GetResolvableFamilyName(GlyphTypeface glyphTypeface)
+            => IsListed(glyphTypeface) ? glyphTypeface.FamilyName : glyphTypeface.PlatformTypeface.FamilyName;
+
+        private bool IsListed(GlyphTypeface glyphTypeface)
+        {
+            var platformFamilyName = glyphTypeface.PlatformTypeface.FamilyName;
+
+            return string.IsNullOrEmpty(platformFamilyName) ||
+                   string.Equals(glyphTypeface.FamilyName, platformFamilyName, StringComparison.OrdinalIgnoreCase) ||
+                   _listedFamilyNames.GetOrAdd(glyphTypeface.FamilyName,
+                       static (name, platform) => platform.TryGetFamilyTypefaces(name, out _), _platformImpl);
         }
 
         private bool TryGetCached(string familyName, FontCollectionKey key,
@@ -178,7 +204,7 @@ namespace Avalonia.Media.Fonts
             // Registered under the platform's key, so future lookups can short-circuit through
             // TryMatchCharacter's Tier C without re-invoking the platform.
             return TryGetOrAddPlatformGlyphTypeface(platformTypeface, platformTypeface.FamilyName, platformKey,
-                out glyphTypeface);
+                isCharacterMatch: true, out glyphTypeface);
         }
     }
 }
