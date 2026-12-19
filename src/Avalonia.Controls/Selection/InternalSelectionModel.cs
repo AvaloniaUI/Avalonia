@@ -196,6 +196,8 @@ namespace Avalonia.Controls.Selection
             {
                 --_ignoreModelChanges;
             }
+
+            SyncToEmptySelectedItems();
         }
 
         private void SubscribeToSelectedItems()
@@ -264,6 +266,16 @@ namespace Avalonia.Controls.Selection
             {
                 --_ignoreModelChanges;
                 _isResetting = false;
+                SyncToEmptySelectedItems();
+            }
+        }
+
+        private void SyncToEmptySelectedItems()
+        {
+            // A LostSelection handler can select an item while model changes are ignored.
+            if (!IsSourceCollectionChanging && _writableSelectedItems?.Count == 0 && Count > 0)
+            {
+                SyncToSelectedItems();
             }
         }
 

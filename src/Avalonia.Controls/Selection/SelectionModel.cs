@@ -174,6 +174,8 @@ namespace Avalonia.Controls.Selection
             }
         }
 
+        private protected bool IsSourceCollectionChanging => _isSourceCollectionChanging;
+
         IEnumerable? ISelectionModel.Source 
         {
             get => Source;
@@ -220,7 +222,13 @@ namespace Avalonia.Controls.Selection
         {
             EndCommittedOperation();
             _operation ??= new Operation(this);
-            _operation.SkipLostSelection = false;
+
+            // A nested batch update inherits SkipLostSelection.
+            if (_operation.UpdateCount == 0)
+            {
+                _operation.SkipLostSelection = false;
+            }
+
             ++_operation.UpdateCount;
         }
 

@@ -2765,6 +2765,83 @@ namespace Avalonia.Controls.UnitTests.Primitives
             Assert.Equal(0, target.SelectedIndex);
         }
 
+        [Fact]
+        public void Changing_ItemsSource_With_AlwaysSelected_Raises_SelectionChanged_With_Items_Of_New_Source()
+        {
+            var target = new ListBox
+            {
+                ItemsSource = new[] { "foo", "bar", "baz" },
+                SelectionMode = SelectionMode.AlwaysSelected,
+                Template = Template(),
+            };
+            var removed = new List<object?>();
+            var added = new List<object?>();
+
+            target.SelectedIndex = 1;
+            target.SelectionChanged += (s, e) =>
+            {
+                removed.AddRange(e.RemovedItems.Cast<object?>());
+                added.AddRange(e.AddedItems.Cast<object?>());
+            };
+
+            target.ItemsSource = new[] { "qux", "quux" };
+
+            Assert.Equal(new[] { "bar" }, removed);
+            Assert.Equal(new[] { "qux" }, added);
+        }
+
+        [Fact]
+        public void Changing_ItemsSource_With_AlwaysSelected_Updates_SelectedItems()
+        {
+            var target = new ListBox
+            {
+                ItemsSource = new[] { "foo", "bar", "baz" },
+                SelectionMode = SelectionMode.AlwaysSelected,
+                Template = Template(),
+            };
+
+            target.SelectedIndex = 1;
+            target.ItemsSource = new[] { "qux", "quux" };
+
+            Assert.Equal("qux", target.SelectedItem);
+            Assert.Equal(new[] { "qux" }, target.SelectedItems!.Cast<object>());
+        }
+
+        [Fact]
+        public void Resetting_ItemsSource_With_AlwaysSelected_Updates_SelectedItems()
+        {
+            var items = new ResettingCollection(3);
+            var target = new ListBox
+            {
+                ItemsSource = items,
+                SelectionMode = SelectionMode.AlwaysSelected,
+                Template = Template(),
+            };
+
+            target.SelectedIndex = 1;
+            items.Reset(new[] { "qux", "quux" });
+
+            Assert.NotNull(target.SelectedItem);
+            Assert.Equal(new[] { target.SelectedItem }, target.SelectedItems!.Cast<object>());
+        }
+
+        [Fact]
+        public void Setting_SelectedItems_With_AlwaysSelected_Updates_SelectedItems()
+        {
+            var target = new ListBox
+            {
+                ItemsSource = new[] { "foo", "bar", "baz" },
+                SelectionMode = SelectionMode.AlwaysSelected,
+                Template = Template(),
+            };
+
+            target.SelectedIndex = 1;
+            target.SelectedItems = new AvaloniaList<object> { "qux" };
+
+            Assert.Equal("foo", target.SelectedItem);
+            Assert.Equal(new[] { "foo" }, target.SelectedItems.Cast<object>());
+        }
+
         [Theory]
         [MemberData(nameof(GetSelectionFieldPermutationParameters))]
         public void SelectedItem_And_Selection_Properties_Work_In_Any_Order_When_Initializing(SelectionField[] fields)

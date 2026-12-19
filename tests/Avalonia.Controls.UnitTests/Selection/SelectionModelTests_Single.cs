@@ -1734,6 +1734,27 @@ namespace Avalonia.Controls.UnitTests.Selection
             }
 
             [Fact]
+            public void LostSelection_Not_Called_With_Old_Source_When_Changing_To_New_Source()
+            {
+                var target = CreateTarget();
+                var data = (AvaloniaList<string>)target.Source!;
+                var raised = 0;
+
+                target.SelectedIndex = 1;
+                target.LostSelection += (s, e) =>
+                {
+                    if (target.Source == data)
+                    {
+                        ++raised;
+                    }
+                };
+
+                target.Source = new[] { "qux", "quux" };
+
+                Assert.Equal(0, raised);
+            }
+
+            [Fact]
             public void LostSelection_Is_Called_When_Source_Changed_While_CollectionChange_In_Progress()
             {
                 // Issue #12733.
