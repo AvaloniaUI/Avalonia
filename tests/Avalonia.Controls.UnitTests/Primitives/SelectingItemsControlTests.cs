@@ -1333,6 +1333,66 @@ namespace Avalonia.Controls.UnitTests.Primitives
         }
 
         [Fact]
+        public void Setting_SelectedIndex_In_PropertyChanged_Handler_Should_Raise_PropertyChanged_Events()
+        {
+            var target = new SelectingItemsControl
+            {
+                ItemsSource = new[] { "foo", "bar", "baz" },
+                Template = Template(),
+            };
+
+            var raised = new List<(object?, object?)>();
+
+            target.PropertyChanged += (s, e) =>
+            {
+                if (e.Property == SelectingItemsControl.SelectedIndexProperty)
+                {
+                    raised.Add((e.OldValue, e.NewValue));
+
+                    if (raised.Count == 1)
+                    {
+                        target.SelectedIndex = 2;
+                    }
+                }
+            };
+
+            target.SelectedIndex = 1;
+            target.SelectedIndex = 1;
+
+            Assert.Equal(new (object?, object?)[] { (-1, 1), (1, 2), (2, 1) }, raised);
+        }
+
+        [Fact]
+        public void Setting_SelectedItem_In_PropertyChanged_Handler_Should_Raise_PropertyChanged_Events()
+        {
+            var target = new SelectingItemsControl
+            {
+                ItemsSource = new[] { "foo", "bar", "baz" },
+                Template = Template(),
+            };
+
+            var raised = new List<(object?, object?)>();
+
+            target.PropertyChanged += (s, e) =>
+            {
+                if (e.Property == SelectingItemsControl.SelectedItemProperty)
+                {
+                    raised.Add((e.OldValue, e.NewValue));
+
+                    if (raised.Count == 1)
+                    {
+                        target.SelectedItem = "baz";
+                    }
+                }
+            };
+
+            target.SelectedItem = "bar";
+            target.SelectedItem = "bar";
+
+            Assert.Equal(new (object?, object?)[] { (null, "bar"), ("bar", "baz"), ("baz", "bar") }, raised);
+        }
+
+        [Fact]
         public void Order_Of_Setting_Items_And_SelectedIndex_During_Initialization_Should_Not_Matter()
         {
             using var app = Start();
@@ -2333,6 +2393,61 @@ namespace Avalonia.Controls.UnitTests.Primitives
                     Assert.Same(oldValue, e.OldValue);
                     Assert.Null(e.NewValue);
                     ++raised;
+                }
+            };
+
+            target.Selection = new SelectionModel<int>();
+
+            Assert.Equal(1, raised);
+        }
+
+        [Fact]
+        public void Setting_SelectedItems_In_PropertyChanged_Handler_Should_Raise_PropertyChanged_Events()
+        {
+            var target = new ListBox
+            {
+                ItemsSource = new[] { "foo", "bar", "baz" },
+            };
+
+            var first = new AvaloniaList<object> { "foo" };
+            var second = new AvaloniaList<object> { "bar" };
+            var raised = new List<(object?, object?)>();
+
+            target.PropertyChanged += (s, e) =>
+            {
+                if (e.Property == ListBox.SelectedItemsProperty)
+                {
+                    raised.Add((e.OldValue, e.NewValue));
+
+                    if (raised.Count == 1)
+                    {
+                        target.SelectedItems = second;
+                    }
+                }
+            };
+
+            target.SelectedItems = first;
+            target.SelectedItems = first;
+
+            Assert.Equal(new (object?, object?)[] { (null, first), (first, second), (second, first) }, raised);
+        }
+
+        [Fact]
+        public void Setting_Selection_In_SelectedItems_PropertyChanged_Handler_Should_Raise_PropertyChanged_Once()
+        {
+            var target = new ListBox
+            {
+                ItemsSource = new[] { "foo", "bar", "baz" },
+            };
+
+            var raised = 0;
+            _ = target.SelectedItems;
+
+            target.PropertyChanged += (s, e) =>
+            {
+                if (e.Property == ListBox.SelectedItemsProperty && ++raised == 1)
+                {
+                    target.Selection = new SelectionModel<int>();
                 }
             };
 

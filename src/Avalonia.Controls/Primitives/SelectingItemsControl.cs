@@ -359,8 +359,8 @@ namespace Avalonia.Controls.Primitives
                     _oldSelectedItems.TryGetTarget(out var oldSelectedItems);
                     if (oldSelectedItems != selectedItems)
                     {
-                        RaisePropertyChanged(SelectedItemsProperty, oldSelectedItems, selectedItems);
                         _oldSelectedItems.SetTarget(selectedItems);
+                        RaisePropertyChanged(SelectedItemsProperty, oldSelectedItems, selectedItems);
                     }
                 }
             }
@@ -1001,8 +1001,8 @@ namespace Avalonia.Controls.Primitives
                 var oldSelectedIndex = _oldSelectedIndex;
                 if (_oldSelectedIndex != selectedIndex)
                 {
-                    RaisePropertyChanged(SelectedIndexProperty, oldSelectedIndex, selectedIndex);
                     _oldSelectedIndex = selectedIndex;
+                    RaisePropertyChanged(SelectedIndexProperty, oldSelectedIndex, selectedIndex);
                 }
             }
             else if (e.PropertyName == nameof(ISelectionModel.SelectedItem))
@@ -1011,8 +1011,8 @@ namespace Avalonia.Controls.Primitives
                 var oldSelectedItem = _oldSelectedItem.Target;
                 if (selectedItem != oldSelectedItem)
                 {
-                    RaisePropertyChanged(SelectedItemProperty, oldSelectedItem, selectedItem);
                     _oldSelectedItem.Target = selectedItem;
+                    RaisePropertyChanged(SelectedItemProperty, oldSelectedItem, selectedItem);
                 }
             }
             else if (e.PropertyName == nameof(InternalSelectionModel.WritableSelectedItems))
@@ -1021,8 +1021,8 @@ namespace Avalonia.Controls.Primitives
                 if (oldSelectedItems != (Selection as InternalSelectionModel)?.SelectedItems)
                 {
                     var selectedItems = SelectedItems;
-                    RaisePropertyChanged(SelectedItemsProperty, oldSelectedItems, selectedItems);
                     _oldSelectedItems.SetTarget(selectedItems);
+                    RaisePropertyChanged(SelectedItemsProperty, oldSelectedItems, selectedItems);
                 }
             }
             else if (e.PropertyName == nameof(ISelectionModel.Source))
