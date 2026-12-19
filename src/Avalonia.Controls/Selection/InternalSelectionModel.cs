@@ -64,6 +64,8 @@ namespace Avalonia.Controls.Selection
 
         internal void Update(IEnumerable? source, Optional<IList?> selectedItems)
         {
+            EndCommittedOperation();
+
             var previousSource = Source;
             var previousWritableSelectedItems = _writableSelectedItems;
 

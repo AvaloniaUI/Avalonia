@@ -323,6 +323,49 @@ namespace Avalonia.Controls.UnitTests.Selection
 
                 Assert.Equal(-1, target.SelectedIndex);
             }
+
+            [Fact]
+            public void Changing_Source_In_SelectedItem_Change_Handler_Raises_SelectionChanged_For_Old_Source_First()
+            {
+                var target = CreateTarget();
+                var raised = 0;
+
+                target.SelectedIndex = 2;
+
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedItem) && target.SelectedItem == "foo")
+                    {
+                        target.Source = new[] { "qux" };
+                    }
+                };
+
+                target.SelectionChanged += (s, e) =>
+                {
+                    if (raised == 0)
+                    {
+                        Assert.Equal(new[] { 2 }, e.DeselectedIndexes);
+                        Assert.Equal(new string?[] { "baz" }, e.DeselectedItems);
+                        Assert.Equal(new[] { 0 }, e.SelectedIndexes);
+                        Assert.Equal(new string?[] { "foo" }, e.SelectedItems);
+                    }
+                    else
+                    {
+                        Assert.Equal(new[] { 0 }, e.DeselectedIndexes);
+                        Assert.Equal(new string?[] { "foo" }, e.DeselectedItems);
+                        Assert.Empty(e.SelectedIndexes);
+                        Assert.Empty(e.SelectedItems);
+                    }
+
+                    ++raised;
+                };
+
+                target.SelectedIndex = 0;
+
+                Assert.Equal(2, raised);
+                Assert.Equal(-1, target.SelectedIndex);
+                Assert.Null(target.SelectedItem);
+            }
         }
 
         public class SelectedIndex : ScopedTestBase
@@ -1271,6 +1314,104 @@ namespace Avalonia.Controls.UnitTests.Selection
 
                 target.Select(1);
                 Assert.Equal(1, raised);
+            }
+
+            [Fact]
+            public void Removing_Item_In_SelectedIndex_Change_Handler_Raises_SelectionChanged_With_Selected_Item()
+            {
+                var target = CreateTarget();
+                var data = (AvaloniaList<string>)target.Source!;
+                var raised = 0;
+
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedIndex) && data.Count == 3)
+                    {
+                        data.RemoveAt(0);
+                    }
+                };
+
+                target.SelectionChanged += (s, e) =>
+                {
+                    Assert.Empty(e.DeselectedItems);
+                    Assert.Equal(new string?[] { "baz" }, e.SelectedItems);
+                    ++raised;
+                };
+
+                target.SelectedIndex = 2;
+
+                Assert.Equal(1, raised);
+                Assert.Equal(1, target.SelectedIndex);
+                Assert.Equal("baz", target.SelectedItem);
+            }
+
+            [Fact]
+            public void Removing_Deselected_Item_In_SelectedIndex_Change_Handler_Raises_SelectionChanged_With_Deselected_Item()
+            {
+                var target = CreateTarget();
+                var data = (AvaloniaList<string>)target.Source!;
+                var raised = 0;
+
+                target.SelectedIndex = 2;
+
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedIndex) && data.Count == 3)
+                    {
+                        data.RemoveAt(2);
+                    }
+                };
+
+                target.SelectionChanged += (s, e) =>
+                {
+                    Assert.Equal(new string?[] { "baz" }, e.DeselectedItems);
+                    Assert.Equal(new string?[] { "foo" }, e.SelectedItems);
+                    ++raised;
+                };
+
+                target.SelectedIndex = 0;
+
+                Assert.Equal(1, raised);
+                Assert.Equal(0, target.SelectedIndex);
+                Assert.Equal("foo", target.SelectedItem);
+            }
+
+            [Fact]
+            public void Removing_Selected_Item_In_SelectedIndex_Change_Handler_Raises_SelectionChanged_In_Order()
+            {
+                var target = CreateTarget();
+                var data = (AvaloniaList<string>)target.Source!;
+                var raised = 0;
+
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedIndex) && target.SelectedIndex == 2)
+                    {
+                        data.RemoveAt(2);
+                    }
+                };
+
+                target.SelectionChanged += (s, e) =>
+                {
+                    if (raised == 0)
+                    {
+                        Assert.Empty(e.DeselectedItems);
+                        Assert.Equal(new string?[] { "baz" }, e.SelectedItems);
+                    }
+                    else
+                    {
+                        Assert.Equal(new string?[] { "baz" }, e.DeselectedItems);
+                        Assert.Empty(e.SelectedItems);
+                    }
+
+                    ++raised;
+                };
+
+                target.SelectedIndex = 2;
+
+                Assert.Equal(2, raised);
+                Assert.Equal(-1, target.SelectedIndex);
+                Assert.Null(target.SelectedItem);
             }
         }
 

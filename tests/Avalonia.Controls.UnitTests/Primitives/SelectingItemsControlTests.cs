@@ -1153,6 +1153,99 @@ namespace Avalonia.Controls.UnitTests.Primitives
         }
 
         [Fact]
+        public void Changing_ItemsSource_In_SelectedItem_Change_Handler_Does_Not_Throw()
+        {
+            var target = new ListBox
+            {
+                ItemsSource = new[] { "foo", "bar", "baz", "qux" },
+                SelectedIndex = 3,
+            };
+
+            target.PropertyChanged += (s, e) =>
+            {
+                if (e.Property == ListBox.SelectedItemProperty && Equals(e.NewValue, "foo"))
+                {
+                    target.ItemsSource = Array.Empty<string>();
+                }
+            };
+
+            target.SelectedIndex = 0;
+
+            Assert.Equal(-1, target.SelectedIndex);
+            Assert.Null(target.SelectedItem);
+            Assert.Empty(target.SelectedItems!);
+        }
+
+        [Fact]
+        public void Changing_ItemsSource_From_SelectedItem_Binding_Selects_Item_In_New_Source()
+        {
+            var vm = new SelectionViewModel();
+            var target = new ListBox
+            {
+                DataContext = vm,
+                ItemsSource = new[] { "foo", "bar", "baz", "qux" },
+                [!ListBox.SelectedItemProperty] = new Binding(nameof(vm.SelectedItem)),
+            };
+            var raised = 0;
+
+            target.SelectedIndex = 3;
+
+            vm.PropertyChanged += (s, e) =>
+            {
+                if (e.PropertyName == nameof(vm.SelectedItem) && Equals(vm.SelectedItem, "foo") && raised++ == 0)
+                {
+                    target.ItemsSource = new[] { "quux", "foo" };
+                }
+            };
+
+            target.SelectedIndex = 0;
+
+            Assert.Equal(1, target.SelectedIndex);
+            Assert.Equal("foo", target.SelectedItem);
+            Assert.Equal("foo", vm.SelectedItem);
+            Assert.Equal(new[] { "foo" }, target.SelectedItems);
+        }
+
+        [Fact]
+        public void Removing_Selected_Item_In_SelectedItem_Change_Handler_Raises_SelectionChanged_In_Order()
+        {
+            var items = new ObservableCollection<string> { "foo", "bar", "baz" };
+            var target = new ListBox { ItemsSource = items };
+            var raised = 0;
+
+            target.PropertyChanged += (s, e) =>
+            {
+                if (e.Property == ListBox.SelectedItemProperty && Equals(e.NewValue, "baz"))
+                {
+                    items.Remove("baz");
+                }
+            };
+
+            target.SelectionChanged += (s, e) =>
+            {
+                if (raised == 0)
+                {
+                    Assert.Empty(e.RemovedItems);
+                    Assert.Equal(new[] { "baz" }, e.AddedItems);
+                }
+                else
+                {
+                    Assert.Equal(new[] { "baz" }, e.RemovedItems);
+                    Assert.Empty(e.AddedItems);
+                }
+
+                ++raised;
+            };
+
+            target.SelectedIndex = 2;
+
+            Assert.Equal(2, raised);
+            Assert.Equal(-1, target.SelectedIndex);
+            Assert.Null(target.SelectedItem);
+            Assert.Empty(target.SelectedItems!);
+        }
+
+        [Fact]
         public void Setting_SelectedIndex_Should_Raise_PropertyChanged_Events()
         {
             var items = new ObservableCollection<string> { "foo", "bar", "baz" };

@@ -209,6 +209,50 @@ namespace Avalonia.Controls.UnitTests.Selection
                 Assert.Equal(1, selectedItemRaised);
                 Assert.Equal(1, selectedItemsRaised);
             }
+
+            [Fact]
+            public void Changing_Source_In_SelectedItem_Change_Handler_Raises_SelectionChanged_For_Old_Source_First()
+            {
+                var target = CreateTarget();
+                var raised = 0;
+
+                target.Select(2);
+                target.Select(3);
+
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedItem) && target.SelectedItem == "foo")
+                    {
+                        target.Source = new[] { "quux" };
+                    }
+                };
+
+                target.SelectionChanged += (s, e) =>
+                {
+                    if (raised == 0)
+                    {
+                        Assert.Equal(new[] { 2, 3 }, e.DeselectedIndexes);
+                        Assert.Equal(new string?[] { "baz", "qux" }, e.DeselectedItems);
+                        Assert.Equal(new[] { 0 }, e.SelectedIndexes);
+                        Assert.Equal(new string?[] { "foo" }, e.SelectedItems);
+                    }
+                    else
+                    {
+                        Assert.Equal(new[] { 0 }, e.DeselectedIndexes);
+                        Assert.Equal(new string?[] { "foo" }, e.DeselectedItems);
+                        Assert.Empty(e.SelectedIndexes);
+                        Assert.Empty(e.SelectedItems);
+                    }
+
+                    ++raised;
+                };
+
+                target.SelectedIndex = 0;
+
+                Assert.Equal(2, raised);
+                Assert.Equal(-1, target.SelectedIndex);
+                Assert.Empty(target.SelectedIndexes);
+            }
         }
 
         public class SelectedIndex : ScopedTestBase
