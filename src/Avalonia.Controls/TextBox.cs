@@ -1591,17 +1591,16 @@ namespace Avalonia.Controls
                 switch (e.Key)
                 {
                     case Key.Left:
-                        selection = DetectSelection();
-                        MoveHorizontal(-1, hasWholeWordModifiers, selection, true);
-                        if (caretIndex != _presenter.CaretIndex)
-                        {
-                            movement = true;
-                        }
-                        break;
-
                     case Key.Right:
                         selection = DetectSelection();
-                        MoveHorizontal(1, hasWholeWordModifiers, selection, true);
+                        var direction = e.Key == Key.Left ? -1 : 1;
+                        // TextPresenter already handles RTL for character movement. Word deletion stays logical.
+                        if (hasWholeWordModifiers && _presenter.FlowDirection == FlowDirection.RightToLeft)
+                        {
+                            direction = -direction;
+                        }
+
+                        MoveHorizontal(direction, hasWholeWordModifiers, selection, true);
                         if (caretIndex != _presenter.CaretIndex)
                         {
                             movement = true;
