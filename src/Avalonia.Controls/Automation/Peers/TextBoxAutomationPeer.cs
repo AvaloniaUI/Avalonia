@@ -21,6 +21,20 @@ namespace Avalonia.Automation.Peers
             return AutomationControlType.Edit;
         }
 
+        protected override string GetClassNameCore() => "TextBox";
+
+        protected override string? GetHelpTextCore() => GetHelpTextForMultiline(Owner.AcceptsReturn || Owner.AcceptsTab);
+
+        internal string? GetHelpTextForMultiline(bool multiline)
+        {
+            var helpText = base.GetHelpTextCore();
+            if (!multiline)
+                return helpText;
+
+            // UIA has no IsMultiline property; expose the extra state through HelpText.
+            return string.IsNullOrWhiteSpace(helpText) ? "Multiline" : $"{helpText} Multiline";
+        }
+
         protected override string? GetPlaceholderTextCore() => Owner.PlaceholderText;
 
         protected override bool IsPasswordCore() => IsMasked(Owner.PasswordChar, Owner.RevealPassword);
