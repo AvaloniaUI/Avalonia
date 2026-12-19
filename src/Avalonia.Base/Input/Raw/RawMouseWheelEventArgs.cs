@@ -19,6 +19,11 @@ namespace Avalonia.Input.Raw
         public Vector Delta { get; private set; }
 
         /// <summary>
+        /// Gets the raw delta, exactly as it was reported by the platform.
+        /// </summary>
+        public PointerWheelPlatformDeltaInfo PlatformDeltaInfo { get; init; }
+
+        /// <summary>
         /// Gets the phase of the scroll gesture, or of its inertial part if <see cref="IsInertial"/> is true.
         /// </summary>
         public RawPointerGesturePhase Phase { get; init; }
