@@ -1541,6 +1541,26 @@ namespace Avalonia.Controls.UnitTests
             Assert.Equal("Read our  and ", name);
         }
 
+        [Fact]
+        public void Automation_Name_Should_Update_When_Content_Changes()
+        {
+            var run = new Run("Hello");
+            var target = new TextBlock { Inlines = new InlineCollection { run } };
+            var peer = ControlAutomationPeer.CreatePeerForElement(target);
+
+            Assert.Equal("Hello", peer.GetName());
+
+            run.Text = "Bye";
+            Assert.Equal("Bye", peer.GetName());
+
+            target.Inlines!.Add(new InlineUIContainer(new Button()));
+            target.Inlines.Add(new Run("!"));
+            Assert.Equal("Bye!", peer.GetName());
+
+            target.Text = "Plain";
+            Assert.Equal("Plain", peer.GetName());
+        }
+
         private static Button CreateTemplatedChild() => new Button
         {
             Template = new FuncControlTemplate<Button>((_, _) => new Border { Width = 20, Height = 10 })
