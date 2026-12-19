@@ -179,6 +179,14 @@ namespace Avalonia.Controls
                 }
             }
 
+            if (!LastChildFill || Children.Count == 0 || !Children[Children.Count - 1].IsVisible)
+            {
+                if (horizontalSpacing)
+                    accumulatedWidth -= HorizontalSpacing;
+                if (verticalSpacing)
+                    accumulatedHeight -= VerticalSpacing;
+            }
+
             if (LastChildFill && Children.Count > 0)
             {
                 var child = Children[Children.Count - 1];
@@ -192,13 +200,6 @@ namespace Avalonia.Controls
                 parentWidth = Math.Max(parentWidth, accumulatedWidth + childDesiredSize.Width);
                 accumulatedHeight += childDesiredSize.Height;
                 accumulatedWidth += childDesiredSize.Width;
-            }
-            else
-            {
-                if (horizontalSpacing)
-                    accumulatedWidth -= HorizontalSpacing;
-                if (verticalSpacing)
-                    accumulatedHeight -= VerticalSpacing;
             }
 
             // Make sure the final accumulated size is reflected in parentSize.
