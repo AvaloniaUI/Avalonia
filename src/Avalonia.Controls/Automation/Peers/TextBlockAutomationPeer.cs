@@ -4,6 +4,9 @@ namespace Avalonia.Automation.Peers
 {
     public class TextBlockAutomationPeer : ControlAutomationPeer
     {
+        private string? _name;
+        private int _nameVersion = -1;
+
         public TextBlockAutomationPeer(TextBlock owner)
             : base(owner)
         {
@@ -26,7 +29,17 @@ namespace Avalonia.Automation.Peers
             return AutomationControlType.Text;
         }
 
-        protected override string? GetNameCore() => Owner.Inlines?.Text ?? Owner.Text;
+        // Inlines.Text holds U+FFFC for each embedded control, to match the text layout offsets.
+        protected override string? GetNameCore()
+        {
+            if (_nameVersion != Owner.ContentVersion)
+            {
+                _name = (Owner.Inlines?.Text ?? Owner.Text)?.Replace("\uFFFC", null);
+                _nameVersion = Owner.ContentVersion;
+            }
+
+            return _name;
+        }
 
         protected override bool IsControlElementCore()
         {
