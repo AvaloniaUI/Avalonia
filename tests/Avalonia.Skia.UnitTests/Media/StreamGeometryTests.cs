@@ -60,6 +60,16 @@ public sealed class StreamGeometryTests
     }
 
     [Fact]
+    public void ContourLength_Should_Include_All_Figures()
+    {
+        using var app = Start();
+
+        var geometry = Geometry.Parse("M 0,0 L 10,0 M 0,10 L 20,10");
+
+        Assert.Equal(30, geometry.ContourLength, 3);
+    }
+
+    [Fact]
     public void Open_Should_Not_Affect_Clone()
     {
         using var app = Start();
