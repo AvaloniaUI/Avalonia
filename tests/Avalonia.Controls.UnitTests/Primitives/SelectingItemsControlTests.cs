@@ -2455,6 +2455,43 @@ namespace Avalonia.Controls.UnitTests.Primitives
             Assert.Equal(new[] { "bar" }, target.SelectedItems);
         }
 
+        [Theory]
+        [InlineData(SelectionMode.Single)]
+        [InlineData(SelectionMode.Multiple)]
+        [InlineData(SelectionMode.Single | SelectionMode.AlwaysSelected)]
+        public void Changing_DataContext_Selects_Bound_SelectedItems_Of_New_DataContext(SelectionMode mode)
+        {
+            using var _ = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+
+            var previous = new SelectionViewModel
+            {
+                Items = { "foo", "bar", "baz" },
+                SelectedItems = { "bar" },
+            };
+            var next = new SelectionViewModel
+            {
+                Items = { "qux", "bar" },
+                SelectedItems = { "bar" },
+            };
+            var target = new ListBox
+            {
+                SelectionMode = mode,
+                [!ListBox.ItemsSourceProperty] = new Binding("Items"),
+                [!ListBox.SelectedItemsProperty] = new Binding("SelectedItems"),
+                DataContext = previous,
+            };
+
+            Prepare(target);
+            target.DataContext = next;
+
+            Assert.Equal(1, target.SelectedIndex);
+            Assert.Equal(new[] { 1 }, target.Selection.SelectedIndexes);
+            Assert.Equal("bar", target.SelectedItem);
+            Assert.Equal("bar", target.SelectedValue);
+            Assert.Equal(new[] { "bar" }, next.SelectedItems);
+            Assert.Equal(new[] { "bar" }, previous.SelectedItems);
+        }
+
         [Fact]
         public void Preserves_SelectedItem_When_Items_Changed()
         {

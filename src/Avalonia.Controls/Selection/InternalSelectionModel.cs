@@ -88,8 +88,21 @@ namespace Avalonia.Controls.Selection
             // the source and WritableSelectedItems are updated.
             if (previousWritableSelectedItems != _writableSelectedItems)
             {
-                base.OnSourceCollectionChangeFinished();
                 SyncFromSelectedItems();
+
+                // The items that the previous source deselects stay in the new SelectedItems.
+                ++_ignoreModelChanges;
+
+                try
+                {
+                    base.OnSourceCollectionChangeFinished();
+                }
+                finally
+                {
+                    --_ignoreModelChanges;
+                }
+
+                SyncToEmptySelectedItems();
             }
             else if (previousSource != Source)
             {
