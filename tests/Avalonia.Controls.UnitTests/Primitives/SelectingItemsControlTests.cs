@@ -918,6 +918,37 @@ namespace Avalonia.Controls.UnitTests.Primitives
         }
 
         [Fact]
+        public void Resetting_Items_Collection_Twice_Should_Raise_SelectionChanged_Once()
+        {
+            var items = new ObservableCollection<Item>
+            {
+                new Item(),
+                new Item(),
+            };
+
+            var target = new SelectingItemsControl
+            {
+                ItemsSource = items,
+                Template = Template(),
+            };
+
+            Prepare(target);
+            target.SelectedIndex = 1;
+
+            var selectedItem = items[1];
+
+            var receivedArgs = new List<SelectionChangedEventArgs>();
+            target.SelectionChanged += (_, args) => receivedArgs.Add(args);
+
+            items.Clear();
+            items.Add(new Item());
+            items.Clear();
+
+            Assert.Single(receivedArgs);
+            Assert.Equal(new[] { selectedItem }, receivedArgs[0].RemovedItems);
+        }
+
+        [Fact]
         public void Resetting_Items_To_Empty_With_Multiple_Selection_Should_Raise_SelectionChanged()
         {
             var items = new ObservableCollection<Item>

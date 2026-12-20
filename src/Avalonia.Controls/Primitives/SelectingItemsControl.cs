@@ -1083,6 +1083,9 @@ namespace Avalonia.Controls.Primitives
         {
             if (_selectedItemsBeforeReset?.Length > 0)
             {
+                // A Reset skips OnSelectionModelSelectionChanged: apply its updates here.
+                _selectedItemsSnapshot.Clear();
+                UpdateSelectedValueFromItem();
                 RaiseSelectionChanged(_selectedItemsBeforeReset, Array.Empty<object?>());
             }
 
