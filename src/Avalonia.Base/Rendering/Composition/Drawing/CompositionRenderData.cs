@@ -12,6 +12,7 @@ internal class CompositionRenderData : ICompositorSerializable, IDisposable
     private readonly RenderDataStream _stream;
     private PooledInlineList<ICompositionRenderResource> _resources;
     private bool _itemsSent;
+    private bool _hasClientGeometries;
 
     public CompositionRenderData(Compositor compositor, RenderDataStream stream)
     {
@@ -47,7 +48,28 @@ internal class CompositionRenderData : ICompositorSerializable, IDisposable
         _itemsSent = true;
     }
 
-    public bool HitTest(Point pt) => _stream.HitTest(pt);
+    public bool HitTest(Point pt)
+    {
+        EnsureClientGeometries();
+        return _stream.HitTest(pt);
+    }
 
-    public IntersectionResult HitTest(Geometry geometry) => _stream.HitTest(geometry);
+    public IntersectionResult HitTest(Geometry geometry)
+    {
+        EnsureClientGeometries();
+        return _stream.HitTest(geometry);
+    }
+
+    // The stream refers to the server geometries, which get their shape when the render thread applies the commit.
+    // Hit testing runs on the UI thread and can't wait for that, so it uses the geometries that were drawn.
+    private void EnsureClientGeometries()
+    {
+        if (_hasClientGeometries)
+            return;
+        _hasClientGeometries = true;
+
+        foreach (var resource in _resources)
+            if (resource is Geometry geometry)
+                _stream.SetClientGeometry(geometry.GetServer(_compositor)!, geometry);
+    }
 }
