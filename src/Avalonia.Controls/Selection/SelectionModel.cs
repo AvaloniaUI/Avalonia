@@ -818,27 +818,24 @@ namespace Avalonia.Controls.Selection
             }
         }
 
-        private static T?[]? CopyItems(IReadOnlyList<IndexRange>? ranges, ItemsSourceView<T>? items)
+        private static IReadOnlyList<T?>? CopyItems(IReadOnlyList<IndexRange>? ranges, ItemsSourceView<T>? items)
         {
-            if (ranges is null)
+            // Without a source, a range can be unbounded: keep it lazy.
+            if (ranges is null || items is null)
             {
-                return null;
+                return SelectedItems<T>.Create(ranges, items);
             }
 
             var result = new T?[IndexRange.GetCount(ranges)];
+            var i = 0;
 
-            if (items is not null)
+            for (var r = 0; r < ranges.Count; ++r)
             {
-                var i = 0;
+                var range = ranges[r];
 
-                for (var r = 0; r < ranges.Count; ++r)
+                for (var index = range.Begin; index <= range.End; ++index)
                 {
-                    var range = ranges[r];
-
-                    for (var index = range.Begin; index <= range.End; ++index)
-                    {
-                        result[i++] = items[index];
-                    }
+                    result[i++] = items[index];
                 }
             }
 

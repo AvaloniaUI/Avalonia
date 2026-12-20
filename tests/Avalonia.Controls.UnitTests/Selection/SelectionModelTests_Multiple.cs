@@ -253,6 +253,21 @@ namespace Avalonia.Controls.UnitTests.Selection
                 Assert.Equal(-1, target.SelectedIndex);
                 Assert.Empty(target.SelectedIndexes);
             }
+
+            [Fact]
+            public void SelectAll_With_PropertyChanged_And_SelectionChanged_Handlers_Does_Not_Throw()
+            {
+                var target = CreateTarget(false);
+                var raised = 0;
+
+                target.PropertyChanged += (s, e) => { };
+                target.SelectionChanged += (s, e) => ++raised;
+
+                target.SelectAll();
+
+                Assert.Equal(0, target.SelectedIndex);
+                Assert.Equal(1, raised);
+            }
         }
 
         public class SelectedIndex : ScopedTestBase
