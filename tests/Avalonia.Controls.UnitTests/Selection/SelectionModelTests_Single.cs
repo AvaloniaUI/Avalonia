@@ -1399,6 +1399,46 @@ namespace Avalonia.Controls.UnitTests.Selection
             }
 
             [Fact]
+            public void Exception_In_SelectionChanged_Doesnt_Defer_Selection_To_Next_Collection_Change()
+            {
+                var target = CreateTarget(createData: false);
+                var data = new AvaloniaList<string> { "foo", "bar", "baz" };
+                var raised = 0;
+
+                target.Source = data;
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedIndex))
+                    {
+                        if (target.SelectedIndex == 1 && data.Count == 3)
+                        {
+                            data.Insert(0, "qux");
+                        }
+                        else if (target.SelectedIndex == 2)
+                        {
+                            target.SelectedIndex = 0;
+                        }
+                    }
+                };
+                target.SelectionChanged += (s, e) =>
+                {
+                    if (++raised == 1)
+                    {
+                        throw new InvalidOperationException();
+                    }
+                };
+
+                Assert.Throws<InvalidOperationException>(() => target.SelectedIndex = 1);
+
+                var selectedIndex = target.SelectedIndex;
+
+                data.Add("new");
+
+                Assert.Equal(selectedIndex, target.SelectedIndex);
+                Assert.Equal(1, raised);
+            }
+
+            [Fact]
             public void SelectedItems_Indexer_Is_Correct()
             {
                 // Issue #7974

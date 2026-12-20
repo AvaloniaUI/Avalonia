@@ -528,7 +528,17 @@ namespace Avalonia.Controls.Selection
         protected override void OnSourceCollectionChangeFinished()
         {
             _isSourceCollectionChanging = false;
-            RaisePendingSelectionChanged();
+
+            try
+            {
+                RaisePendingSelectionChanged();
+            }
+            catch
+            {
+                // A handler that throws discards the selection that the change of the collection deferred.
+                _operation = null;
+                throw;
+            }
 
             if (_operation is not null)
             {
