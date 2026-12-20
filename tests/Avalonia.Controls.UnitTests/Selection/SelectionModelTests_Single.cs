@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Linq;
 using Avalonia.Collections;
@@ -1396,6 +1397,34 @@ namespace Avalonia.Controls.UnitTests.Selection
                 Assert.Equal(0, target.SelectedIndex);
                 Assert.Equal("foo", target.SelectedItem);
                 Assert.Equal(1, selectedIndexRaised);
+            }
+
+            [Fact]
+            public void Raises_SelectedItem_PropertyChanged_When_Handler_Shifts_SelectedIndex_Back()
+            {
+                var target = CreateTarget(createData: false);
+                var data = new AvaloniaList<string> { "foo", "bar", "baz", "qux" };
+                var selectedItems = new List<string?>();
+
+                target.Source = data;
+                target.SelectedIndex = 2;
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedIndex) && data.Count == 4)
+                    {
+                        data.Insert(0, "quux");
+                    }
+                    else if (e.PropertyName == nameof(target.SelectedItem))
+                    {
+                        selectedItems.Add(target.SelectedItem);
+                    }
+                };
+
+                target.SelectedIndex = 1;
+
+                Assert.Equal(2, target.SelectedIndex);
+                Assert.Equal("bar", target.SelectedItem);
+                Assert.Equal(new[] { "bar" }, selectedItems);
             }
 
             [Fact]

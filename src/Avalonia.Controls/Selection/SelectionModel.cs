@@ -717,6 +717,8 @@ namespace Avalonia.Controls.Selection
                 _selectedIndex = operation.SelectedIndex;
                 _anchorIndex = operation.AnchorIndex;
 
+                var selectedIndex = _selectedIndex;
+
                 if (operation.SelectedRanges is not null)
                 {
                     foreach (var range in operation.SelectedRanges)
@@ -796,7 +798,8 @@ namespace Avalonia.Controls.Selection
                         RaisePropertyChanged(nameof(SelectedIndex));
                     }
 
-                    if (oldSelectedIndex != _selectedIndex || operation.IsSourceUpdate)
+                    // A handler of SelectedIndex can move the index back to its previous value.
+                    if (oldSelectedIndex != selectedIndex || operation.IsSourceUpdate)
                     {
                         RaisePropertyChanged(nameof(SelectedItem));
                     }
