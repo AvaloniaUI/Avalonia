@@ -552,13 +552,13 @@ namespace Avalonia.Controls.Selection
             bool forceSelectedIndex,
             bool forceAnchorIndex)
         {
+            // Handlers of a pending SelectionChanged can change the source and SingleSelect.
+            EndCommittedOperation();
+
             if (SingleSelect && start != end)
             {
                 throw new InvalidOperationException("Cannot select range with single selection.");
             }
-
-            // Handlers of a pending SelectionChanged can change the source: raise it before the coercion.
-            EndCommittedOperation();
 
             var range = CoerceRange(start, end);
 

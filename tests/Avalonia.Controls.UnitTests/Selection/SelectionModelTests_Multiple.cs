@@ -575,6 +575,38 @@ namespace Avalonia.Controls.UnitTests.Selection
                 Assert.Equal(-1, target.AnchorIndex);
                 Assert.Equal(0, raised);
             }
+
+            [Fact]
+            public void SelectRange_In_SelectedIndex_Change_Handler_Throws_When_SelectionChanged_Handler_Sets_SingleSelect()
+            {
+                var target = CreateTarget();
+                var ranged = false;
+                var switched = false;
+                Exception? exception = null;
+
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedIndex) && target.SelectedIndex == 0 && !ranged)
+                    {
+                        ranged = true;
+                        exception = Record.Exception(() => target.SelectRange(1, 2));
+                    }
+                };
+
+                target.SelectionChanged += (s, e) =>
+                {
+                    if (!switched)
+                    {
+                        switched = true;
+                        target.SingleSelect = true;
+                    }
+                };
+
+                target.Select(0);
+
+                Assert.IsType<InvalidOperationException>(exception);
+                Assert.Equal(new[] { 0 }, target.SelectedIndexes);
+            }
         }
 
         public class Deselect : ScopedTestBase
