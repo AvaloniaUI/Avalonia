@@ -1246,6 +1246,32 @@ namespace Avalonia.Controls.UnitTests.Primitives
         }
 
         [Fact]
+        public void Removing_Item_Before_Selected_Item_In_SelectedIndex_Change_Handler_Selects_Container_Of_Selected_Item()
+        {
+            using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+            var items = new ObservableCollection<string> { "foo", "bar", "baz", "qux" };
+            var target = new ListBox { ItemsSource = items };
+
+            Prepare(target);
+
+            target.PropertyChanged += (s, e) =>
+            {
+                if (e.Property == ListBox.SelectedIndexProperty && Equals(e.NewValue, 2))
+                {
+                    items.RemoveAt(0);
+                }
+            };
+
+            target.SelectedIndex = 2;
+            target.UpdateLayout();
+
+            Assert.Equal(1, target.SelectedIndex);
+            Assert.Equal("baz", target.SelectedItem);
+            Assert.True(((ListBoxItem)target.ContainerFromIndex(1)!).IsSelected);
+            Assert.False(((ListBoxItem)target.ContainerFromIndex(2)!).IsSelected);
+        }
+
+        [Fact]
         public void Setting_SelectedIndex_Should_Raise_PropertyChanged_Events()
         {
             var items = new ObservableCollection<string> { "foo", "bar", "baz" };

@@ -1039,24 +1039,25 @@ namespace Avalonia.Controls.Primitives
         /// <param name="e">The event args.</param>
         private void OnSelectionModelSelectionChanged(object? sender, SelectionModelSelectionChangedEventArgs e)
         {
-            void Mark(int index, bool selected)
+            // A collection change can shift the indexes before the event is raised.
+            void Mark(int index)
             {
                 var container = ContainerFromIndex(index);
 
                 if (container != null)
                 {
-                    MarkContainerSelected(container, selected);
+                    MarkContainerSelected(container, Selection.IsSelected(index));
                 }
             }
 
             foreach (var i in e.SelectedIndexes)
             {
-                Mark(i, true);
+                Mark(i);
             }
 
             foreach (var i in e.DeselectedIndexes)
             {
-                Mark(i, false);
+                Mark(i);
             }
 
             if (!_isSelectionChangeActive)
