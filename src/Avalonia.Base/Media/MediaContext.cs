@@ -11,6 +11,12 @@ namespace Avalonia.Media;
 
 internal partial class MediaContext : ICompositorScheduler
 {
+    /// <summary>
+    /// The maximum number of pointer-over updates before a commit. The event handlers and styles can change the
+    /// layout once more, but a layout that depends on pointer-over might never settle.
+    /// </summary>
+    private const int MaxPointerOverPasses = 4;
+
     private DispatcherOperation? _nextRenderOp;
     private DispatcherOperation? _inputMarkerOp;
     private TimeSpan _inputMarkerAddedAt;
@@ -175,9 +181,8 @@ internal partial class MediaContext : ICompositorScheduler
     /// </summary>
     private void UpdatePointerOver()
     {
-        // The event handlers and styles can change the layout once more, which is updated before the commit too.
-        // A layout that depends on pointer-over might never settle, so the number of passes is limited.
-        for (var pass = 0; pass < 4; pass++)
+        // The layout that the event handlers change is updated before the commit too
+        for (var pass = 0; pass < MaxPointerOverPasses; pass++)
         {
             // The event handlers can add and remove top levels
             List<CompositingRenderer>? renderers = null;
