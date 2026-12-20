@@ -1442,6 +1442,39 @@ namespace Avalonia.Controls.UnitTests.Selection
                 Assert.Null(target.SelectedItem);
             }
 
+            [Fact]
+            public void Removing_Selected_Item_In_SelectedIndex_Change_Handler_Recovers_From_Throwing_SelectionChanged_Handler()
+            {
+                var target = CreateTarget();
+                var data = (AvaloniaList<string>)target.Source!;
+                var throws = true;
+
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedIndex) && target.SelectedIndex == 1)
+                    {
+                        data.RemoveAt(1);
+                    }
+                };
+
+                target.SelectionChanged += (s, e) =>
+                {
+                    if (throws)
+                    {
+                        throws = false;
+                        throw new NotSupportedException();
+                    }
+                };
+
+                Assert.Throws<NotSupportedException>(() => target.SelectedIndex = 1);
+
+                data.Add("qux");
+                target.SelectedIndex = 0;
+
+                Assert.Equal(0, target.SelectedIndex);
+                Assert.Equal("foo", target.SelectedItem);
+            }
+
         }
 
         public class BatchUpdate : ScopedTestBase

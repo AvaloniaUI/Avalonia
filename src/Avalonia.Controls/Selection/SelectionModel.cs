@@ -673,11 +673,11 @@ namespace Avalonia.Controls.Selection
 
         private void CommitOperation(Operation operation, bool raisePropertyChanged = true)
         {
-            // The SelectionChanged of an earlier commit comes first.
-            RaisePendingSelectionChanged();
-
             try
             {
+                // The SelectionChanged of an earlier commit comes first.
+                RaisePendingSelectionChanged();
+
                 var oldAnchorIndex = _anchorIndex;
                 var oldSelectedIndex = _selectedIndex;
                 var indexesChanged = false;
