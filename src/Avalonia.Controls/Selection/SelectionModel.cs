@@ -113,7 +113,18 @@ namespace Avalonia.Controls.Selection
             {
                 if (ItemsView is not null)
                 {
-                    SelectedIndex = ItemsView.IndexOf(value!);
+                    var index = ItemsView.IndexOf(value!);
+
+                    // Handlers of a pending SelectionChanged can move the item: raise it before the lookup.
+                    if (index != _selectedIndex && _operation is { IsCommitted: true })
+                    {
+                        EndCommittedOperation();
+                        SelectedItem = value;
+                    }
+                    else
+                    {
+                        SelectedIndex = index;
+                    }
                 }
                 else
                 {

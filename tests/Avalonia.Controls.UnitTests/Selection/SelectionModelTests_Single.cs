@@ -559,6 +559,28 @@ namespace Avalonia.Controls.UnitTests.Selection
 
                 Assert.Equal(1, raised);
             }
+
+            [Fact]
+            public void Setting_SelectedItem_In_SelectedIndex_Change_Handler_Selects_Item_Moved_By_SelectionChanged_Handler()
+            {
+                var target = CreateTarget();
+                var data = (AvaloniaList<string>)target.Source!;
+
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedIndex) && target.SelectedIndex == 0)
+                    {
+                        target.SelectedItem = "baz";
+                    }
+                };
+
+                target.SelectionChanged += (s, e) => data.Remove("bar");
+
+                target.SelectedIndex = 0;
+
+                Assert.Equal(1, target.SelectedIndex);
+                Assert.Equal("baz", target.SelectedItem);
+            }
         }
 
         public class SelectedIndexes : ScopedTestBase
