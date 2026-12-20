@@ -819,6 +819,14 @@ namespace Avalonia.Controls.Selection
 
                 _pendingSelectionChanged = null;
             }
+
+            OnOperationCommitted();
+        }
+
+        private protected bool HasPendingSelectionChanged => _pendingSelectionChanged is not null;
+
+        private protected virtual void OnOperationCommitted()
+        {
         }
 
         private protected void EndCommittedOperation()

@@ -1272,6 +1272,63 @@ namespace Avalonia.Controls.UnitTests.Primitives
         }
 
         [Fact]
+        public void Clearing_SelectedItems_In_SelectedIndex_Change_Handler_Clears_Selection()
+        {
+            using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+            var items = new ObservableCollection<string> { "foo", "bar" };
+            var target = new ListBox { ItemsSource = items, SelectedIndex = 1 };
+
+            Prepare(target);
+
+            target.PropertyChanged += (s, e) =>
+            {
+                if (e.Property == ListBox.SelectedIndexProperty && Equals(e.NewValue, 0))
+                {
+                    target.SelectedItems!.Clear();
+                }
+            };
+
+            target.SelectedIndex = 0;
+
+            Assert.Equal(-1, target.SelectedIndex);
+            Assert.Empty(target.SelectedItems!);
+            Assert.Empty(target.Selection.SelectedItems);
+        }
+
+        [Fact]
+        public void Adding_To_Bound_SelectedItems_In_SelectedIndex_Change_Handler_Selects_Item()
+        {
+            using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+            var items = new ObservableCollection<string> { "foo", "bar", "baz" };
+            var selectedItems = new ObservableCollection<object>();
+            var target = new ListBox
+            {
+                ItemsSource = items,
+                SelectionMode = SelectionMode.Multiple,
+                SelectedItems = selectedItems,
+            };
+
+            Prepare(target);
+            target.SelectedIndex = 1;
+
+            // With a second handler, ObservableCollection refuses a change during CollectionChanged.
+            selectedItems.CollectionChanged += (s, e) => { };
+
+            target.PropertyChanged += (s, e) =>
+            {
+                if (e.Property == ListBox.SelectedIndexProperty && Equals(e.NewValue, 0))
+                {
+                    selectedItems.Add("baz");
+                }
+            };
+
+            target.SelectedIndex = 0;
+
+            Assert.Equal(new[] { "foo", "baz" }, target.Selection.SelectedItems);
+            Assert.Equal(new object[] { "foo", "baz" }, selectedItems);
+        }
+
+        [Fact]
         public void Setting_SelectedIndex_Should_Raise_PropertyChanged_Events()
         {
             var items = new ObservableCollection<string> { "foo", "bar", "baz" };

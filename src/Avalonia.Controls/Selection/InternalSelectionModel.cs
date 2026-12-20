@@ -15,6 +15,7 @@ namespace Avalonia.Controls.Selection
         private int _ignoreModelChanges;
         private bool _ignoreSelectedItemsChanges;
         private bool _skipSyncFromSelectedItems;
+        private bool _syncToSelectedItemsAfterCommit;
         private bool _isResetting;
 
         public InternalSelectionModel()
@@ -295,9 +296,12 @@ namespace Avalonia.Controls.Selection
 
             try
             {
-                using var operation = BatchUpdate();
-
                 ++_ignoreModelChanges;
+
+                // The list can't change during its CollectionChanged: sync it after the commit in progress.
+                _syncToSelectedItemsAfterCommit |= HasPendingSelectionChanged;
+
+                using var operation = BatchUpdate();
 
                 switch (e.Action)
                 {
@@ -320,6 +324,15 @@ namespace Avalonia.Controls.Selection
             finally
             {
                 --_ignoreModelChanges;
+            }
+        }
+
+        private protected override void OnOperationCommitted()
+        {
+            if (_syncToSelectedItemsAfterCommit && _ignoreModelChanges == 0)
+            {
+                _syncToSelectedItemsAfterCommit = false;
+                SyncToSelectedItems();
             }
         }
 
