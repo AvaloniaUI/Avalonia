@@ -1,6 +1,8 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Linq;
 using Avalonia.Collections;
 using Avalonia.Controls.Selection;
 using Avalonia.UnitTests;
@@ -363,6 +365,19 @@ namespace Avalonia.Controls.UnitTests.Selection
 
         public class SelectedIndexes : ScopedTestBase
         {
+            [Fact]
+            public void SelectAll_After_Reading_SelectedIndexes_Does_Not_Read_Items()
+            {
+                var data = new ReadCountingList(Enumerable.Range(0, 100).Select(x => x.ToString()));
+                var target = new SelectionModel<string?> { SingleSelect = false, Source = data };
+
+                _ = target.SelectedIndexes.Count;
+                target.SelectAll();
+
+                Assert.Equal(0, data.Reads);
+                Assert.Equal(100, target.SelectedIndexes.Count);
+            }
+
             [Fact]
             public void PropertyChanged_Is_Raised_When_SelectedIndex_Changes()
             {
@@ -1797,6 +1812,40 @@ namespace Avalonia.Controls.UnitTests.Selection
             }
 
             return result;
+        }
+
+        private class ReadCountingList : IList
+        {
+            private readonly List<string> _items;
+
+            public ReadCountingList(IEnumerable<string> items) => _items = new List<string>(items);
+
+            public int Reads { get; private set; }
+            public int Count => _items.Count;
+            public bool IsFixedSize => true;
+            public bool IsReadOnly => true;
+            public bool IsSynchronized => false;
+            public object SyncRoot => this;
+
+            public object? this[int index]
+            {
+                get
+                {
+                    ++Reads;
+                    return _items[index];
+                }
+                set => throw new NotSupportedException();
+            }
+
+            public int Add(object? value) => throw new NotSupportedException();
+            public void Clear() => throw new NotSupportedException();
+            public bool Contains(object? value) => _items.Contains((string)value!);
+            public void CopyTo(Array array, int index) => throw new NotSupportedException();
+            public IEnumerator GetEnumerator() => _items.GetEnumerator();
+            public int IndexOf(object? value) => _items.IndexOf((string)value!);
+            public void Insert(int index, object? value) => throw new NotSupportedException();
+            public void Remove(object? value) => throw new NotSupportedException();
+            public void RemoveAt(int index) => throw new NotSupportedException();
         }
 
         private class ResettingList<T> : List<T>, INotifyCollectionChanged

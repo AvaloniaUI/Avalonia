@@ -727,7 +727,9 @@ namespace Avalonia.Controls.Selection
 
                 // Handlers of the notifications below can change the collection and subscribe to SelectionChanged.
                 var notifiesHandlers = raisePropertyChanged &&
-                    (PropertyChanged is not null || _selectedIndexes is not null || _selectedItems is not null);
+                    (PropertyChanged is not null ||
+                     _selectedIndexes?.HasCollectionChangedHandlers == true ||
+                     _selectedItems?.HasCollectionChangedHandlers == true);
 
                 if (notifiesHandlers || SelectionChanged is not null || _untypedSelectionChanged is not null)
                 {
