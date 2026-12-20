@@ -329,9 +329,12 @@ namespace Avalonia.Controls.Selection
                     Clear();
 
                     // Handlers of the clear see the new source: copy the deselected items first.
-                    if (SelectedIndex != -1)
+                    if (SelectedIndex != -1 &&
+                        (HasNotificationHandlers || SelectionChanged is not null || _untypedSelectionChanged is not null))
                     {
-                        update.Operation.DeselectedItems = SelectedItems.ToArray()!;
+                        update.Operation.DeselectedItems = (RangesEnabled ?
+                            CopyItems(Ranges, ItemsView) :
+                            SelectedItems.ToArray())!;
                         update.Operation.DeselectedItemRanges = RangesEnabled ? Ranges.ToArray() : null;
                     }
 
@@ -763,10 +766,7 @@ namespace Avalonia.Controls.Selection
                 operation.IsCommitted = true;
 
                 // Handlers of the notifications below can change the collection and subscribe to SelectionChanged.
-                var notifiesHandlers = raisePropertyChanged &&
-                    (PropertyChanged is not null ||
-                     _selectedIndexes?.HasCollectionChangedHandlers == true ||
-                     _selectedItems?.HasCollectionChangedHandlers == true);
+                var notifiesHandlers = raisePropertyChanged && HasNotificationHandlers;
 
                 if (notifiesHandlers || SelectionChanged is not null || _untypedSelectionChanged is not null)
                 {
@@ -886,6 +886,11 @@ namespace Avalonia.Controls.Selection
                 RaisePendingSelectionChanged();
             }
         }
+
+        private bool HasNotificationHandlers =>
+            PropertyChanged is not null ||
+            _selectedIndexes?.HasCollectionChangedHandlers == true ||
+            _selectedItems?.HasCollectionChangedHandlers == true;
 
         private static IReadOnlyList<T?>? CopyItems(IReadOnlyList<IndexRange>? ranges, ItemsSourceView<T>? items)
         {

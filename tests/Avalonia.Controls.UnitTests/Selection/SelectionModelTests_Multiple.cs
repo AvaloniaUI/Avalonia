@@ -270,6 +270,42 @@ namespace Avalonia.Controls.UnitTests.Selection
                 Assert.Equal(0, target.SelectedIndex);
                 Assert.Equal(1, raised);
             }
+
+            [Fact]
+            public void Changing_Source_Without_Handlers_Does_Not_Read_Items()
+            {
+                var data = new ReadCountingList(Enumerable.Range(0, 100).Select(x => x.ToString()));
+                var target = new SelectionModel<string?> { SingleSelect = false, Source = data };
+
+                target.SelectAll();
+                target.Source = new[] { "foo" };
+
+                Assert.Equal(0, data.Reads);
+                Assert.Empty(target.SelectedIndexes);
+            }
+
+            [Fact]
+            public void Changing_Source_In_CollectionChanged_Handler_Of_Source_Clears_Selection()
+            {
+                var target = new SelectionModel<string> { SingleSelect = false };
+                var data = new AvaloniaList<string> { "foo", "bar", "baz" };
+                var deselectedIndexes = new List<int>();
+
+                data.CollectionChanged += (s, e) =>
+                {
+                    target.Source = new[] { "qux" };
+                };
+
+                target.Source = data;
+                target.SelectRange(1, 2);
+                target.SelectionChanged += (s, e) => deselectedIndexes.AddRange(e.DeselectedIndexes);
+
+                data.RemoveAt(0);
+
+                Assert.Equal(new[] { 1, 2 }, deselectedIndexes);
+                Assert.Empty(target.SelectedIndexes);
+                Assert.Empty(target.SelectedItems);
+            }
         }
 
         public class SelectedIndex : ScopedTestBase
