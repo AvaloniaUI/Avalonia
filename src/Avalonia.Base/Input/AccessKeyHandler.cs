@@ -4,6 +4,7 @@ using System.Linq;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Platform;
 using Avalonia.VisualTree;
 
 namespace Avalonia.Input
@@ -54,18 +55,20 @@ namespace Avalonia.Input
         /// </summary>
         private bool _showingAccessKeys;
 
-        /// <summary>
-        /// Whether to ignore the Alt KeyUp event.
-        /// </summary>
-        private bool _ignoreAltUp;
+        private KeyModifiers _accessKeyModifier = KeyModifiers.Alt;
 
         /// <summary>
-        /// Whether the AltKey is down.
+        /// Whether to ignore the access key modifier's KeyUp event.
         /// </summary>
-        private bool _altIsDown;
+        private bool _ignoreModifierUp;
 
         /// <summary>
-        /// Element to restore following AltKey taking focus.
+        /// Whether the access key modifier is down.
+        /// </summary>
+        private bool _modifierIsDown;
+
+        /// <summary>
+        /// Element to restore following the access key modifier taking focus.
         /// </summary>
         private WeakReference<IInputElement>? _restoreFocusElementRef;
 
@@ -111,6 +114,8 @@ namespace Avalonia.Input
             }
 
             _owner = owner ?? throw new ArgumentNullException(nameof(owner));
+            _accessKeyModifier = AvaloniaLocator.Current.GetService<IPlatformSettings>()
+                ?.HotkeyConfiguration?.AccessKeyModifier ?? KeyModifiers.Alt;
 
             _owner.AddHandler(InputElement.KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
             _owner.AddHandler(InputElement.KeyDownEvent, OnKeyDown, RoutingStrategies.Bubble);
@@ -182,9 +187,9 @@ namespace Avalonia.Input
             if (!isFocusWithinOwner)
                 return;
 
-            if (e.Key is Key.LeftAlt or Key.RightAlt)
+            if (IsAccessKeyModifier(e.Key))
             {
-                _altIsDown = true;
+                _modifierIsDown = true;
 
                 if (MainMenu is not { IsOpen: true })
                 {
@@ -196,15 +201,15 @@ namespace Avalonia.Input
                     if (focusedElement is not null)
                         _restoreFocusElementRef = new WeakReference<IInputElement>(focusedElement);
 
-                    // When Alt is pressed without a main menu, or with a closed main menu, show
+                    // When the modifier is pressed without a main menu, or with a closed main menu, show
                     // access key markers in the window (i.e. "_File").
                     SetShowAccessKeys(_owner!, _showingAccessKeys = isFocusWithinOwner);
                 }
                 else
                 {
-                    // If the Alt key is pressed and the main menu is open, close the main menu.
+                    // If the modifier is pressed and the main menu is open, close the main menu.
                     CloseMenu();
-                    _ignoreAltUp = true;
+                    _ignoreModifierUp = true;
 
                     if (_restoreFocusElementRef?.TryGetTarget(out var restoreElement) ?? false)
                     {
@@ -213,9 +218,9 @@ namespace Avalonia.Input
                     _restoreFocusElementRef = null;
                 }
             }
-            else if (_altIsDown)
+            else if (_modifierIsDown)
             {
-                _ignoreAltUp = true;
+                _ignoreModifierUp = true;
             }
         }
 
@@ -232,16 +237,35 @@ namespace Avalonia.Input
             if (!isFocusWithinOwner)
                 return;
 
-            if ((!e.KeyModifiers.HasAllFlags(KeyModifiers.Alt) || e.KeyModifiers.HasAllFlags(KeyModifiers.Control)) &&
-                MainMenu?.IsOpen != true)
+            if (!MatchesAccessKeyModifiers(e.KeyModifiers) && MainMenu?.IsOpen != true)
                 return;
 
             e.Handled = ProcessKey(e.KeySymbol, e.Source as IInputElement);
         }
 
 
+        private bool IsAccessKeyModifier(Key key) => _accessKeyModifier switch
+        {
+            KeyModifiers.Alt => key is Key.LeftAlt or Key.RightAlt,
+            KeyModifiers.Control => key is Key.LeftCtrl or Key.RightCtrl,
+            KeyModifiers.Meta => key is Key.LWin or Key.RWin,
+            _ => false
+        };
+
+        private bool MatchesAccessKeyModifiers(KeyModifiers modifiers)
+        {
+            // Retain the existing Alt/AltGr behavior for the default. With another
+            // modifier, don't intercept Option or other command-modifier chords.
+            var conflictingModifiers = _accessKeyModifier == KeyModifiers.Alt
+                ? KeyModifiers.Control
+                : (KeyModifiers.Alt | KeyModifiers.Control | KeyModifiers.Meta) & ~_accessKeyModifier;
+
+            return modifiers.HasAllFlags(_accessKeyModifier) &&
+                (modifiers & conflictingModifiers) == KeyModifiers.None;
+        }
+
         /// <summary>
-        /// Handles the Alt/F10 keys being released in the window.
+        /// Handles the access key modifier being released in the window.
         /// </summary>
         /// <param name="sender">The event sender.</param>
         /// <param name="e">The event args.</param>
@@ -249,17 +273,16 @@ namespace Avalonia.Input
         {
             switch (e.Key)
             {
-                case Key.LeftAlt:
-                case Key.RightAlt:
-                    _altIsDown = false;
+                case var key when IsAccessKeyModifier(key):
+                    _modifierIsDown = false;
 
-                    if (_ignoreAltUp)
+                    if (_ignoreModifierUp)
                     {
-                        _ignoreAltUp = false;
+                        _ignoreModifierUp = false;
                     }
                     else if (_showingAccessKeys &&
                         MainMenu is not null &&
-                        (e.KeyModifiers & ~KeyModifiers.Alt) == KeyModifiers.None)
+                        (e.KeyModifiers & ~_accessKeyModifier) == KeyModifiers.None)
                     {
                         MainMenu.Open();
                     }
@@ -268,13 +291,15 @@ namespace Avalonia.Input
 
                 case Key.LeftShift:
                 case Key.RightShift:
+                case Key.LeftAlt:
+                case Key.RightAlt:
                 case Key.LeftCtrl:
                 case Key.RightCtrl:
                 case Key.LWin:
                 case Key.RWin:
-                    if (_altIsDown)
+                    if (_modifierIsDown)
                     {
-                        _ignoreAltUp = true;
+                        _ignoreModifierUp = true;
                     }
 
                     break;
