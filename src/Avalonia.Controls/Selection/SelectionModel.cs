@@ -332,6 +332,7 @@ namespace Avalonia.Controls.Selection
                     if (SelectedIndex != -1)
                     {
                         update.Operation.DeselectedItems = SelectedItems.ToArray()!;
+                        update.Operation.DeselectedItemRanges = RangesEnabled ? Ranges.ToArray() : null;
                     }
 
                     base.Source = value;
@@ -789,6 +790,7 @@ namespace Avalonia.Controls.Selection
                     }
                     else if (replacedSource)
                     {
+                        deselected = operation.DeselectedItemRanges;
                         selected = Ranges.ToArray();
                     }
 
@@ -961,6 +963,7 @@ namespace Avalonia.Controls.Selection
             public List<IndexRange>? SelectedRanges { get; set; }
             public List<IndexRange>? DeselectedRanges { get; set; }
             public IReadOnlyList<T>? DeselectedItems { get; set; }
+            public IReadOnlyList<IndexRange>? DeselectedItemRanges { get; set; }
         }
     }
 }

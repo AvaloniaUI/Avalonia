@@ -2980,6 +2980,36 @@ namespace Avalonia.Controls.UnitTests.Primitives
         [Theory]
         [InlineData(SelectionMode.Single)]
         [InlineData(SelectionMode.Multiple)]
+        public void Changing_DataContext_Reports_Index_Of_Removed_Item(SelectionMode mode)
+        {
+            var target = new ListBox
+            {
+                SelectionMode = mode,
+                DataContext = new { Items = new[] { "foo", "bar", "baz" } },
+                Template = Template(),
+                [!ListBox.ItemsSourceProperty] = new Binding("Items"),
+            };
+            var raised = 0;
+
+            target.SelectedIndex = 1;
+
+            target.Selection.SelectionChanged += (s, e) =>
+            {
+                Assert.Equal(new[] { 1 }, e.DeselectedIndexes);
+                Assert.Equal(new[] { "bar" }, e.DeselectedItems);
+                Assert.Equal(new[] { 1 }, e.SelectedIndexes);
+                Assert.Equal(new[] { "bar" }, e.SelectedItems);
+                ++raised;
+            };
+
+            target.DataContext = new { Items = new[] { "qux", "bar" } };
+
+            Assert.Equal(1, raised);
+        }
+
+        [Theory]
+        [InlineData(SelectionMode.Single)]
+        [InlineData(SelectionMode.Multiple)]
         public void Changing_DataContext_Keeps_Moved_Item_Once_In_SelectedItems(SelectionMode mode)
         {
             var target = new ListBox
