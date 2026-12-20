@@ -473,6 +473,27 @@ namespace Avalonia.Controls.UnitTests.Selection
                 Assert.Equal(1, raised);
             }
 
+            [Fact]
+            public void SelectionChanged_Handler_Added_By_SelectedIndex_Change_Handler_Is_Raised()
+            {
+                var target = CreateTarget();
+                var subscribed = false;
+                var raised = 0;
+
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedIndex) && !subscribed)
+                    {
+                        subscribed = true;
+                        target.SelectionChanged += (_, _) => ++raised;
+                    }
+                };
+
+                target.SelectedIndex = 1;
+
+                Assert.Equal(1, raised);
+            }
+
             private class MockBinding : ICollectionChangedListener
             {
                 private readonly SelectionModel<string?> _target;

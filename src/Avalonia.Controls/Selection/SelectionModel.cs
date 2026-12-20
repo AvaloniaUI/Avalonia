@@ -714,7 +714,11 @@ namespace Avalonia.Controls.Selection
                 
                 operation.IsCommitted = true;
 
-                if (SelectionChanged is not null || _untypedSelectionChanged is not null)
+                // Handlers of the notifications below can change the collection and subscribe to SelectionChanged.
+                var notifiesHandlers = raisePropertyChanged &&
+                    (PropertyChanged is not null || _selectedIndexes is not null || _selectedItems is not null);
+
+                if (notifiesHandlers || SelectionChanged is not null || _untypedSelectionChanged is not null)
                 {
                     IReadOnlyList<IndexRange>? deselected = operation.DeselectedRanges;
                     IReadOnlyList<IndexRange>? selected = operation.SelectedRanges;
@@ -742,9 +746,7 @@ namespace Avalonia.Controls.Selection
                         var selectedSource = Source is not null ? ItemsView : null;
                         IReadOnlyList<T?>? selectedItems;
 
-                        // Handlers of the notifications below can change the collection.
-                        if (raisePropertyChanged &&
-                            (PropertyChanged is not null || _selectedIndexes is not null || _selectedItems is not null))
+                        if (notifiesHandlers)
                         {
                             deselectedItems ??= CopyItems(deselected, deselectedSource);
                             selectedItems = CopyItems(selected, selectedSource);
