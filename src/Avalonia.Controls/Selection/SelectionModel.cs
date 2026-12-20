@@ -858,7 +858,8 @@ namespace Avalonia.Controls.Selection
 
                 for (var index = range.Begin; index <= range.End; ++index)
                 {
-                    result[i++] = items[index];
+                    // A handler of the source can shrink it before the model removes the index.
+                    result[i++] = index < items.Count ? items[index] : default;
                 }
             }
 

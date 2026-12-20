@@ -1272,6 +1272,24 @@ namespace Avalonia.Controls.UnitTests.Primitives
         }
 
         [Fact]
+        public void Setting_ItemsSource_After_Removing_Selected_Items_Without_Notification_Clears_Selection()
+        {
+            using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+            var items = new List<string> { "foo", "bar", "baz" };
+            var target = new ListBox { ItemsSource = items, SelectionMode = SelectionMode.Multiple };
+
+            Prepare(target);
+            target.Selection.SelectRange(1, 2);
+            items.RemoveAt(2);
+
+            target.ItemsSource = new[] { "qux" };
+
+            Assert.Equal(-1, target.SelectedIndex);
+            Assert.Empty(target.SelectedItems!);
+            Assert.Empty(target.Selection.SelectedIndexes);
+        }
+
+        [Fact]
         public void Clearing_SelectedItems_In_SelectedIndex_Change_Handler_Clears_Selection()
         {
             using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);

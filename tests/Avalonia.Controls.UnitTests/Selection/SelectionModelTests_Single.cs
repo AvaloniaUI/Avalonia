@@ -1370,6 +1370,35 @@ namespace Avalonia.Controls.UnitTests.Selection
             }
 
             [Fact]
+            public void Handles_Selection_Made_In_CollectionChanged_Of_Selected_Item_Removal()
+            {
+                var target = CreateTarget(createData: false);
+                var data = new AvaloniaList<string> { "foo", "bar", "baz" };
+                var selectedIndexRaised = 0;
+
+                data.CollectionChanged += (s, e) =>
+                {
+                    target.SelectedIndex = 0;
+                };
+
+                target.Source = data;
+                target.SelectedIndex = 2;
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedIndex))
+                    {
+                        ++selectedIndexRaised;
+                    }
+                };
+
+                data.RemoveAt(2);
+
+                Assert.Equal(0, target.SelectedIndex);
+                Assert.Equal("foo", target.SelectedItem);
+                Assert.Equal(1, selectedIndexRaised);
+            }
+
+            [Fact]
             public void SelectedItems_Indexer_Is_Correct()
             {
                 // Issue #7974
