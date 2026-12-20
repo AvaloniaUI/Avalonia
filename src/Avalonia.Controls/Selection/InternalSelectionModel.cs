@@ -133,6 +133,13 @@ namespace Avalonia.Controls.Selection
             {
                 SyncToSelectedItems();
             }
+            else if (!IsSourceCollectionChanging &&
+                SelectedIndex != -1 &&
+                !Array.Exists(oldSelection, x => IndexOf(Source, x) != -1))
+            {
+                // The old items are gone: SelectedItems takes the item that a handler selected.
+                SyncToSelectedItems();
+            }
             else
             {
                 SyncFromSelectedItems();

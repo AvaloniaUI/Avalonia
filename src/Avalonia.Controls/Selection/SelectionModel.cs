@@ -320,11 +320,27 @@ namespace Avalonia.Controls.Selection
                     throw new InvalidOperationException("Cannot change source while update is in progress.");
                 }
 
-                if (base.Source is object && value is object)
+                var replacesSource = base.Source is not null && value is not null;
+
+                if (replacesSource)
                 {
                     using var update = BatchUpdate();
                     update.Operation.SkipLostSelection = true;
                     Clear();
+
+                    // Handlers of the clear see the new source: copy the deselected items first.
+                    if (SelectedIndex != -1)
+                    {
+                        update.Operation.DeselectedItems = SelectedItems.ToArray()!;
+                    }
+
+                    base.Source = value;
+                }
+
+                // A handler of the clear set another source.
+                if (replacesSource && base.Source != value)
+                {
+                    return;
                 }
 
                 base.Source = value;
@@ -756,7 +772,10 @@ namespace Avalonia.Controls.Selection
                     IReadOnlyList<IndexRange>? deselected = operation.DeselectedRanges;
                     IReadOnlyList<IndexRange>? selected = operation.SelectedRanges;
 
-                    if (SingleSelect && oldSelectedIndex != _selectedIndex)
+                    // The operation replaced the source: the selected indexes refer to new items.
+                    var replacedSource = operation.IsSourceUpdate && operation.DeselectedItems is not null;
+
+                    if (SingleSelect && (oldSelectedIndex != _selectedIndex || replacedSource))
                     {
                         if (oldSelectedIndex != -1)
                         {
@@ -767,6 +786,10 @@ namespace Avalonia.Controls.Selection
                         {
                             selected = new[] { new IndexRange(_selectedIndex) };
                         }
+                    }
+                    else if (replacedSource)
+                    {
+                        selected = Ranges.ToArray();
                     }
 
                     if (deselected?.Count > 0 || selected?.Count > 0 || operation.DeselectedItems is not null)

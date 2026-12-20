@@ -367,6 +367,50 @@ namespace Avalonia.Controls.UnitTests.Selection
                 Assert.Equal(-1, target.SelectedIndex);
                 Assert.Null(target.SelectedItem);
             }
+
+            [Fact]
+            public void Changing_Source_To_NonNull_Raises_SelectedIndex_PropertyChanged_With_New_Source()
+            {
+                var target = CreateTarget();
+                var source = new[] { "qux", "quux", "corge" };
+                var raised = 0;
+
+                target.SelectedIndex = 2;
+
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedIndex))
+                    {
+                        Assert.Same(source, target.Source);
+                        ++raised;
+                    }
+                };
+
+                target.Source = source;
+
+                Assert.Equal(1, raised);
+            }
+
+            [Fact]
+            public void Changing_Source_In_SelectedIndex_Change_Handler_While_Changing_Source_Uses_Source_Of_Handler()
+            {
+                var target = CreateTarget();
+                var source = new[] { "qux", "quux" };
+
+                target.SelectedIndex = 2;
+
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedIndex) && target.Source != source)
+                    {
+                        target.Source = source;
+                    }
+                };
+
+                target.Source = new[] { "corge", "grault" };
+
+                Assert.Same(source, target.Source);
+            }
         }
 
         public class SelectedIndex : ScopedTestBase
