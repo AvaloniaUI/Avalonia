@@ -9,6 +9,7 @@ using Avalonia.Platform.Surfaces;
 using Avalonia.Rendering.Composition.Drawing;
 using Avalonia.Rendering.Composition.HitTesting;
 using Avalonia.Threading;
+using Avalonia.Utilities;
 
 namespace Avalonia.Rendering.Composition;
 
@@ -156,6 +157,61 @@ internal class CompositingRenderer : IRendererWithCompositor, IHitTester
     public Visual? HitTestFirst(Point p, Visual root, Func<Visual, bool>? filter)
         => HitTestFirst<PointCompositionHitTester, Point>(p, root, filter, out _);
 
+    /// <summary>
+    /// Whether a frame is committed or about to be committed, but not rendered yet. Only then
+    /// <see cref="HitTestNextFrame"/> can find another visual than the regular hit test.
+    /// </summary>
+    internal bool HasPendingFrame => CompositionTarget.HasPendingHitTestChanges;
+
+    /// <summary>
+    /// The same as <see cref="HitTestFirst(Point, Visual, Func{Visual, bool}?)"/>, but for the frame that is rendered
+    /// next instead of the last rendered one. Pointer-over is displayed by that frame.
+    /// </summary>
+    internal Visual? HitTestNextFrame(Point p, Visual root, Func<Visual, bool> filter)
+    {
+        using var _ = Diagnostic.PerformingHitTest();
+
+        if (root.CompositionVisual == null)
+            return null;
+
+        return CompositionTarget.HitTestNextFrame(p, root.CompositionVisual,
+            v => v is not CompositionDrawListVisual dlv || filter(dlv.Visual)) is CompositionDrawListVisual dv
+            ? dv.Visual
+            : null;
+    }
+
+    /// <summary>
+    /// Whether the next frame has changes while an element is pointed over. Like after a rendered frame, every
+    /// change counts: a hit test also depends on properties that aren't tracked, like the hit test visibility.
+    /// </summary>
+    internal bool NeedsPointerOverUpdate => _dirty.Count > 0 && !_updating && !_isDisposed
+        && CompositionTarget.IsEnabled && _root.InputRoot.PointerOverElement is not null;
+
+    /// <summary>
+    /// Synchronizes the dirty visuals ahead of the commit, so <see cref="HitTestNextFrame"/> finds the element that
+    /// is under the pointer in the next frame.
+    /// </summary>
+    internal void SynchronizeForPointerOverUpdate()
+    {
+        _updating = true;
+        try
+        {
+            // The same as during a commit, Visual.Render must not pump messages
+            using (NonPumpingLockHelper.Use())
+            using (Diagnostic.BeginLayoutRenderPass())
+                SynchronizeDirtyVisuals();
+        }
+        finally
+        {
+            _updating = false;
+        }
+    }
+
+    /// <summary>
+    /// Updates the pointer-over element, which raises its events.
+    /// </summary>
+    internal void UpdatePointerOver() => _root.InputRoot.PointerOverInvalidated();
+
     /// <inheritdoc/>
     public GeometryHitTestResult? HitTestFirst(Geometry geometry, Visual root, Func<Visual, bool>? filter)
     {
@@ -185,9 +241,8 @@ internal class CompositingRenderer : IRendererWithCompositor, IHitTester
     /// <inheritdoc/>
     public void RecalculateChildren(Visual visual) => AddDirty(visual, VisualDirtyFlags.Children);
 
-    private void UpdateCore()
+    private void SynchronizeDirtyVisuals()
     {
-        _queuedUpdate = false;
         foreach (var visual in _dirty)
         {
             var flags = visual.CompositionDirtyFlags;
@@ -217,24 +272,36 @@ internal class CompositingRenderer : IRendererWithCompositor, IHitTester
             if ((flags & VisualDirtyFlags.Children) != 0)
                 visual.SynchronizeCompositionChildVisuals();
 
+            if ((flags & VisualDirtyFlags.HitTest) != 0)
+                CompositionTarget.InvalidateHitTest(comp);
+
             visual.CompositionDirtyFlags = VisualDirtyFlags.None;
         }
         _dirty.Clear();
-        
+    }
+
+    private void UpdateCore()
+    {
+        SynchronizeDirtyVisuals();
+
         CompositionTarget.Size = _root.ClientSize;
         CompositionTarget.Scaling = _root.RenderScaling;
         
         var commit = _compositor.RequestCompositionBatchCommitAsync();
-        if (!_queuedSceneInvalidation)
+        var hitTestVersion = CompositionTarget.CommitHitTestChanges();
+        var queueSceneInvalidation = !_queuedSceneInvalidation;
+        _queuedSceneInvalidation = true;
+        // Updated hit-test information is available after full render
+        commit.Rendered.ContinueWith(_ =>
         {
-            _queuedSceneInvalidation = true;
-            // Updated hit-test information is available after full render
-            commit.Rendered.ContinueWith(_ => Dispatcher.UIThread.Post(() =>
-            {
-                _queuedSceneInvalidation = false;
-                SceneInvalidated?.Invoke(this, new SceneInvalidatedEventArgs(new Rect(_root.ClientSize)));
-            }, DispatcherPriority.Input), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
-        }
+            CompositionTarget.NotifyHitTestChangesRendered(hitTestVersion);
+            if (queueSceneInvalidation)
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _queuedSceneInvalidation = false;
+                    SceneInvalidated?.Invoke(this, new SceneInvalidatedEventArgs(new Rect(_root.ClientSize)));
+                }, DispatcherPriority.Input);
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     public void TriggerSceneInvalidatedForUnitTests(Rect rect) =>
@@ -245,12 +312,14 @@ internal class CompositingRenderer : IRendererWithCompositor, IHitTester
     
     private void Update()
     {
-        if(_updating)
+        _queuedUpdate = false;
+        if (!CompositionTarget.IsEnabled)
             return;
 
-        if (!CompositionTarget.IsEnabled)
+        // Visual.Render has caused this commit. The update runs before the next one instead.
+        if (_updating)
         {
-            _queuedUpdate = false;
+            QueueUpdate();
             return;
         }
 

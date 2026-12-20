@@ -15,6 +15,7 @@ internal partial class MediaContext : ICompositorScheduler
     private DispatcherOperation? _inputMarkerOp;
     private TimeSpan _inputMarkerAddedAt;
     private bool _isRendering;
+    private bool _isUpdatingPointerOver;
     private bool _animationsAreWaitingForComposition;
     private readonly double MaxSecondsWithoutInput;
     private readonly Action _render;
@@ -155,12 +156,62 @@ internal partial class MediaContext : ICompositorScheduler
     private void RenderCore()
     {
         PulseAndFireInvokeOnRenderCallbacks(!_animationsAreWaitingForComposition);
+
+        // Only before a commit that isn't throttled, and not in a pass that runs inside of a pointer-over handler
+        if (_requestedCommits.Count > 0 && _pendingCompositionBatches.Count == 0 && !_isUpdatingPointerOver)
+            UpdatePointerOver();
         
         if (_requestedCommits.Count > 0 || _clock.HasSubscriptions)
         {
             _animationsAreWaitingForComposition = CommitCompositorsWithThrottling();
             if (!_animationsAreWaitingForComposition && _clock.HasSubscriptions) 
                 _animationsTimer.Start();
+        }
+    }
+
+    /// <summary>
+    /// Updates the pointer-over elements for the frames that are about to be committed. Layout could have moved
+    /// another element under the pointer, and the frame would display the previous one as pointed over.
+    /// </summary>
+    private void UpdatePointerOver()
+    {
+        // The event handlers and styles can change the layout once more, which is updated before the commit too.
+        // A layout that depends on pointer-over might never settle, so the number of passes is limited.
+        for (var pass = 0; pass < 4; pass++)
+        {
+            // The event handlers can add and remove top levels
+            List<CompositingRenderer>? renderers = null;
+            foreach (var topLevel in _topLevels.Values)
+                if (topLevel.Renderer.NeedsPointerOverUpdate)
+                    (renderers ??= new()).Add(topLevel.Renderer);
+            if (renderers == null)
+                return;
+
+            foreach (var renderer in renderers)
+                renderer.SynchronizeForPointerOverUpdate();
+
+            // The event handlers run outside of the pass, as they do for pointer events. They can throw or run a
+            // nested dispatcher loop, and the pass that is scheduled here renders the frame in these cases.
+            var renderOp = _nextRenderOp;
+            _nextRenderOp = null;
+            _isRendering = false;
+            _isUpdatingPointerOver = true;
+            ScheduleRender(true);
+            try
+            {
+                foreach (var renderer in renderers)
+                    renderer.UpdatePointerOver();
+            }
+            finally
+            {
+                _isUpdatingPointerOver = false;
+            }
+
+            _nextRenderOp?.Abort();
+            _nextRenderOp = renderOp;
+            _isRendering = true;
+
+            PulseAndFireInvokeOnRenderCallbacks(false);
         }
     }
 

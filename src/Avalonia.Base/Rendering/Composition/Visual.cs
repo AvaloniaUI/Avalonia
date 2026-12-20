@@ -96,6 +96,12 @@ namespace Avalonia.Rendering.Composition
             return readback;
         }
         
+        /// <summary>
+        /// The version of the last frame that has changed this visual or one of its descendants, see
+        /// <see cref="CompositionTarget.InvalidateHitTest"/>.
+        /// </summary>
+        internal long HitTestVersion { get; set; }
+
         internal object? Tag { get; set; }
 
         internal virtual bool HitTest(Point point) => true;
