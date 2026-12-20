@@ -557,6 +557,9 @@ namespace Avalonia.Controls.Selection
                 throw new InvalidOperationException("Cannot select range with single selection.");
             }
 
+            // Handlers of a pending SelectionChanged can change the source: raise it before the coercion.
+            EndCommittedOperation();
+
             var range = CoerceRange(start, end);
 
             if (range.Begin == -1)

@@ -706,6 +706,34 @@ namespace Avalonia.Controls.UnitTests.Selection
 
                 Assert.Equal(0, raised);
             }
+
+            [Fact]
+            public void Select_In_SelectedIndex_Change_Handler_Ignores_Index_Removed_By_SelectionChanged_Handler()
+            {
+                var target = CreateTarget();
+                var data = (AvaloniaList<string>)target.Source!;
+
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedIndex) && target.SelectedIndex == 0)
+                    {
+                        target.Select(2);
+                    }
+                };
+
+                target.SelectionChanged += (s, e) =>
+                {
+                    if (data.Count == 3)
+                    {
+                        data.RemoveAt(2);
+                    }
+                };
+
+                target.SelectedIndex = 0;
+
+                Assert.Equal(0, target.SelectedIndex);
+                Assert.Equal("foo", target.SelectedItem);
+            }
         }
 
         public class SelectRange : ScopedTestBase
@@ -1413,6 +1441,7 @@ namespace Avalonia.Controls.UnitTests.Selection
                 Assert.Equal(-1, target.SelectedIndex);
                 Assert.Null(target.SelectedItem);
             }
+
         }
 
         public class BatchUpdate : ScopedTestBase
