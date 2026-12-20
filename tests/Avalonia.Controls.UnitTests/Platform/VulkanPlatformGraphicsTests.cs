@@ -64,6 +64,9 @@ public class VulkanPlatformGraphicsTests : ScopedTestBase
         public bool IsLost => false;
         public IDisposable Lock()
         {
+            if (DisposeCount != 0)
+                throw new ObjectDisposedException(nameof(FakeDevice));
+
             IsLocked = true;
             return new Unlocker(this);
         }
