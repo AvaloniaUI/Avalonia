@@ -2885,6 +2885,25 @@ namespace Avalonia.Controls.UnitTests.Primitives
         }
 
         [Fact]
+        public void Setting_Selection_Source_To_Null_Clears_SelectedValue()
+        {
+            var items = new[] { "foo", "bar" };
+            var selection = new SelectionModel<string> { Source = items };
+            var target = new ListBox
+            {
+                Template = Template(),
+                ItemsSource = items,
+                Selection = selection,
+            };
+
+            target.SelectedIndex = 1;
+            selection.Source = null;
+
+            Assert.Null(target.SelectedItem);
+            Assert.Null(target.SelectedValue);
+        }
+
+        [Fact]
         public void Setting_SelectedItem_In_View_Model_While_Changing_ItemsSource_Selects_Item()
         {
             var viewModel = new DefaultSelectionViewModel();

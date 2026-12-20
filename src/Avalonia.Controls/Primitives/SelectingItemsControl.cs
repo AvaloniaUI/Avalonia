@@ -1027,8 +1027,8 @@ namespace Avalonia.Controls.Primitives
             }
             else if (e.PropertyName == nameof(ISelectionModel.Source))
             {
-                // Clearing SelectedValue deselects the item that a handler selected.
-                if (SelectedIndex == -1)
+                // Clearing SelectedValue deselects the item that a handler selected in the new source.
+                if (SelectedIndex == -1 || Selection.Source is null)
                 {
                     ClearValue(SelectedValueProperty);
                 }
