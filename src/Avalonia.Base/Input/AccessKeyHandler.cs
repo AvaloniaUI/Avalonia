@@ -49,6 +49,9 @@ namespace Avalonia.Input
         /// </summary>
         private InputElement? _owner;
 
+        private readonly bool _disableAltAccessKeys =
+            AvaloniaLocator.Current.GetService<AccessKeyHandlerOptions>()?.DisableAltAccessKeys == true;
+
         /// <summary>
         /// Whether access keys are currently being shown;
         /// </summary>
@@ -236,9 +239,11 @@ namespace Avalonia.Input
                 MainMenu?.IsOpen != true)
                 return;
 
+            if (_disableAltAccessKeys && e.KeyModifiers.HasAllFlags(KeyModifiers.Alt))
+                return;
+
             e.Handled = ProcessKey(e.KeySymbol, e.AlternateKeyText, e.Source as IInputElement);
         }
-
 
         /// <summary>
         /// Handles the Alt/F10 keys being released in the window.

@@ -297,6 +297,45 @@ namespace Avalonia.Base.UnitTests.Input
             }
         }
 
+        [Theory]
+        [InlineData("ƒ", "f")]
+        [InlineData("f", "ㄹ")]
+        public void Should_Not_Raise_AccessKey_With_Alt_When_Alt_AccessKeys_Disabled(
+            string keySymbol, string alternateKeyText)
+        {
+            using (UnitTestApplication.Start(TestServices.RealFocus))
+            {
+                AvaloniaLocator.CurrentMutable.Bind<AccessKeyHandlerOptions>()
+                    .ToConstant(new AccessKeyHandlerOptions { DisableAltAccessKeys = true });
+
+                var button = new Button();
+                var root = new TestRoot(button);
+                var target = new AccessKeyHandler();
+                var raised = 0;
+
+                KeyboardDevice.Instance?.SetFocusedElement(button, NavigationMethod.Unspecified, KeyModifiers.None);
+
+                target.SetOwner(root);
+                target.Register("F", button);
+                button.AddHandler(AccessKeyHandler.AccessKeyEvent, (_, _) => ++raised);
+
+                KeyDown(root, Key.LeftAlt);
+
+                var args = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.F,
+                    KeySymbol = keySymbol,
+                    AlternateKeyText = alternateKeyText,
+                    KeyModifiers = KeyModifiers.Alt,
+                };
+                root.RaiseEvent(args);
+
+                Assert.Equal(0, raised);
+                Assert.False(args.Handled);
+            }
+        }
+
         [Fact]
         public void Should_Open_MainMenu_On_Alt_KeyUp()
         {
