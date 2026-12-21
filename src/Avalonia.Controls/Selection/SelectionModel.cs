@@ -839,11 +839,12 @@ namespace Avalonia.Controls.Selection
                             IsSelectedItemsUpdate = operation.IsSelectedItemsUpdate,
                             IsSourceChange = operation.IsSourceUpdate || operation.SkipLostSelection || isCollectionChange,
                         };
-
-                        // The control needs the committed selection if a property handler resets the source.
-                        SelectionCommitted?.Invoke(this);
                     }
                 }
+
+                // A source change clears the control's snapshot even when no SelectionChanged event follows.
+                if (_pendingSelectionChanged is not null || operation.IsSourceUpdate)
+                    SelectionCommitted?.Invoke(this);
 
                 if (raisePropertyChanged)
                 {
