@@ -933,12 +933,29 @@ namespace Avalonia.Controls.Selection
                 return SelectedItems<T>.Create(ranges, items);
             }
 
-            var result = new T?[IndexRange.GetCount(ranges)];
+            if (ranges is [{ Count: 1 } single])
+                return new[] { single.Begin < items.Count ? items[single.Begin] : default };
+
+            var count = ranges.Count == 1 ? ranges[0].Count : IndexRange.GetCount(ranges);
+            var result = new T?[count];
+
+            if (ranges is [{ Begin: 0 }] && items.Source is ICollection<T> source && source.Count == count)
+            {
+                source.CopyTo(result!, 0);
+                return result;
+            }
+
             var i = 0;
 
             for (var r = 0; r < ranges.Count; ++r)
             {
                 var range = ranges[r];
+                if (items.Source is T[] array && range.End < array.Length)
+                {
+                    Array.Copy(array, range.Begin, result, i, range.Count);
+                    i += range.Count;
+                    continue;
+                }
 
                 for (var index = range.Begin; index <= range.End; ++index)
                 {
