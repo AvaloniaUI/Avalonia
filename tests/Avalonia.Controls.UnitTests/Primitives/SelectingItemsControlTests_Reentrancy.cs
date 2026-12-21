@@ -128,6 +128,47 @@ namespace Avalonia.Controls.UnitTests.Primitives
             Assert.Equal(new[] { "foo" }, removed);
         }
 
+        [Theory]
+        [InlineData(SelectionMode.Single)]
+        [InlineData(SelectionMode.Multiple)]
+        [InlineData(SelectionMode.AlwaysSelected)]
+        [InlineData(SelectionMode.Multiple | SelectionMode.AlwaysSelected)]
+        public void Reset_Removes_Item_Selected_In_SelectedIndex_Handler_During_Source_Replacement(SelectionMode mode)
+        {
+            var replacement = new ObservableCollection<string> { "bar" };
+            var target = new ListBox
+            {
+                SelectionMode = mode,
+                ItemsSource = new[] { "foo" },
+                SelectedIndex = 0,
+            };
+            var handled = false;
+            target.PropertyChanged += (_, change) =>
+            {
+                if (!handled && change.Property == ListBox.SelectedIndexProperty && target.SelectedIndex == -1)
+                {
+                    handled = true;
+                    target.SelectedIndex = 0;
+                }
+            };
+
+            target.ItemsSource = replacement;
+
+            Assert.True(handled);
+            Assert.Equal("bar", target.SelectedItem);
+            Assert.Equal("bar", target.SelectedValue);
+
+            var changes = new List<SelectionChangedEventArgs>();
+            target.SelectionChanged += (_, change) => changes.Add(change);
+            replacement.Clear();
+
+            var removal = Assert.Single(changes);
+            Assert.Equal("bar", Assert.Single(removal.RemovedItems));
+            Assert.Empty(removal.AddedItems);
+            Assert.Empty(target.SelectedItems!);
+            Assert.Null(target.SelectedValue);
+        }
+
         [Fact]
         public void SelectedValue_Handler_Can_Replace_ItemsSource_After_Reset()
         {
