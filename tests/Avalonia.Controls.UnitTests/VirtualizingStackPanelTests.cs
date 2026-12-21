@@ -2574,6 +2574,29 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Fact]
+        public void Changing_Spacing_When_Scrolled_Keeps_Variable_Height_Items_In_Viewport()
+        {
+            using var app = App();
+
+            var items = Enumerable.Range(0, 100).Select(x => new ItemWithHeight(x, x < 20 ? 10 : 40));
+            var (target, scroll, _) = CreateTarget(items: items, itemTemplate: CanvasWithHeightTemplate);
+
+            scroll.Offset = new Vector(0, 200);
+            Layout(target);
+
+            target.Spacing = 10;
+            Layout(target);
+
+            // The realized items must cover the viewport, give or take a trailing gap.
+            var elements = target.GetRealizedElements();
+            var top = elements.First()!.Bounds.Top;
+            var bottom = elements.Last()!.Bounds.Bottom;
+            Assert.True(
+                top <= scroll.Offset.Y && bottom + target.Spacing >= scroll.Offset.Y + scroll.Viewport.Height,
+                $"Realized items span {top} to {bottom} but the viewport starts at {scroll.Offset.Y}.");
+        }
+
+        [Fact]
         public void Spacing_Is_Accounted_For_In_Extent_When_Items_Are_Virtualized_Horizontally()
         {
             using var app = App();

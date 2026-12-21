@@ -97,7 +97,6 @@ namespace Avalonia.Controls
         {
             AffectsMeasure<VirtualizingStackPanel>(SpacingProperty);
             AffectsArrange<VirtualizingStackPanel>(SpacingProperty);
-            SpacingProperty.Changed.AddClassHandler<VirtualizingStackPanel>((x, e) => x.OnSpacingChanged(e));
             CacheLengthProperty.Changed.AddClassHandler<VirtualizingStackPanel>((x, e) => x.OnCacheLengthChanged(e));
         }
 
@@ -216,7 +215,7 @@ namespace Avalonia.Controls
             // If we're bringing an item into view, ignore any layout passes until we receive a new
             // effective viewport.
             if (_isWaitingForViewportUpdate)
-                return EstimateDesiredSize(orientation, items.Count, spacing);
+                return EstimateDesiredSize(orientation, items.Count);
 
             _isInLayout = true;
 
@@ -243,7 +242,7 @@ namespace Avalonia.Controls
 
                 // Do the measure, creating/recycling elements as necessary to fill the viewport. Don't
                 // write to _realizedElements yet, only _measureElements.
-                RealizeElements(items, availableSize, ref viewport, spacing);
+                RealizeElements(items, availableSize, ref viewport);
 
                 // Now swap the measureElements and realizedElements collection.
                 (_measureElements, _realizedElements) = (_realizedElements, _measureElements);
@@ -253,7 +252,7 @@ namespace Avalonia.Controls
                 // _focusedElement is non-null), ensure it's measured.
                 _focusedElement?.Measure(availableSize);
 
-                return CalculateDesiredSize(orientation, items.Count, viewport, spacing);
+                return CalculateDesiredSize(orientation, items.Count, viewport);
             }
             finally
             {
@@ -798,8 +797,9 @@ namespace Avalonia.Controls
             };
         }
 
-        private Size CalculateDesiredSize(Orientation orientation, int itemCount, in MeasureViewport viewport, double spacing)
+        private Size CalculateDesiredSize(Orientation orientation, int itemCount, in MeasureViewport viewport)
         {
+            var spacing = Spacing;
             var sizeU = 0.0;
             var sizeV = viewport.measuredV;
 
@@ -812,8 +812,9 @@ namespace Avalonia.Controls
             return orientation == Orientation.Horizontal ? new(sizeU, sizeV) : new(sizeV, sizeU);
         }
 
-        private Size EstimateDesiredSize(Orientation orientation, int itemCount, double spacing)
+        private Size EstimateDesiredSize(Orientation orientation, int itemCount)
         {
+            var spacing = Spacing;
             if (_scrollToIndex >= 0 && _scrollToElement is not null)
             {
                 // We have an element to scroll to, so we can estimate the desired size based on the
@@ -979,9 +980,9 @@ namespace Avalonia.Controls
         private void RealizeElements(
             IReadOnlyList<object?> items,
             Size availableSize,
-            ref MeasureViewport viewport,
-            double spacing)
+            ref MeasureViewport viewport)
         {
+            var spacing = Spacing;
             Debug.Assert(_measureElements is not null);
             Debug.Assert(_realizedElements is not null);
             Debug.Assert(items.Count > 0);
@@ -1451,15 +1452,6 @@ namespace Avalonia.Controls
             }
         }
 
-        private void OnSpacingChanged(AvaloniaPropertyChangedEventArgs e)
-        {
-            // Element positions depend on the spacing, so a spacing change makes the
-            // cached position of the first realized element stale. Mark it unstable so
-            // the next measure re-estimates the anchor instead of trusting it.
-            _realizedElements?.InvalidateStartU();
-            _measureElements?.InvalidateStartU();
-        }
-
         private void OnCacheLengthChanged(AvaloniaPropertyChangedEventArgs e)
         {
             var newValue = e.GetNewValue<double>();
@@ -1475,7 +1467,7 @@ namespace Avalonia.Controls
             if (_realizedElements == null)
                 return new List<double>();
 
-            return new VirtualizingSnapPointsList(_realizedElements, ItemsControl?.ItemsSource?.Count() ?? 0, orientation, Orientation, snapPointsAlignment, EstimateElementSizeU(), Spacing);
+            return new VirtualizingSnapPointsList(_realizedElements, ItemsControl?.ItemsSource?.Count() ?? 0, orientation, Orientation, snapPointsAlignment, EstimateElementSizeU());
         }
 
         /// <inheritdoc/>

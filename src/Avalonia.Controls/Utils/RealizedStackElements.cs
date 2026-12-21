@@ -14,6 +14,7 @@ namespace Avalonia.Controls.Utils
         private int _firstIndex;
         private List<Control?>? _elements;
         private List<double>? _sizes;
+        private double _spacing;
         private double _startU;
         private bool _startUUnstable;
 
@@ -45,7 +46,27 @@ namespace Avalonia.Controls.Utils
         /// <summary>
         /// Gets or sets the spacing between elements on the primary axis.
         /// </summary>
-        public double Spacing { get; set; }
+        public double Spacing
+        {
+            get => _spacing;
+            set
+            {
+                if (_spacing != value)
+                {
+                    // There are FirstIndex spacings before the first realized element,
+                    // so a spacing change moves it by the change multiplied by its
+                    // index. Adjust StartU by that amount rather than marking it
+                    // unstable: the position is still known exactly, and discarding
+                    // it makes the panel estimate the anchor element from the average
+                    // element size, which can leave the viewport uncovered when
+                    // element sizes vary.
+                    if (Count > 0 && !_startUUnstable)
+                        _startU += (value - _spacing) * FirstIndex;
+
+                    _spacing = value;
+                }
+            }
+        }
 
         /// <summary>
         /// Gets the position of the first element on the primary axis, or NaN if the position is
@@ -419,15 +440,6 @@ namespace Avalonia.Controls.Utils
             _startUUnstable = false;
             _elements?.Clear();
             _sizes?.Clear();
-        }
-
-        /// <summary>
-        /// Marks <see cref="StartU"/> as unstable, e.g. when the spacing between
-        /// elements changes.
-        /// </summary>
-        public void InvalidateStartU()
-        {
-            _startUUnstable = true;
         }
 
         /// <summary>
