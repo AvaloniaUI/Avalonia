@@ -379,9 +379,14 @@ namespace Avalonia.Controls.Selection
                         TrimInvalidSelections(update.Operation);
                     }
 
-                    RaisePropertyChanged(nameof(Source));
+                    OnSourceChanged();
                 }
             }
+        }
+
+        private protected virtual void OnSourceChanged()
+        {
+            RaisePropertyChanged(nameof(Source));
         }
 
         protected override void OnIndexesChanged(int shiftIndex, int shiftDelta)

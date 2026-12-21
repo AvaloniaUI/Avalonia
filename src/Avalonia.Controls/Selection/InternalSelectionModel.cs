@@ -12,6 +12,7 @@ namespace Avalonia.Controls.Selection
     internal class InternalSelectionModel : SelectionModel<object?>
     {
         private IList? _writableSelectedItems;
+        private object?[]? _selectionBeforeSourceChange;
         private int _ignoreModelChanges;
         private bool _ignoreSelectedItemsChanges;
         private bool _skipSyncFromSelectedItems;
@@ -132,16 +133,21 @@ namespace Avalonia.Controls.Selection
                 WritableSelectedItems.CopyTo(oldSelection, 0);
             }
 
+            var previousSnapshot = _selectionBeforeSourceChange;
+            var ignoreSelectedItemsChanges = _ignoreSelectedItemsChanges;
+            var ignoreModelChanges = _ignoreModelChanges;
             try
             {
+                _selectionBeforeSourceChange = oldSelection;
                 _ignoreSelectedItemsChanges = true;
                 ++_ignoreModelChanges;
                 base.SetSource(value);
             }
             finally
             {
-                --_ignoreModelChanges;
-                _ignoreSelectedItemsChanges = false;
+                _ignoreModelChanges = ignoreModelChanges;
+                _ignoreSelectedItemsChanges = ignoreSelectedItemsChanges;
+                _selectionBeforeSourceChange = previousSnapshot;
             }
 
             if (oldSelection is null)
@@ -151,6 +157,12 @@ namespace Avalonia.Controls.Selection
             else if (IsSourceCollectionChanging || SelectedIndex == -1)
             {
                 SyncFromSelectedItems();
+            }
+            else if (Source == value && HasNewSelection(oldSelection))
+            {
+                // A SelectionChanged handler can edit the list after the source update commits.
+                if (!SequenceEqual(WritableSelectedItems, base.SelectedItems))
+                    SyncFromSelectedItems();
             }
             else
             {
@@ -170,6 +182,24 @@ namespace Avalonia.Controls.Selection
                 SyncToSelectedItems();
             }
         }
+
+        private protected override void OnSourceChanged()
+        {
+            base.OnSourceChanged();
+
+            // Apply the handler's selection before LostSelection can select the first item.
+            if (SelectedIndex == -1 && !IsSourceCollectionChanging &&
+                _selectionBeforeSourceChange is { } previous && HasNewSelection(previous))
+            {
+                SyncFromSelectedItems(isReplacingSelection: true);
+
+                // Subsequent selection changes from event handlers must update the list.
+                --_ignoreModelChanges;
+            }
+        }
+
+        private bool HasNewSelection(object?[] previous) =>
+            WritableSelectedItems.Count > 0 && !SequenceEqual(WritableSelectedItems, previous);
 
         private void SyncToSelectedItems()
         {
