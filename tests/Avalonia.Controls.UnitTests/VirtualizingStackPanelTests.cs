@@ -570,6 +570,78 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Tab_Returns_To_Selected_Own_Container_Outside_The_Viewport(bool selectAfterScrolling)
+        {
+            using var app = App();
+            var items = Enumerable.Range(0, 100).Select(_ => new ListBoxItem
+            {
+                Template = ListBoxItemTemplate(),
+            }).ToArray();
+            var (target, scroll, listBox) = CreateUnrootedTarget<ListBox>(items: items);
+            var button = new Button();
+            var root = CreateRoot(new DockPanel { Children = { button, listBox } });
+            new KeyboardNavigationHandler().SetOwner(root);
+            root.LayoutManager.ExecuteInitialLayoutPass();
+
+            listBox.AutoScrollToSelectedItem = false;
+            if (!selectAfterScrolling)
+                listBox.SelectedIndex = 0;
+            Assert.True(button.Focus());
+            scroll.Offset = new Vector(0, 200);
+            Layout(target);
+            if (selectAfterScrolling)
+            {
+                Assert.Null(items[0].VisualParent);
+                listBox.SelectedIndex = 0;
+                Layout(target);
+            }
+            Assert.True(target.FirstRealizedIndex > 0);
+
+            button.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+            Assert.Same(items[0], root.FocusManager.GetFocusedElement());
+            Assert.True(items[target.FirstRealizedIndex].Focus());
+            Assert.Null(items[0].VisualParent);
+            Assert.Same(listBox, items[0].Parent);
+            Assert.True(items[0].IsVisible);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Measuring_A_Selected_Predecessor_Preserves_The_Tab_Stop(bool hasTabStop)
+        {
+            using var app = App();
+            var style = new Style(x => x.OfType<ListBoxItem>())
+            {
+                Setters = { new Setter(TemplatedControl.TemplateProperty, ListBoxItemTemplate()) },
+            };
+            var (target, scroll, listBox) = CreateTarget<ListBox, VirtualizingStackPanel>(styles: new[] { style });
+            listBox.AutoScrollToSelectedItem = false;
+            listBox.SelectedIndex = 19;
+            var previous = hasTabStop ? target.ContainerFromIndex(0) : null;
+            if (hasTabStop)
+                Assert.True(previous!.Focus());
+            scroll.Offset = new Vector(0, 200);
+            Layout(target);
+            Assert.Equal(20, target.FirstRealizedIndex);
+            Assert.Same(previous, KeyboardNavigation.GetTabOnceActiveElement(listBox));
+            if (hasTabStop)
+            {
+                Assert.Same(target, previous!.VisualParent);
+                Assert.Same(previous, target.ContainerFromIndex(0));
+            }
+
+            scroll.Offset = new Vector(0, 190);
+            Layout(target);
+            var selected = Assert.IsType<ListBoxItem>(target.ContainerFromIndex(19));
+            Assert.True(selected.IsSelected);
+            Assert.Same(target, selected.VisualParent);
+            Assert.Same(selected, KeyboardNavigation.GetTabOnceActiveElement(listBox));
+        }
+
+        [Theory]
         [InlineData(0d)]
         [InlineData(0.5d)]
         public void Focused_Element_Outside_Realized_Range_Is_Not_Arranged_In_Viewport(double bufferFactor)
@@ -1658,17 +1730,21 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Theory]
-        [InlineData(Orientation.Vertical, false)]
-        [InlineData(Orientation.Horizontal, false)]
-        [InlineData(Orientation.Vertical, true)]
-        [InlineData(Orientation.Horizontal, true)]
+        [InlineData(Orientation.Vertical, false, null)]
+        [InlineData(Orientation.Horizontal, false, null)]
+        [InlineData(Orientation.Vertical, true, null)]
+        [InlineData(Orientation.Horizontal, true, null)]
+        [InlineData(Orientation.Vertical, false, NotifyCollectionChangedAction.Add)]
+        [InlineData(Orientation.Horizontal, true, NotifyCollectionChangedAction.Add)]
+        [InlineData(Orientation.Vertical, true, NotifyCollectionChangedAction.Replace)]
+        [InlineData(Orientation.Horizontal, false, NotifyCollectionChangedAction.Replace)]
         public void Showing_A_Previously_Hidden_Collection_Only_Measures_The_Viewport(
-            Orientation orientation, bool ownContainers)
+            Orientation orientation, bool ownContainers, NotifyCollectionChangedAction? change)
         {
             using var app = App();
             var horizontal = orientation == Orientation.Horizontal;
             var models = Enumerable.Range(0, 1000)
-                .Select(i => new ItemWithIsVisible(i)).ToArray();
+                .Select(i => new ItemWithIsVisible(i)).ToList();
             var controls = new List<MeasureCountingControl>();
             MeasureCountingControl CreateControl(ItemWithIsVisible model)
             {
@@ -1683,25 +1759,43 @@ namespace Avalonia.Controls.UnitTests
                 controls.Add(control);
                 return control;
             }
-            var items = ownContainers ? models.Select(CreateControl).ToArray<object>() : models;
+            object CreateItem(ItemWithIsVisible model) => ownContainers ? CreateControl(model) : model;
+            var items = new ObservableCollection<object>(models.Select(CreateItem));
             var template = new FuncDataTemplate<ItemWithIsVisible>((model, _) => model is null ? null : CreateControl(model));
             var (target, scroll, _) = CreateTarget(items: items, itemTemplate: template,
                 orientation: orientation, styles: new[] { CreateIsVisibleBindingStyle() });
             var measureSize = horizontal ? new Size(double.PositiveInfinity, 100) :
                 new Size(100, double.PositiveInfinity);
 
-            scroll.Offset = horizontal ? new Vector(25000, 0) : new Vector(0, 25000);
-            Layout(target);
-            foreach (var model in models)
-                model.IsVisible = false;
-            // Show again before the ScrollViewer processes the empty extent and
-            // reduces the fully hidden realized range to the viewport.
-            target.Measure(measureSize);
+            var offset = horizontal ? new Vector(25000, 0) : new Vector(0, 25000);
+            var sizeProperty = horizontal ? Layoutable.WidthProperty : Layoutable.HeightProperty;
 
             for (var cycle = 0; cycle < 2; ++cycle)
             {
+                scroll.Offset = offset;
+                Layout(target);
+                foreach (var model in models)
+                    model.IsVisible = false;
+                // Show again before the ScrollViewer processes the empty extent and
+                // reduces the fully hidden realized range to the viewport.
+                target.Measure(measureSize);
                 Assert.Equal(0, target.FirstRealizedIndex);
-                Assert.Equal(models.Length - 1, target.LastRealizedIndex);
+                Assert.Equal(items.Count - 1, target.LastRealizedIndex);
+                if (change is not null)
+                {
+                    var model = new ItemWithIsVisible(1000 + cycle) { IsVisible = false };
+                    if (change == NotifyCollectionChangedAction.Add)
+                    {
+                        models.Insert(10, model);
+                        items.Insert(10, CreateItem(model));
+                    }
+                    else
+                    {
+                        models[10] = model;
+                        items[10] = CreateItem(model);
+                    }
+                }
+
                 foreach (var control in controls)
                     control.MeasureCount = 0;
                 var previousCount = controls.Count;
@@ -1711,16 +1805,25 @@ namespace Avalonia.Controls.UnitTests
 
                 Assert.InRange(controls.Sum(c => c.MeasureCount), 1, 8);
                 Assert.InRange(controls.Count - previousCount, 0, 8);
-                Assert.Equal(50000, horizontal ? scroll.Extent.Width : scroll.Extent.Height);
-                Assert.Equal(horizontal ? new Vector(25000, 0) : new Vector(0, 25000), scroll.Offset);
+                Assert.Equal(items.Count * 50, horizontal ? scroll.Extent.Width : scroll.Extent.Height);
+                Assert.Equal(offset, scroll.Offset);
                 Assert.Equal(500, target.FirstRealizedIndex);
                 Assert.InRange(target.LastRealizedIndex, 501, 503);
 
-                scroll.Offset = horizontal ? new Vector(25000, 0) : new Vector(0, 25000);
+                // A skipped prefix row must not look like a subsequent bulk resize.
+                var first = target.ContainerFromIndex(500)!;
+                var position = first.Bounds.Position;
+                first.SetValue(sizeProperty, 40);
                 Layout(target);
-                foreach (var model in models)
-                    model.IsVisible = false;
-                target.Measure(measureSize);
+                Assert.Equal(500, target.FirstRealizedIndex);
+                Assert.Same(first, target.ContainerFromIndex(500));
+                Assert.Equal(position, first.Bounds.Position);
+                Assert.Equal(offset, scroll.Offset);
+                if (ownContainers)
+                    first.SetValue(sizeProperty, 50);
+                else
+                    first.ClearValue(sizeProperty);
+                Layout(target);
             }
         }
 
@@ -1964,7 +2067,7 @@ namespace Avalonia.Controls.UnitTests
             // First 10 items have width of 20, next 10 have width of 10.
             var items = Enumerable.Range(0, 20).Select(x => new ItemWithWidth(x, ((29 - x) / 10) * 10));
             var (target, scroll, itemsControl) = CreateTarget(items: items,
-                itemTemplate: CanvasWithWidthTemplate, 
+                itemTemplate: CanvasWithWidthTemplate,
                 orientation: Orientation.Horizontal,
                 bufferFactor: bufferFactor);
 
@@ -1995,7 +2098,7 @@ namespace Avalonia.Controls.UnitTests
             // First 10 items have width of 10, next 10 have width of 20.
             var items = Enumerable.Range(0, 20).Select(x => new ItemWithWidth(x, ((x / 10) + 1) * 10));
             var (target, scroll, itemsControl) = CreateTarget(items: items,
-                itemTemplate: CanvasWithWidthTemplate, 
+                itemTemplate: CanvasWithWidthTemplate,
                 orientation: Orientation.Horizontal,
                 bufferFactor: bufferFactor);
 
@@ -2017,14 +2120,10 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Theory]
-        [InlineData(0d, 
-            4,5,
-            8, 11)]
-        [InlineData(0.5d, 
-            3,6,
-            6, 13)]
-        public void Extent_And_Offset_Should_Be_Updated_When_Containers_Resize(double bufferFactor, 
-            int firstIndex1, int lastIndex1, 
+        [InlineData(0d, 4, 5, 8, 11)]
+        [InlineData(0.5d, 3, 6, 6, 13)]
+        public void Extent_And_Offset_Should_Be_Updated_When_Containers_Resize(double bufferFactor,
+            int firstIndex1, int lastIndex1,
             int firstIndex2, int lastIndex2)
         {
             using var app = App();
@@ -2033,12 +2132,12 @@ namespace Avalonia.Controls.UnitTests
             var items = Enumerable.Range(0, 20).Select(x => new ItemWithHeight(x, 50)).ToList();
             var (target, scroll, itemsControl) = CreateTarget(items: items, itemTemplate: CanvasWithHeightTemplate, bufferFactor: bufferFactor);
 
-            // Scroll to the 5th item (containers 4 and 5 should be visible).
+            // Scroll to index 5 (containers 4 and 5 should be visible).
             target.ScrollIntoView(5);
             Assert.Equal(firstIndex1, target.FirstRealizedIndex);
             Assert.Equal(lastIndex1, target.LastRealizedIndex);
 
-            // The extent should be 500 (10 * 50) and the offset should be 200 (4 * 50).
+            // The extent should be 1000 (20 * 50) and the offset should be 200 (4 * 50).
             var container = Assert.IsType<ContentPresenter>(target.ContainerFromIndex(5));
             Assert.Equal(new Rect(0, 250, 100, 50), container.Bounds);
             Assert.Equal(new Size(100, 100), scroll.Viewport);
@@ -2051,7 +2150,7 @@ namespace Avalonia.Controls.UnitTests
             target.UpdateLayout();
 
             // The extent should be updated to reflect the new heights. The offset should be
-            // unchanged but the first realized index should be updated to 8 (200 / 25).
+            // unchanged but the first visible index should be updated to 8 (200 / 25).
             Assert.Equal(new Size(100, 100), scroll.Viewport);
             Assert.Equal(new Size(100, 500), scroll.Extent);
             Assert.Equal(new Vector(0, 200), scroll.Offset);
@@ -2203,6 +2302,39 @@ namespace Avalonia.Controls.UnitTests
             // must no longer pin item 20 at offset 1000 after all preceding rows doubled.
             Assert.InRange(target.FirstRealizedIndex, 8, 12);
             Assert.True(scroll.Extent.Height > 5000);
+        }
+
+        [Theory]
+        [InlineData(Orientation.Vertical)]
+        [InlineData(Orientation.Horizontal)]
+        public void Insertion_And_Bulk_Resize_In_Same_Pass_Refresh_Prefix_Baselines(Orientation orientation)
+        {
+            using var app = App();
+            var horizontal = orientation == Orientation.Horizontal;
+            var sizeProperty = horizontal ? Layoutable.WidthProperty : Layoutable.HeightProperty;
+            var items = new ObservableCollection<Canvas>(Enumerable.Range(0, 100)
+                .Select(_ => new Canvas { Width = 50, Height = 50 }));
+            var (target, scroll, _) = CreateTarget(items: items, itemTemplate: null, orientation: orientation);
+            scroll.Offset = horizontal ? new Vector(1000, 0) : new Vector(0, 1000);
+            Layout(target);
+            Assert.Equal(20, target.FirstRealizedIndex);
+
+            items.Insert(10, new Canvas { Width = 50, Height = 50 });
+            foreach (var item in items)
+                item.SetValue(sizeProperty, 40);
+            Layout(target);
+
+            Assert.Equal(25, target.FirstRealizedIndex);
+            var index = target.FirstRealizedIndex;
+            var first = items[index];
+            var position = first.Bounds.Position;
+            var offset = scroll.Offset;
+            first.SetValue(sizeProperty, 30);
+            Layout(target);
+
+            Assert.Equal(index, target.FirstRealizedIndex);
+            Assert.Equal(position, first.Bounds.Position);
+            Assert.Equal(offset, scroll.Offset);
         }
 
         [Theory]
@@ -2441,7 +2573,7 @@ namespace Avalonia.Controls.UnitTests
         [Theory]
         [InlineData(Orientation.Vertical)]
         [InlineData(Orientation.Horizontal)]
-        public void Cross_Axis_Resize_With_Insertion_Inside_Realized_Range_Has_Finite_Positions(Orientation orientation)
+        public void Cross_Axis_Resize_With_Insertion_Inside_Realized_Range_Preserves_Anchor(Orientation orientation)
         {
             using var app = App();
             var horizontal = orientation == Orientation.Horizontal;
@@ -2455,11 +2587,15 @@ namespace Avalonia.Controls.UnitTests
             scroll.Offset = horizontal ? new Vector(1000, 0) : new Vector(0, 1000);
             Layout(target);
 
+            var anchor = target.ContainerFromIndex(20)!;
+            Assert.True(target.FirstRealizedIndex < 20);
             items.Insert(target.FirstRealizedIndex, new ItemWithHeight(100, 50));
             root.ClientSize = horizontal ? new Size(100, 50) : new Size(50, 100);
             root.InvalidateMeasure();
             Layout(target);
 
+            Assert.Same(anchor, target.ContainerFromIndex(21));
+            Assert.Equal(0, horizontal ? anchor.Bounds.Left - scroll.Offset.X : anchor.Bounds.Top - scroll.Offset.Y);
             Assert.True(double.IsFinite(scroll.Extent.Width) && double.IsFinite(scroll.Extent.Height));
             Assert.True(double.IsFinite(scroll.Offset.X) && double.IsFinite(scroll.Offset.Y));
             Assert.All(target.GetRealizedContainers()!, container =>
@@ -3545,7 +3681,9 @@ namespace Avalonia.Controls.UnitTests
                 Assert.Equal(0, target.FirstRealizedIndex);
                 Assert.Equal(initialCount, target.GetRealizedContainers()!.Count());
                 Assert.Equal(initialCount, containers.Count);
-                Assert.Equal(initialCount * 2 * (cycle + 1), prepared);
+                // The first jump also prepares one predecessor using a recycled
+                // container. Subsequent jumps can reuse that measurement.
+                Assert.Equal(initialCount * 2 * (cycle + 1) + 1, prepared);
                 Assert.Equal(prepared, cleared);
             }
         }

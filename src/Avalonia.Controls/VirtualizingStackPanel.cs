@@ -91,6 +91,7 @@ namespace Avalonia.Controls
         private Dictionary<object, Stack<Control>>? _recyclePool;
         private Control? _focusedElement;
         private int _focusedIndex = -1;
+        private bool _deferTabOnceChanges;
         private Control? _realizingElement;
         private int _realizingIndex = -1;
         private double _bufferFactor;
@@ -230,7 +231,13 @@ namespace Avalonia.Controls
 
                 // If the viewport is disjunct then we can recycle everything.
                 if (viewport.viewportIsDisjunct)
+                {
                     _realizedElements.RecycleAllElements(_recycleElement);
+                    // Measure the predecessor while a recycled container is still
+                    // available, before the new viewport consumes the entire pool.
+                    if (viewport.anchorU <= viewport.viewportUStart)
+                        MeasurePredecessor(viewport.anchorIndex, orientation, availableSize);
+                }
                 else if (viewport.recycleAfterIndex is { } recycleAfterIndex)
                     _realizedElements.RecycleElementsAfter(recycleAfterIndex, _recycleElement);
 
@@ -260,10 +267,7 @@ namespace Avalonia.Controls
 
                 // Keep a sample near the viewport as well as the leading items, which
                 // may be fixed-size headers unrelated to the sizes of the data rows.
-                var precedingIndex = _realizedElements.FirstIndex - 1;
-                if (precedingIndex >= 0 && _leadingElementSizes[^1].Index != precedingIndex)
-                    _leadingElementSizes[^1] = (precedingIndex,
-                        MeasurePrefixElement(precedingIndex, orientation, availableSize));
+                MeasurePredecessor(_realizedElements.FirstIndex, orientation, availableSize);
 
                 // If there is a focused element is outside the visible viewport (i.e.
                 // _focusedElement is non-null), ensure it's measured.
@@ -942,13 +946,23 @@ namespace Avalonia.Controls
                 _realizedElements is not { } realized || double.IsNaN(realized.StartU))
                 return null;
 
+            // An insertion or replacement can leave a gap before the anchor.
+            // Estimate only the gaps so the remaining positions stay usable.
+            double GetSize(int offset)
+            {
+                var size = realized.SizeU[offset];
+                return double.IsNaN(size) ? _lastEstimatedElementSizeU : size;
+            }
+
             // Ask the provider before measuring can change or recycle its candidate.
             if (_scrollAnchorProvider?.CurrentAnchor is { IsVisible: true } anchor)
             {
                 var index = realized.GetIndex(anchor);
                 if (index >= 0)
                 {
-                    var position = realized.GetElementU(index);
+                    var position = realized.StartU;
+                    for (var i = 0; i < index - realized.FirstIndex; ++i)
+                        position += GetSize(i);
                     if (double.IsFinite(position))
                         return (index, position);
                 }
@@ -961,7 +975,7 @@ namespace Avalonia.Controls
             var u = realized.StartU;
             for (var i = 0; i < realized.Count; ++i)
             {
-                var size = realized.SizeU[i];
+                var size = GetSize(i);
                 if (realized.Elements[i] is { IsVisible: true } && u < end && u + size > start)
                     return (realized.FirstIndex + i, u);
                 u += size;
@@ -992,19 +1006,14 @@ namespace Avalonia.Controls
                 (orientation == Orientation.Horizontal ? element.DesiredSize.Width : element.DesiredSize.Height) <= 0)
                 preservedAnchor = null;
 
-            var needsBaseline = Array.Exists(_leadingElementSizes, x => double.IsNaN(x.Size));
-            if (resized || constraintsChanged || needsBaseline)
-                _measuredPrefixSamples = 0;
-            // Constraint changes may only affect rows within or after the viewport.
-            // Compare and refresh the prefix samples before discarding the known origin.
-            if ((!resized && !constraintsChanged && !needsBaseline) ||
-                double.IsNaN(realized.StartU))
+            var needsBaseline = Array.Exists(_leadingElementSizes, static x => double.IsNaN(x.Size));
+            if (!resized && !constraintsChanged && !needsBaseline)
                 return preservedAnchor;
 
-            // The visible sizes alone cannot distinguish a local edit from a collection-wide
-            // change, especially when only one item is visible. Remeasure previously measured
-            // prefix items before discarding the known origin. This also handles heterogeneous
-            // sizes and changes whose last visible item happens to keep its old size.
+            // Compare the prefix to distinguish a local edit from a collection-wide resize.
+            // Refresh it even if the origin is already invalid so that a later local
+            // edit is compared against the current sizes and constraints.
+            _measuredPrefixSamples = 0;
             for (var i = 0; i < _leadingElementSizes.Length; ++i)
             {
                 var (index, previousSize) = _leadingElementSizes[i];
@@ -1022,6 +1031,8 @@ namespace Avalonia.Controls
                     if (realized.GetElement(index) is { IsMeasureValid: true } measured)
                         _leadingElementSizes[i] = (index, orientation == Orientation.Horizontal ?
                             measured.DesiredSize.Width : measured.DesiredSize.Height);
+                    else
+                        _leadingElementSizes[i] = (index, double.NaN);
                     continue;
                 }
 
@@ -1037,6 +1048,16 @@ namespace Avalonia.Controls
             return preservedAnchor;
         }
 
+        private void MeasurePredecessor(int firstIndex, Orientation orientation, Size availableSize)
+        {
+            var index = firstIndex - 1;
+            if (index >= 0 && (_leadingElementSizes[^1].Index != index || double.IsNaN(_leadingElementSizes[^1].Size)))
+            {
+                _leadingElementSizes[^1] = (index, MeasurePrefixElement(index, orientation, availableSize));
+                _measuredPrefixSamples |= 1 << (_leadingElementSizes.Length - 1);
+            }
+        }
+
         private double MeasurePrefixElement(int index, Orientation orientation, Size availableSize)
         {
             // Reuse measurements until a resize, constraint change, or collection edit
@@ -1050,8 +1071,13 @@ namespace Avalonia.Controls
             var element = index == _focusedIndex ? _focusedElement :
                 index == _scrollToIndex ? _scrollToElement : null;
             var recycle = element is null;
+            var owner = ItemsControl!;
+            var previousTabStop = KeyboardNavigation.GetTabOnceActiveElement(owner);
             _realizingIndex = index;
 
+            // Preparing a temporary container can make it the active tab stop.
+            // Keep the previous one attached until we know which change will persist.
+            _deferTabOnceChanges = true;
             try
             {
                 element ??= GetOrCreateElement(Items, index);
@@ -1062,16 +1088,22 @@ namespace Avalonia.Controls
             }
             finally
             {
+                _deferTabOnceChanges = false;
                 _realizingIndex = -1;
                 _realizingElement = null;
+
+                var active = KeyboardNavigation.GetTabOnceActiveElement(owner);
+                if (recycle && element is not null && active == element &&
+                    element.GetValue(RecycleKeyProperty) != s_itemIsItsOwnContainer)
+                    KeyboardNavigation.SetTabOnceActiveElement(owner, previousTabStop);
+                else if (active != previousTabStop)
+                    UpdateTabOnceActiveElement(active);
 
                 if (recycle && element is not null)
                 {
                     if (element.GetValue(RecycleKeyProperty) == s_itemIsItsOwnContainer)
                         RecycleElement(element, index);
                     else
-                        // A temporary generated probe must not retain focus through
-                        // a tab-once marker left on a previously removed container.
                         RecycleElementOnItemRemoved(element);
                 }
             }
@@ -1483,16 +1515,16 @@ namespace Avalonia.Controls
                 ItemContainerGenerator!.ClearItemContainer(element);
                 RemoveInternalChild(element);
             }
+            else if (KeyboardNavigation.GetTabOnceActiveElement(ItemsControl) == element)
+            {
+                _focusedElement = element;
+                _focusedIndex = index;
+            }
             else if (recycleKey == s_itemIsItsOwnContainer)
             {
                 // The source owns the logical child. Only detach it from the panel's
                 // visual children, preserving its application visibility and logical parent.
                 Children.Remove(element);
-            }
-            else if (KeyboardNavigation.GetTabOnceActiveElement(ItemsControl) == element)
-            {
-                _focusedElement = element;
-                _focusedIndex = index;
             }
             else
             {
@@ -1733,14 +1765,30 @@ namespace Avalonia.Controls
 
         private void OnItemsControlPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (_focusedElement is not null &&
-                e.Property == KeyboardNavigation.TabOnceActiveElementProperty &&
-                e.GetOldValue<IInputElement?>() == _focusedElement)
+            if (e.Property == KeyboardNavigation.TabOnceActiveElementProperty && !_deferTabOnceChanges)
+                UpdateTabOnceActiveElement(e.GetNewValue<IInputElement?>());
+        }
+
+        private void UpdateTabOnceActiveElement(IInputElement? tabStop)
+        {
+            if (_focusedElement is not null && tabStop != _focusedElement)
             {
                 // TabOnceActiveElement has moved away from _focusedElement so we can recycle it.
                 RecycleElement(_focusedElement, _focusedIndex);
                 _focusedElement = null;
                 _focusedIndex = -1;
+            }
+
+            // Selection can also make an already virtualized item the tab stop.
+            if (ItemsControl is { } owner &&
+                KeyboardNavigation.GetTabNavigation(owner) == KeyboardNavigationMode.Once &&
+                tabStop is Control { VisualParent: null } active &&
+                active.Parent == owner && active.GetValue(RecycleKeyProperty) == s_itemIsItsOwnContainer &&
+                owner.ItemsView.IndexOf(active) is var index && index >= 0)
+            {
+                _focusedElement = GetItemAsOwnContainer(active, index);
+                _focusedIndex = index;
+                InvalidateMeasure();
             }
         }
 
