@@ -1208,7 +1208,7 @@ namespace Avalonia.Controls.UnitTests
         [Theory]
         [InlineData(Orientation.Vertical)]
         [InlineData(Orientation.Horizontal)]
-        public void Backward_Scroll_With_Constraint_Change_Measures_Offscreen_Predecessor_Once(Orientation orientation)
+        public void Backward_Scroll_With_Constraint_Change_Skips_Offscreen_Predecessor(Orientation orientation)
         {
             using var app = App();
             var horizontal = orientation == Orientation.Horizontal;
@@ -1237,7 +1237,7 @@ namespace Avalonia.Controls.UnitTests
             Layout(target);
 
             Assert.Equal(2, target.FirstRealizedIndex);
-            Assert.Equal(1, builds);
+            Assert.Equal(0, builds);
             Assert.Equal(0, prepared);
         }
 
@@ -2465,14 +2465,25 @@ namespace Avalonia.Controls.UnitTests
             Assert.Equal(items.Count - 1, target.LastRealizedIndex);
         }
 
-        [Fact]
-        public void Collection_Wide_Resize_Can_Remain_Heterogeneous()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Collection_Wide_Resize_Can_Remain_Heterogeneous(bool resizeWidthFirst)
         {
             using var app = App();
             var items = Enumerable.Range(0, 100).Select(i => new ItemWithHeight(i, i % 2 == 0 ? 60 : 40)).ToArray();
-            var (target, scroll, _) = CreateTarget(items: items, itemTemplate: CanvasWithHeightTemplate);
+            var (target, scroll, list) = CreateUnrootedTarget<ItemsControl>(
+                items: items, itemTemplate: CanvasWithHeightTemplate);
+            var root = CreateRoot(list);
+            root.LayoutManager.ExecuteInitialLayoutPass();
             scroll.Offset = new Vector(0, 1000);
             Layout(target);
+            if (resizeWidthFirst)
+            {
+                root.ClientSize = new Size(75, 100);
+                root.InvalidateMeasure();
+                Layout(target);
+            }
             Assert.Equal(20, target.FirstRealizedIndex);
 
             foreach (var item in items)
@@ -2752,9 +2763,14 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Theory]
-        [InlineData(Orientation.Vertical)]
-        [InlineData(Orientation.Horizontal)]
-        public void Cross_Axis_Resize_Deep_In_List_Measures_At_Most_Four_Offscreen_Rows(Orientation orientation)
+        [InlineData(Orientation.Vertical, false, 0d)]
+        [InlineData(Orientation.Horizontal, false, 0d)]
+        [InlineData(Orientation.Vertical, true, 0d)]
+        [InlineData(Orientation.Horizontal, true, 0d)]
+        [InlineData(Orientation.Vertical, true, 0.5d)]
+        [InlineData(Orientation.Horizontal, true, 0.5d)]
+        public void Cross_Axis_Resize_Deep_In_List_Only_Builds_Realized_Rows(
+            Orientation orientation, bool reflow, double bufferFactor)
         {
             using var app = App();
             var horizontal = orientation == Orientation.Horizontal;
@@ -2764,10 +2780,10 @@ namespace Avalonia.Controls.UnitTests
             {
                 if (item is not null)
                     ++builds;
-                return new ConstraintResizingControl(orientation, true);
+                return new ConstraintResizingControl(orientation, reflow);
             });
             var (target, scroll, itemsControl) = CreateUnrootedTarget<ItemsControl>(
-                items: items, itemTemplate: template, orientation: orientation);
+                items: items, itemTemplate: template, orientation: orientation, bufferFactor: bufferFactor);
             var root = CreateRoot(itemsControl);
             root.LayoutManager.ExecuteInitialLayoutPass();
             scroll.Offset = horizontal ? new Vector(250000, 0) : new Vector(0, 250000);
@@ -2786,7 +2802,7 @@ namespace Avalonia.Controls.UnitTests
                 Assert.Same(anchor, target.ContainerFromIndex(5000));
                 Assert.Equal(0, horizontal ? anchor.Bounds.Left - scroll.Offset.X : anchor.Bounds.Top - scroll.Offset.Y);
                 Assert.InRange(prepared, 0, 4);
-                Assert.InRange(builds - prepared, 0, 4);
+                Assert.Equal(prepared, builds);
             }
         }
 
@@ -4515,6 +4531,56 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Fact]
+        public void Local_Resize_Matching_Header_Height_After_Width_Change_Preserves_Origin()
+        {
+            using var app = App();
+            var items = Enumerable.Range(0, 100).Select(i => new ItemWithHeight(i, i < 2 ? 25 : 50)).ToArray();
+            var (panel, scroll, list) = CreateUnrootedTarget<ItemsControl>(
+                items: items, itemTemplate: CanvasWithHeightTemplate);
+            var root = CreateRoot(list, clientSize: new Size(100, 150));
+            root.LayoutManager.ExecuteInitialLayoutPass();
+            scroll.Offset = new Vector(0, 1000);
+            Layout(panel);
+            root.ClientSize = new Size(75, 150);
+            root.InvalidateMeasure();
+            Layout(panel);
+            var index = panel.FirstRealizedIndex;
+            var anchor = panel.ContainerFromIndex(index)!;
+            var position = anchor.Bounds.Top - scroll.Offset.Y;
+
+            items[index + 1].Height = 25;
+            Layout(panel);
+
+            Assert.Equal(index, panel.FirstRealizedIndex);
+            Assert.Same(anchor, panel.ContainerFromIndex(index));
+            Assert.Equal(position, anchor.Bounds.Top - scroll.Offset.Y);
+        }
+
+        [Fact]
+        public void Bulk_Resize_To_An_Existing_Row_Height_After_Width_Change_Updates_Origin()
+        {
+            using var app = App();
+            var items = Enumerable.Range(0, 100).Select(i => new ItemWithHeight(i, i == 21 ? 25 : 50)).ToArray();
+            var (panel, scroll, list) = CreateUnrootedTarget<ItemsControl>(
+                items: items, itemTemplate: CanvasWithHeightTemplate);
+            var root = CreateRoot(list, clientSize: new Size(100, 150));
+            root.LayoutManager.ExecuteInitialLayoutPass();
+            scroll.Offset = new Vector(0, 1000);
+            Layout(panel);
+            root.ClientSize = new Size(75, 150);
+            root.InvalidateMeasure();
+            Layout(panel);
+            Assert.Equal(20, panel.FirstRealizedIndex);
+
+            foreach (var item in items)
+                item.Height = 25;
+            Layout(panel);
+
+            Assert.Equal(40, panel.FirstRealizedIndex);
+            Assert.Equal(2500, scroll.Extent.Height);
+        }
+
+        [Fact]
         public void Fixed_Anchor_With_Width_And_Bulk_Resize_Then_Local_Edit()
         {
             using var app = App();
@@ -4557,28 +4623,33 @@ namespace Avalonia.Controls.UnitTests
             Assert.InRange(panel.FirstRealizedIndex, 97, 100);
         }
 
-        [Fact]
-        public void Resize_Affecting_Only_Narrow_Layout()
+        [Theory]
+        [InlineData(50, 25)]
+        [InlineData(25, 50)]
+        [InlineData(200, 25)]
+        public void Resize_Affecting_Only_Narrow_Layout(int initialHeight, int newHeight)
         {
             using var app = App();
-            var items = Enumerable.Range(0, 100).Select(i => new ItemWithHeight(i, 50)).ToArray();
+            var items = Enumerable.Range(0, 100).Select(i => new ItemWithHeight(i, initialHeight)).ToArray();
             var template = new FuncDataTemplate<ItemWithHeight>((_, _) =>
                 new NarrowLayoutRow { [!Layoutable.MinHeightProperty] = new Binding("Height") });
             var (panel, scroll, list) = CreateUnrootedTarget<ItemsControl>(
                 items: items, itemTemplate: template);
             var root = CreateRoot(list);
             root.LayoutManager.ExecuteInitialLayoutPass();
-            scroll.Offset = new Vector(0, 1000);
+            var offset = 20 * Math.Max(50, initialHeight);
+            scroll.Offset = new Vector(0, offset);
             Layout(panel);
             root.ClientSize = new Size(75, 100);
             root.InvalidateMeasure();
             Layout(panel);
             Assert.Equal(20, panel.FirstRealizedIndex);
             foreach (var item in items)
-                item.Height = 25;
+                item.Height = newHeight;
             Layout(panel);
-            Assert.Equal(40, panel.FirstRealizedIndex);
-            Assert.Equal(2500, scroll.Extent.Height);
+            var extent = items.Length * newHeight;
+            Assert.Equal(Math.Min(offset, extent - 100) / newHeight, panel.FirstRealizedIndex);
+            Assert.Equal(extent, scroll.Extent.Height);
         }
 
         private sealed class NarrowLayoutRow : Control

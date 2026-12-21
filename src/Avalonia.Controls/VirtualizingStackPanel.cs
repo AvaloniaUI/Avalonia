@@ -246,7 +246,8 @@ namespace Avalonia.Controls
                 (_measureElements, _realizedElements) = (_realizedElements, _measureElements);
                 _measureElements.ResetForReuse();
 
-                UpdatePrefixSamples(_realizedElements.FirstIndex, availableSize, viewport.viewportIsDisjunct);
+                UpdatePrefixSamples(_realizedElements.FirstIndex, availableSize, viewport.viewportIsDisjunct,
+                    preservedAnchor is not null);
 
                 // A source replacement reports Remove followed by Add. Restore the
                 // active container only once the final indices are known.
@@ -1037,17 +1038,15 @@ namespace Avalonia.Controls
             {
                 _prefixResized = false;
                 if (realized.GetElement(anchor.Index) is { } element &&
-                    (orientation == Orientation.Horizontal ? element.DesiredSize.Width : element.DesiredSize.Height) <= 0)
-                    preservedAnchor = null;
+                    (orientation == Orientation.Horizontal ? element.DesiredSize.Width : element.DesiredSize.Height) > 0)
+                    return anchor;
             }
             else if (_prefixResized && resized)
                 realized.InvalidateStartU();
 
             if (!resized && !constraintsChanged && !double.IsNaN(realized.StartU))
-                return preservedAnchor;
+                return null;
 
-            // A fixed anchor can hide changes to the other rows. Always refresh
-            // the baseline at the current constraint, even when keeping the anchor.
             for (var i = 0; i < _prefixSamples.Length; ++i)
             {
                 if (_prefixSamples[i] is not { } sample)
@@ -1061,22 +1060,45 @@ namespace Avalonia.Controls
                 }
 
                 var size = MeasurePrefixElement(sample.Index, availableSize);
-                if (preservedAnchor is null && size != sample.Size)
+                var changed = double.IsNaN(sample.Size) ?
+                    resized && IsLikelyBulkResize(realized, size) :
+                    size != sample.Size;
+                if (changed)
                 {
                     _prefixResized |= !resized;
                     realized.InvalidateStartU();
                 }
                 _prefixSamples[i] = (sample.Index, size);
             }
-            return preservedAnchor;
+            return null;
         }
 
-        private void UpdatePrefixSamples(int firstIndex, Size availableSize, bool jump)
+        // After reflow we have no comparable prefix sizes. Look for a changed
+        // row matching the sample. Unchanged rows of a different size suggest
+        // a local edit, even if the edited row happens to match a header.
+        private bool IsLikelyBulkResize(RealizedStackElements realized, double sampleSize)
+        {
+            var horizontal = Orientation == Orientation.Horizontal;
+            var matches = false;
+            for (var i = 0; i < realized.Count; ++i)
+            {
+                if (realized.Elements[i] is not { } row || double.IsNaN(realized.SizeU[i]))
+                    continue;
+
+                var size = horizontal ? row.DesiredSize.Width : row.DesiredSize.Height;
+                if (size == realized.SizeU[i] && size != sampleSize)
+                    return false;
+                matches |= size == sampleSize && size != realized.SizeU[i];
+            }
+            return matches;
+        }
+
+        private void UpdatePrefixSamples(int firstIndex, Size availableSize, bool jump, bool preserveAnchor)
         {
             // A jump can revisit items whose properties changed while offscreen.
             // During incremental scrolling keep the same samples until we reach
             // the interior row or it is too close to the start to represent data.
-            if (jump || firstIndex <= 0)
+            if (jump || preserveAnchor || firstIndex <= 0)
                 Array.Clear(_prefixSamples);
             if (firstIndex <= 0)
                 return;
@@ -1099,7 +1121,7 @@ namespace Avalonia.Controls
                 // Both measurements must skip ContainerPrepared. Application
                 // callbacks can affect layout through more than Width or Height.
                 if (_prefixSamples[slot]?.Index != index)
-                    _prefixSamples[slot] = (index, MeasurePrefixElement(index, availableSize));
+                    _prefixSamples[slot] = (index, preserveAnchor ? double.NaN : MeasurePrefixElement(index, availableSize));
             }
         }
 
