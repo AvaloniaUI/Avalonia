@@ -39,6 +39,8 @@ namespace Avalonia.Native
             }
         }
 
+        internal ITopLevelImpl ParentTopLevel => _parent;
+
         public override void Dispose()
         {
             Native!.SetParent(null);
@@ -78,6 +80,10 @@ namespace Avalonia.Native
             }
 
             void IAvnWindowEvents.WindowStateChanged(AvnWindowState state)
+            {
+            }
+
+            void IAvnWindowEvents.TrafficLightsSizeChanged(AvnSize size)
             {
             }
         }
