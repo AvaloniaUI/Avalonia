@@ -78,13 +78,8 @@ namespace Avalonia.Controls
         private double _lastEstimatedElementSizeU = 25;
         private RealizedStackElements? _measureElements;
         private RealizedStackElements? _realizedElements;
-        // The first two samples track leading rows. The other two give us
-        // information about data rows when the list starts with fixed headers.
-        private const int InteriorSample = 2;
-        private const int PredecessorSample = 3;
-        private readonly (int Index, double Size, Size Constraint)?[] _prefixSamples = new (int, double, Size)?[4];
-        private readonly (int Index, double Size)?[] _previousJumpSamples = new (int, double)?[2];
-        private int _measuredPrefixSamples;
+        // Two leading rows, an interior row and the predecessor. Store sizes only.
+        private readonly (int Index, double Size)?[] _prefixSamples = new (int, double)?[4];
         private bool _prefixResized;
         private Size? _lastMeasureSize;
         private Orientation _lastMeasureOrientation;
@@ -235,15 +230,8 @@ namespace Avalonia.Controls
                 // - Vertical layouts: U = vertical, V = horizontal
                 var viewport = CalculateMeasureViewport(orientation, items, preservedAnchor);
 
-                // If the viewport is disjunct then we can recycle everything.
                 if (viewport.viewportIsDisjunct)
-                {
                     _realizedElements.RecycleAllElements(_recycleElement);
-                    // Measure prefix samples while a recycled container is still
-                    // available, before the new viewport consumes the entire pool.
-                    if (viewport.anchorU <= viewport.viewportUStart)
-                        MeasurePrefixSamples(viewport.anchorIndex, orientation, availableSize, true);
-                }
                 else if (viewport.recycleAfterIndex is { } recycleAfterIndex)
                     _realizedElements.RecycleElementsAfter(recycleAfterIndex, _recycleElement);
 
@@ -258,18 +246,7 @@ namespace Avalonia.Controls
                 (_measureElements, _realizedElements) = (_realizedElements, _measureElements);
                 _measureElements.ResetForReuse();
 
-                // Remember a bounded sample of the prefix, without retaining containers.
-                for (var i = 0; i < 2; ++i)
-                {
-                    var index = _prefixSamples[i]?.Index ?? i;
-                    if (_realizedElements.GetElement(index) is { } element)
-                        RememberMeasuredSize(i, index, element);
-                }
-
-                // Scrolling back moves the predecessor into view. Keep the interior
-                // sample until we reach it, then halve its distance from the start.
-                // This avoids building an offscreen predecessor on every step.
-                MeasurePrefixSamples(_realizedElements.FirstIndex, orientation, availableSize, viewport.viewportIsDisjunct);
+                UpdatePrefixSamples(_realizedElements.FirstIndex, availableSize, viewport.viewportIsDisjunct);
 
                 // A source replacement reports Remove followed by Add. Restore the
                 // active container only once the final indices are known.
@@ -404,8 +381,6 @@ namespace Avalonia.Controls
 
         protected override void OnItemsChanged(IReadOnlyList<object?> items, NotifyCollectionChangedEventArgs e)
         {
-            Array.Clear(_previousJumpSamples);
-            _measuredPrefixSamples = 0;
             var firstChangedIndex = e.Action switch
             {
                 NotifyCollectionChangedAction.Add => e.NewStartingIndex,
@@ -418,12 +393,12 @@ namespace Avalonia.Controls
                 if (_prefixSamples[i] is not { } sample || sample.Index < firstChangedIndex)
                     continue;
 
-                var (index, size, constraint) = sample;
+                var (index, size) = sample;
                 _prefixSamples[i] = e.Action switch
                 {
-                    NotifyCollectionChangedAction.Add => (index + e.NewItems!.Count, size, constraint),
+                    NotifyCollectionChangedAction.Add => (index + e.NewItems!.Count, size),
                     NotifyCollectionChangedAction.Remove when index >= e.OldStartingIndex + e.OldItems!.Count =>
-                        (index - e.OldItems.Count, size, constraint),
+                        (index - e.OldItems.Count, size),
                     NotifyCollectionChangedAction.Replace when index >= e.OldStartingIndex + e.OldItems!.Count =>
                         sample,
                     NotifyCollectionChangedAction.Move when index >= Math.Max(e.OldStartingIndex, e.NewStartingIndex) + e.OldItems!.Count =>
@@ -628,8 +603,6 @@ namespace Avalonia.Controls
             base.OnItemsControlChanged(oldValue);
 
             Array.Clear(_prefixSamples);
-            Array.Clear(_previousJumpSamples);
-            _measuredPrefixSamples = 0;
             _prefixResized = false;
             _lastMeasureSize = null;
             _realizedElementsFromEmptyViewport = false;
@@ -1046,13 +1019,10 @@ namespace Avalonia.Controls
             Size availableSize, (int Index, double Position)? preservedAnchor)
         {
             var orientation = Orientation;
-            var previousSize = _lastMeasureSize;
-            var constraintsChanged = previousSize != availableSize;
-
+            var constraintsChanged = _lastMeasureSize != availableSize;
             if (_lastMeasureOrientation != orientation)
             {
                 Array.Clear(_prefixSamples);
-                Array.Clear(_previousJumpSamples);
                 _realizedElements?.InvalidateStartU();
             }
 
@@ -1063,119 +1033,78 @@ namespace Avalonia.Controls
                 return null;
 
             var resized = realized.MeasureElements(orientation, availableSize);
-            if (resized || constraintsChanged)
-                Array.Clear(_previousJumpSamples);
-
-            if (preservedAnchor is { } anchor && realized.GetElement(anchor.Index) is { } element)
+            if (preservedAnchor is { } anchor)
             {
                 _prefixResized = false;
-                var horizontal = orientation == Orientation.Horizontal;
-                var size = horizontal ? element.DesiredSize.Width : element.DesiredSize.Height;
-                if (size <= 0)
+                if (realized.GetElement(anchor.Index) is { } element &&
+                    (orientation == Orientation.Horizontal ? element.DesiredSize.Width : element.DesiredSize.Height) <= 0)
                     preservedAnchor = null;
-                else if (!resized)
-                    return preservedAnchor;
-                else if (previousSize is { } oldSize)
-                {
-                    // The new constraint has flushed pending changes in the anchor's
-                    // subtree. Only refresh offscreen samples if its data also changed.
-                    element.Measure(oldSize);
-                    var oldSizeU = horizontal ? element.DesiredSize.Width : element.DesiredSize.Height;
-                    element.Measure(availableSize);
-                    if (oldSizeU == realized.SizeU[anchor.Index - realized.FirstIndex])
-                        return preservedAnchor;
-                }
             }
             else if (_prefixResized && resized)
                 realized.InvalidateStartU();
 
-            var needsBaseline = (realized.FirstIndex > 0 && _prefixSamples[0] is null) ||
-                (realized.FirstIndex > 1 && _prefixSamples[1] is null);
-            if (!resized && !constraintsChanged && !needsBaseline)
-                return null;
+            if (!resized && !constraintsChanged && !double.IsNaN(realized.StartU))
+                return preservedAnchor;
 
-            // Compare the prefix to distinguish a local edit from a collection-wide resize.
-            // Refresh it even if the origin is already invalid so that a later local
-            // edit is compared against the current sizes and constraints.
-            _measuredPrefixSamples = 0;
+            // A fixed anchor can hide changes to the other rows. Always refresh
+            // the baseline at the current constraint, even when keeping the anchor.
             for (var i = 0; i < _prefixSamples.Length; ++i)
             {
-                // Replacements and resets can remove every sample. Establish the new
-                // baseline from preceding items, rather than from the visible range.
-                var previous = _prefixSamples[i];
-                var index = previous?.Index ?? GetSampleIndex(i, realized.FirstIndex);
-                if (index < 0 || index >= Items.Count)
+                if (_prefixSamples[i] is not { } sample)
                     continue;
 
-                // Keep measurements made at the origin before realization can recycle
-                // them. A formerly collapsed range may only have one measured row.
-                if (index >= realized.FirstIndex)
+                if (sample.Index >= realized.FirstIndex)
                 {
-                    RememberMeasuredSize(i, index, realized.GetElement(index));
+                    // This row is no longer in the prefix and may itself have resized.
+                    _prefixSamples[i] = null;
                     continue;
                 }
 
-                // Compare at the original constraint so wrapping since the last
-                // sample cannot be mistaken for a collection-wide data change.
-                var constraint = constraintsChanged ? availableSize : previous?.Constraint ?? availableSize;
-                var size = MeasurePrefixElement(index, orientation, constraint);
-                if (preservedAnchor is null && previous is { } sample && size != sample.Size)
+                var size = MeasurePrefixElement(sample.Index, availableSize);
+                if (preservedAnchor is null && size != sample.Size)
                 {
                     _prefixResized |= !resized;
                     realized.InvalidateStartU();
                 }
-
-                _prefixSamples[i] = (index, size, constraint);
-                _measuredPrefixSamples |= 1 << i;
+                _prefixSamples[i] = (sample.Index, size);
             }
             return preservedAnchor;
         }
 
-        // Sample inside the prefix as well as at its edges. Fixed headers and
-        // a fixed predecessor can otherwise conceal a resize of all data rows.
-        private static int GetSampleIndex(int slot, int firstIndex) => slot switch
+        private void UpdatePrefixSamples(int firstIndex, Size availableSize, bool jump)
         {
-            0 or 1 => slot,
-            InteriorSample => firstIndex >= 5 ? (firstIndex - 1) / 2 : -1,
-            _ => firstIndex - 1,
-        };
+            // A jump can revisit items whose properties changed while offscreen.
+            // During incremental scrolling keep the same samples until we reach
+            // the interior row or it is too close to the start to represent data.
+            if (jump || firstIndex <= 0)
+                Array.Clear(_prefixSamples);
+            if (firstIndex <= 0)
+                return;
 
-        private void MeasurePrefixSamples(int firstIndex, Orientation orientation, Size availableSize, bool disjoint)
-        {
-            if (disjoint || _prefixSamples[InteriorSample] is not { } interior || interior.Index >= firstIndex)
-                MeasureSample(InteriorSample);
-            if (disjoint)
-                MeasureSample(PredecessorSample);
+            Sample(0, 0);
+            if (firstIndex > 1)
+                Sample(1, 1);
 
-            void MeasureSample(int slot)
+            if (firstIndex >= 5 && (_prefixSamples[2] is not { } interior ||
+                interior.Index >= firstIndex || interior.Index < firstIndex / 4))
             {
-                var index = GetSampleIndex(slot, firstIndex);
-                if (index < 0 || _prefixSamples[slot]?.Index == index)
-                    return;
+                Sample(2, (firstIndex - 1) / 2);
+                Sample(3, firstIndex - 1);
+            }
+            else if (firstIndex > 2 && _prefixSamples[3] is null)
+                Sample(3, firstIndex - 1);
 
-                // Keep just the last jump's two measurements so going back doesn't
-                // build offscreen templates again. Never retain their containers.
-                ref var previous = ref _previousJumpSamples[slot - InteriorSample];
-                var size = previous is { } cached && cached.Index == index ?
-                    cached.Size : MeasurePrefixElement(index, orientation, availableSize);
-                previous = _prefixSamples[slot] is { } current && current.Constraint == availableSize &&
-                    (_measuredPrefixSamples & (1 << slot)) != 0 ? (current.Index, current.Size) : null;
-                _prefixSamples[slot] = (index, size, availableSize);
-                _measuredPrefixSamples |= 1 << slot;
+            void Sample(int slot, int index)
+            {
+                // Both measurements must skip ContainerPrepared. Application
+                // callbacks can affect layout through more than Width or Height.
+                if (_prefixSamples[slot]?.Index != index)
+                    _prefixSamples[slot] = (index, MeasurePrefixElement(index, availableSize));
             }
         }
 
-        private double MeasurePrefixElement(int index, Orientation orientation, Size availableSize)
+        private double MeasurePrefixElement(int index, Size availableSize)
         {
-            // Reuse measurements until a resize, constraint change, or collection edit
-            // requires revalidation. Viewport updates can span multiple measure passes.
-            for (var i = 0; i < _prefixSamples.Length; ++i)
-            {
-                if ((_measuredPrefixSamples & (1 << i)) != 0 && _prefixSamples[i] is { } sample &&
-                    sample.Index == index && sample.Constraint == availableSize)
-                    return sample.Size;
-            }
-
             var element = index == _focusedIndex ? _focusedElement :
                 index == _scrollToIndex ? _scrollToElement : null;
             var owner = ItemsControl!;
@@ -1183,8 +1112,6 @@ namespace Avalonia.Controls
             var generated = false;
             var hadLogicalParent = false;
             object? recycleKey = null;
-            _realizingIndex = index;
-
             try
             {
                 if (element is null)
@@ -1199,18 +1126,15 @@ namespace Avalonia.Controls
                         owner.PrepareContainerForMeasure(element, item, index);
                     else if (_ownContainers?.ContainsKey(element) != true)
                         owner.ApplyItemContainerTheme(element);
-                    AddInternalChild(element);
+                    owner.MeasureContainer(element, index, this, availableSize);
                 }
-                _realizingElement = element;
-                element.Measure(availableSize);
-                return orientation == Orientation.Horizontal ?
+                else
+                    element.Measure(availableSize);
+                return Orientation == Orientation.Horizontal ?
                     element.DesiredSize.Width : element.DesiredSize.Height;
             }
             finally
             {
-                _realizingIndex = -1;
-                _realizingElement = null;
-
                 if (temporary && element is not null)
                 {
                     if (generated)
@@ -1423,7 +1347,6 @@ namespace Avalonia.Controls
             // then we can recycle all elements before it.
             if (u <= viewport.viewportUStart)
             {
-                RememberMeasuredPredecessor(viewport.anchorIndex);
                 _realizedElements.RecycleElementsBefore(viewport.anchorIndex, _recycleElement);
             }
 
@@ -1498,44 +1421,7 @@ namespace Avalonia.Controls
             _hasReachedStart = index < 0;
 
             // We can now recycle elements before the first element.
-            RememberMeasuredPredecessor(index + 1);
             _realizedElements.RecycleElementsBefore(index + 1, _recycleElement);
-        }
-
-        private void RememberMeasuredPredecessor(int firstIndex)
-        {
-            // ValidateStartU already measured the old realized range. Save the size
-            // before recycling clears bindings or destroys a non-recycling template.
-            var index = firstIndex - 1;
-            if (_realizedElements?.GetElement(index) is { IsMeasureValid: true } element)
-            {
-                // As the prefix grows, keep the interior sample beyond its first
-                // quarter so it doesn't stay among fixed headers indefinitely.
-                if (_prefixSamples[PredecessorSample] is { Index: >= 2 } previous && previous.Index < index &&
-                    (_prefixSamples[InteriorSample] is not { } interior || interior.Index < index / 4))
-                    _prefixSamples[InteriorSample] = previous;
-                RememberMeasuredSize(PredecessorSample, index, element);
-            }
-        }
-
-        private void RememberMeasuredSize(int slot, int index, Control? element)
-        {
-            // A generated container can have a local size set by ContainerPrepared.
-            // Temporary measurements skip that callback, so establish their own
-            // baseline instead of comparing it with the displayed size.
-            var sizeProperty = Orientation == Orientation.Horizontal ? WidthProperty : HeightProperty;
-            if (element is not { IsMeasureValid: true } ||
-                (element.IsSet(sizeProperty) && _ownContainers?.ContainsKey(element) != true &&
-                 BindingOperations.GetBindingExpressionBase(element, sizeProperty) is null))
-            {
-                _prefixSamples[slot] = null;
-                _measuredPrefixSamples &= ~(1 << slot);
-                return;
-            }
-
-            _prefixSamples[slot] = (index, Orientation == Orientation.Horizontal ?
-                element.DesiredSize.Width : element.DesiredSize.Height, _lastMeasureSize!.Value);
-            _measuredPrefixSamples |= 1 << slot;
         }
 
         private Control GetOrCreateElement(IReadOnlyList<object?> items, int index)

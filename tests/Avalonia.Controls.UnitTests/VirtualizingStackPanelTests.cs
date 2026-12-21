@@ -1208,7 +1208,7 @@ namespace Avalonia.Controls.UnitTests
         [Theory]
         [InlineData(Orientation.Vertical)]
         [InlineData(Orientation.Horizontal)]
-        public void Backward_Scroll_With_Constraint_Change_Skips_Offscreen_Predecessor(Orientation orientation)
+        public void Backward_Scroll_With_Constraint_Change_Measures_Offscreen_Predecessor_Once(Orientation orientation)
         {
             using var app = App();
             var horizontal = orientation == Orientation.Horizontal;
@@ -1237,7 +1237,7 @@ namespace Avalonia.Controls.UnitTests
             Layout(target);
 
             Assert.Equal(2, target.FirstRealizedIndex);
-            Assert.Equal(0, builds);
+            Assert.Equal(1, builds);
             Assert.Equal(0, prepared);
         }
 
@@ -1711,8 +1711,11 @@ namespace Avalonia.Controls.UnitTests
             Assert.Equal(2, cleared);
         }
 
-        [Fact]
-        public void Returning_To_A_Distant_Viewport_Reuses_Prefix_Sizes_Until_Items_Change()
+        [Theory]
+        [InlineData(24, false)]
+        [InlineData(49, false)]
+        [InlineData(49, true)]
+        public void Returning_To_A_Distant_Viewport_Refreshes_Offscreen_Sizes(int changedRow, bool replace)
         {
             using var app = App();
             var items = new ObservableCollection<ItemWithHeight>(
@@ -1727,20 +1730,21 @@ namespace Avalonia.Controls.UnitTests
             var (panel, scroll, _) = CreateTarget(items: items, itemTemplate: template);
             ScrollTo(50);
             ScrollTo(150);
+            if (replace)
+                items[changedRow] = new ItemWithHeight(changedRow, 30);
+            else
+                items[changedRow].Height = 30;
+            Layout(panel);
             builds = 0;
             ScrollTo(50);
-            ScrollTo(150);
-            Assert.Equal(20, builds);
-
-            // Replacing a sampled row must discard its old baseline.
-            items[49] = new ItemWithHeight(49, 30);
-            Layout(panel);
-            ScrollTo(50);
+            // Ten rows in the viewport plus at most four offscreen size samples.
+            Assert.InRange(builds, 10, 14);
             var anchor = panel.ContainerFromIndex(50)!;
             items[50].Height = 20;
             Layout(panel);
             Assert.Same(anchor, panel.ContainerFromIndex(50));
             Assert.Equal(500, anchor.Bounds.Top);
+            Assert.Equal(500, scroll.Offset.Y);
 
             void ScrollTo(int index)
             {
@@ -2750,7 +2754,7 @@ namespace Avalonia.Controls.UnitTests
         [Theory]
         [InlineData(Orientation.Vertical)]
         [InlineData(Orientation.Horizontal)]
-        public void Cross_Axis_Resize_Deep_In_List_Only_Builds_Realized_Rows(Orientation orientation)
+        public void Cross_Axis_Resize_Deep_In_List_Measures_At_Most_Four_Offscreen_Rows(Orientation orientation)
         {
             using var app = App();
             var horizontal = orientation == Orientation.Horizontal;
@@ -2782,7 +2786,7 @@ namespace Avalonia.Controls.UnitTests
                 Assert.Same(anchor, target.ContainerFromIndex(5000));
                 Assert.Equal(0, horizontal ? anchor.Bounds.Left - scroll.Offset.X : anchor.Bounds.Top - scroll.Offset.Y);
                 Assert.InRange(prepared, 0, 4);
-                Assert.Equal(prepared, builds);
+                Assert.InRange(builds - prepared, 0, 4);
             }
         }
 
@@ -4483,6 +4487,190 @@ namespace Avalonia.Controls.UnitTests
 
             Assert.InRange(scroll.Extent.Height, 2500, items.Sum(item => item.Height));
             Assert.Equal(items.Length - 1, panel.LastRealizedIndex);
+        }
+
+        [Fact]
+        public void Resizing_A_Former_Prefix_Row_Does_Not_Invalidate_A_Later_Local_Edit()
+        {
+            using var app = App();
+            var items = Enumerable.Range(0, 100).Select(i => new ItemWithHeight(i, 10)).ToArray();
+            var (panel, scroll, _) = CreateTarget(items: items, itemTemplate: CanvasWithHeightTemplate);
+            scroll.Offset = new Vector(0, 500);
+            Layout(panel);
+            scroll.Offset = new Vector(0, 490);
+            Layout(panel);
+            Assert.Equal(49, panel.FirstRealizedIndex);
+
+            items[49].Height = 20;
+            Layout(panel);
+            scroll.Offset = new Vector(0, 510);
+            Layout(panel);
+            var anchor = panel.ContainerFromIndex(50)!;
+            items[50].Height = 30;
+            Layout(panel);
+
+            Assert.Equal(50, panel.FirstRealizedIndex);
+            Assert.Same(anchor, panel.ContainerFromIndex(50));
+            Assert.Equal(510, anchor.Bounds.Top);
+        }
+
+        [Fact]
+        public void Fixed_Anchor_With_Width_And_Bulk_Resize_Then_Local_Edit()
+        {
+            using var app = App();
+            var items = Enumerable.Range(0, 100).Select(i => new ItemWithHeight(i, 50)).ToArray();
+            var (panel, scroll, list) = CreateUnrootedTarget<ItemsControl>(
+                items: items, itemTemplate: CanvasWithHeightTemplate);
+            var root = CreateRoot(list);
+            root.LayoutManager.ExecuteInitialLayoutPass();
+            scroll.Offset = new Vector(0, 1000);
+            Layout(panel);
+            root.ClientSize = new Size(75, 100);
+            root.InvalidateMeasure();
+            for (var i = 0; i < items.Length; ++i)
+                if (i != 20)
+                    items[i].Height = 25;
+            Layout(panel);
+            Assert.Equal(20, panel.FirstRealizedIndex);
+            items[21].Height = 30;
+            Layout(panel);
+            Assert.Equal(20, panel.FirstRealizedIndex);
+            Assert.Equal(1000, scroll.Offset.Y);
+        }
+
+        [Fact]
+        public void Replacing_The_Predecessor_Preserves_Bulk_Resize_Detection()
+        {
+            using var app = App();
+            var items = new ObservableCollection<ItemWithHeight>(
+                Enumerable.Range(0, 200).Select(i => new ItemWithHeight(i, 50)));
+            var (panel, scroll, _) = CreateTarget(items: items, itemTemplate: CanvasWithHeightTemplate);
+            scroll.Offset = new Vector(0, 2500);
+            Layout(panel);
+            Assert.Equal(50, panel.FirstRealizedIndex);
+            items[49] = new ItemWithHeight(49, 50);
+            Layout(panel);
+            for (var i = 2; i < items.Count; ++i)
+                if (i != 24)
+                    items[i].Height = 25;
+            Layout(panel);
+            Assert.InRange(panel.FirstRealizedIndex, 97, 100);
+        }
+
+        [Fact]
+        public void Resize_Affecting_Only_Narrow_Layout()
+        {
+            using var app = App();
+            var items = Enumerable.Range(0, 100).Select(i => new ItemWithHeight(i, 50)).ToArray();
+            var template = new FuncDataTemplate<ItemWithHeight>((_, _) =>
+                new NarrowLayoutRow { [!Layoutable.MinHeightProperty] = new Binding("Height") });
+            var (panel, scroll, list) = CreateUnrootedTarget<ItemsControl>(
+                items: items, itemTemplate: template);
+            var root = CreateRoot(list);
+            root.LayoutManager.ExecuteInitialLayoutPass();
+            scroll.Offset = new Vector(0, 1000);
+            Layout(panel);
+            root.ClientSize = new Size(75, 100);
+            root.InvalidateMeasure();
+            Layout(panel);
+            Assert.Equal(20, panel.FirstRealizedIndex);
+            foreach (var item in items)
+                item.Height = 25;
+            Layout(panel);
+            Assert.Equal(40, panel.FirstRealizedIndex);
+            Assert.Equal(2500, scroll.Extent.Height);
+        }
+
+        private sealed class NarrowLayoutRow : Control
+        {
+            protected override Size MeasureOverride(Size availableSize) =>
+                new(availableSize.Width, availableSize.Width >= 100 ? 50 : 0);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Prefix_Measurements_Respect_Index_Dependent_MinHeight(bool fromEnd)
+        {
+            using var app = App();
+            var items = Enumerable.Range(0, 100).Select(i => new ItemWithHeight(i, 10)).ToArray();
+            var style = new Style(x => fromEnd ?
+                x.OfType<ContentPresenter>().NthLastChild(2, 0) :
+                x.OfType<ContentPresenter>().NthChild(2, 1))
+            {
+                Setters = { new Setter(Layoutable.MinHeightProperty, 20d) },
+            };
+            var (panel, scroll, _) = CreateTarget(items: items, itemTemplate: CanvasWithHeightTemplate,
+                styles: new[] { style });
+            Assert.Equal(20, panel.ContainerFromIndex(0)!.DesiredSize.Height);
+            scroll.Offset = new Vector(0, 300);
+            Layout(panel);
+            var first = panel.FirstRealizedIndex;
+            var anchor = panel.ContainerFromIndex(first)!;
+            var before = anchor.Bounds.Top;
+
+            // Both values are below the styled minimum, so the prefix is unchanged.
+            items[0].Height = 15;
+            items[first].Height = 60;
+            Layout(panel);
+
+            Assert.Same(anchor, panel.ContainerFromIndex(first));
+            Assert.Equal(before, anchor.Bounds.Top);
+            Assert.Equal(300, scroll.Offset.Y);
+        }
+
+        [Fact]
+        public void Styling_A_Prefix_Sample_Does_Not_Select_Or_Prepare_It()
+        {
+            using var app = App();
+            var template = new Style(x => x.OfType<ListBoxItem>())
+            {
+                Setters = { new Setter(TemplatedControl.TemplateProperty, ListBoxItemTemplate()) },
+            };
+            var selected = new Style(x => x.OfType<ListBoxItem>().NthChild(0, 20))
+            {
+                Setters = { new Setter(ListBoxItem.IsSelectedProperty, true) },
+            };
+            var (panel, scroll, list) = CreateTarget<ListBox, VirtualizingStackPanel>(
+                styles: new[] { template, selected });
+            list.AutoScrollToSelectedItem = false;
+            var prepared = 0;
+            var selectionChanges = 0;
+            list.SelectionChanged += (_, _) => ++selectionChanges;
+            list.ContainerPrepared += (_, e) => { if (e.Index == 19) ++prepared; };
+            scroll.Offset = new Vector(0, 200);
+            Layout(panel);
+
+            Assert.Equal(20, panel.FirstRealizedIndex);
+            Assert.Equal(-1, list.SelectedIndex);
+            Assert.Equal(0, selectionChanges);
+            Assert.Equal(0, prepared);
+            scroll.Offset = new Vector(0, 190);
+            Layout(panel);
+            Assert.Same(panel, panel.ContainerFromIndex(19)!.VisualParent);
+            Assert.Equal(1, prepared);
+        }
+
+        [Fact]
+        public void Local_Resize_With_ContainerPrepared_Margins_Preserves_The_Anchor()
+        {
+            using var app = App();
+            var (panel, scroll, list) = CreateUnrootedTarget<ItemsControl>();
+            list.ContainerPrepared += (_, e) => e.Container.Margin = new Thickness(0, 5);
+            list.ContainerClearing += (_, e) => e.Container.ClearValue(Layoutable.MarginProperty);
+            var root = CreateRoot(list);
+            root.LayoutManager.ExecuteInitialLayoutPass();
+            scroll.Offset = new Vector(0, 400);
+            Layout(panel);
+            var anchor = panel.ContainerFromIndex(20)!;
+            var before = anchor.Bounds.Top;
+
+            anchor.Height = 40;
+            Layout(panel);
+
+            Assert.Same(anchor, panel.ContainerFromIndex(20));
+            Assert.Equal(before, anchor.Bounds.Top);
+            Assert.Equal(400, scroll.Offset.Y);
         }
 
         [Fact]
