@@ -266,6 +266,35 @@ namespace Avalonia.Controls.UnitTests.Presenters
         }
 
         [Fact]
+        public void Extent_Should_Not_Include_Hidden_Content()
+        {
+            Border content;
+            var target = new ScrollContentPresenter
+            {
+                CanVerticallyScroll = true,
+                Padding = new Thickness(10),
+                Content = content = new Border
+                {
+                    Height = 100,
+                    Margin = new Thickness(5),
+                }
+            };
+
+            target.UpdateChild();
+            target.Measure(new Size(50, 50));
+            target.Arrange(new Rect(0, 0, 50, 50));
+
+            Assert.Equal(130, target.Extent.Height);
+
+            content.IsVisible = false;
+            target.Measure(new Size(50, 50));
+            target.Arrange(new Rect(0, 0, 50, 50));
+
+            // A hidden child takes no space, so neither its last arranged size nor its margin is part of the extent.
+            Assert.Equal(20, target.Extent.Height);
+        }
+
+        [Fact]
         public void Content_Larger_Than_Viewport_Should_Not_Be_Squashed_By_Padding()
         {
             StackPanel content;
