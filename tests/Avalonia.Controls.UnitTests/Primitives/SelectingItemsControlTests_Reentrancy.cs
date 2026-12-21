@@ -450,5 +450,150 @@ namespace Avalonia.Controls.UnitTests.Primitives
             Assert.Empty(target.SelectedItems!);
             Assert.Null(target.SelectedValue);
         }
+
+        [Fact]
+        public void Reselecting_An_Item_While_Clearing_SelectedItems_During_A_Source_Change_Updates_The_List()
+        {
+            using var application = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+            var target = new ListBox
+            {
+                SelectionMode = SelectionMode.Multiple,
+                [!ListBox.ItemsSourceProperty] = new Binding("Items"),
+                DataContext = new SelectionViewModel { Items = { "foo", "bar" } },
+                Template = Template(),
+            };
+
+            Prepare(target);
+            target.SelectedIndex = 1;
+            var cleared = false;
+            target.SelectionChanged += (_, e) =>
+            {
+                if (!cleared && e.AddedItems.Contains("bar"))
+                {
+                    cleared = true;
+                    target.SelectedItems!.Clear();
+                }
+            };
+            target.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == ListBox.SelectedValueProperty && target.SelectedValue is null)
+                    target.SelectedIndex = 1;
+            };
+
+            target.DataContext = new SelectionViewModel { Items = { "baz", "bar" } };
+
+            Assert.True(cleared);
+            Assert.Equal("bar", Assert.Single(target.Selection.SelectedItems));
+            Assert.Equal("bar", Assert.Single(target.SelectedItems!));
+        }
+
+        [Theory]
+        [InlineData(SelectionMode.Single, -1, null)]
+        [InlineData(SelectionMode.AlwaysSelected, 0, "new")]
+        public void Replacing_The_Source_When_An_Insertion_Shifts_The_Restored_Selection_Completes_The_Change(
+            SelectionMode mode, int expectedIndex, string? expectedItem)
+        {
+            using var application = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+            var target = new ListBox
+            {
+                SelectionMode = mode,
+                [!ListBox.ItemsSourceProperty] = new Binding("Items"),
+                DataContext = new SelectionViewModel { Items = { "foo", "bar" } },
+                Template = Template(),
+            };
+
+            Prepare(target);
+            target.SelectedIndex = 1;
+            var next = new SelectionViewModel { Items = { "baz", "bar" } };
+            var replacement = new[] { "new", "other" };
+            var removed = new List<object?>();
+            target.SelectionChanged += (_, e) =>
+            {
+                removed.AddRange(e.RemovedItems.Cast<object?>());
+                if (e.AddedItems.Contains("bar"))
+                    next.Items.Insert(0, "first");
+            };
+            target.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == ListBox.SelectedIndexProperty && target.SelectedIndex == 2)
+                    target.ItemsSource = replacement;
+            };
+
+            target.DataContext = next;
+
+            Assert.Same(replacement, target.Selection.Source);
+            Assert.Equal(expectedIndex, target.SelectedIndex);
+            Assert.Equal(expectedItem, target.SelectedItem);
+            Assert.Equal(expectedItem, target.SelectedValue);
+            Assert.Equal(target.Selection.SelectedItems, target.SelectedItems!.Cast<object?>());
+            Assert.Equal(new[] { "bar", "bar" }, removed);
+        }
+
+        [Theory]
+        [InlineData(SelectionMode.Multiple)]
+        [InlineData(SelectionMode.Multiple | SelectionMode.AlwaysSelected)]
+        public void Nested_Reset_Reports_Each_Removed_Item_Once_When_The_First_Reset_Retains_An_Item(SelectionMode mode)
+        {
+            using var application = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+            var items = new ResettingCollection(3);
+            var target = new ListBox
+            {
+                ItemsSource = items,
+                SelectionMode = mode,
+                Template = Template(),
+                SelectedIndex = 0,
+            };
+            target.Selection.Select(2);
+            Prepare(target);
+
+            var changes = new List<SelectionChangedEventArgs>();
+            target.SelectionChanged += (_, e) => changes.Add(e);
+            target.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == ListBox.SelectedValueProperty && Equals(target.SelectedValue, "Item2"))
+                    items.Reset(Array.Empty<string>());
+            };
+
+            items.Reset(new[] { "Item1", "Item2" });
+
+            Assert.Equal(new[] { "Item0", "Item2" }, changes.SelectMany(e => e.RemovedItems.Cast<object?>()));
+            Assert.All(changes, e => Assert.Empty(e.AddedItems));
+            Assert.Empty(target.Selection.SelectedItems);
+            Assert.Empty(target.SelectedItems!);
+        }
+
+        [Fact]
+        public void Setting_SelectedIndex_After_An_Insertion_In_SelectedValue_Handler_Replaces_Multiple_Selection()
+        {
+            using var application = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+            var next = new SelectionViewModel
+            {
+                Items = { "foo", "bar" },
+                SelectedItems = { "bar", "foo" },
+            };
+            var target = new ListBox
+            {
+                SelectionMode = SelectionMode.Multiple,
+                [!ListBox.ItemsSourceProperty] = new Binding("Items"),
+                [!ListBox.SelectedItemsProperty] = new Binding("SelectedItems"),
+                DataContext = new SelectionViewModel { Items = { "baz" }, SelectedItems = { "baz" } },
+            };
+            target.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == ListBox.SelectedValueProperty && Equals(target.SelectedValue, "bar"))
+                    next.Items.Insert(0, "first");
+            };
+            target.SelectionChanged += (_, e) =>
+            {
+                if (e.AddedItems.Contains("bar"))
+                    target.SelectedIndex = 2;
+            };
+
+            target.DataContext = next;
+
+            Assert.Equal(2, target.SelectedIndex);
+            Assert.Equal("bar", Assert.Single(target.Selection.SelectedItems));
+            Assert.Equal("bar", Assert.Single(next.SelectedItems));
+        }
     }
 }
