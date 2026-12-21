@@ -346,7 +346,7 @@ namespace Avalonia.Controls.Selection
                     {
                         update.Operation.DeselectedItems = (RangesEnabled ?
                             CopyItems(Ranges, ItemsView) :
-                            SelectedItems.ToArray())!;
+                            new[] { SelectedItem })!;
                         update.Operation.DeselectedItemRanges = RangesEnabled ? Ranges.ToArray() : null;
                     }
 

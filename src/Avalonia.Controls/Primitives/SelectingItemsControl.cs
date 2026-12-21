@@ -1101,14 +1101,13 @@ namespace Avalonia.Controls.Primitives
                 }
             }
 
-            foreach (var i in e.SelectedIndexes)
+            if (Presenter is not null)
             {
-                Mark(i);
-            }
+                foreach (var i in e.SelectedIndexes)
+                    Mark(i);
 
-            foreach (var i in e.DeselectedIndexes)
-            {
-                Mark(i);
+                foreach (var i in e.DeselectedIndexes)
+                    Mark(i);
             }
 
             NotifySelectionChanged(e);
@@ -1582,7 +1581,13 @@ namespace Avalonia.Controls.Primitives
         private void SnapshotSelection(ISelectionModel model)
         {
             _selectedItemsSnapshot.Clear();
-            _selectedItemsSnapshot.AddRange(model.SelectedItems);
+            var items = model.SelectedItems;
+            var count = items.Count;
+            if (count == 1)
+                _selectedItemsSnapshot.Add(items[0]);
+            else if (count > 1)
+                _selectedItemsSnapshot.AddRange(items);
+
             _selectedItemsBeforeRestore = _selectedItemsBeforeReset;
             _selectedItemsBeforeReset = null;
         }

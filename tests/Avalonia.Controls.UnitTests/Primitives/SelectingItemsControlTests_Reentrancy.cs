@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -594,6 +595,57 @@ namespace Avalonia.Controls.UnitTests.Primitives
             Assert.Equal(2, target.SelectedIndex);
             Assert.Equal("bar", Assert.Single(target.Selection.SelectedItems));
             Assert.Equal("bar", Assert.Single(next.SelectedItems));
+        }
+
+        [Fact]
+        public void Changing_ItemsSource_With_AlwaysSelected_Looks_Up_The_Retained_Item_Once()
+        {
+            var target = new ListBox
+            {
+                SelectionMode = SelectionMode.AlwaysSelected,
+                ItemsSource = new[] { "foo", "bar" },
+                SelectedIndex = 1,
+            };
+            var items = new IndexOfCountingList { "baz", "qux", "bar" };
+
+            target.ItemsSource = items;
+
+            Assert.Equal(1, items.IndexOfCalls);
+            Assert.Equal(2, target.SelectedIndex);
+            Assert.Equal("bar", target.SelectedValue);
+            Assert.Equal("bar", Assert.Single(target.SelectedItems!));
+        }
+
+        [Fact]
+        public void Changing_SelectedItems_During_Source_Replacement_Uses_The_New_Item_Index()
+        {
+            var target = new ListBox
+            {
+                SelectionMode = SelectionMode.AlwaysSelected,
+                ItemsSource = new[] { "foo" },
+            };
+            target.SelectionChanged += (_, e) =>
+            {
+                if (e.AddedItems.Contains("bar"))
+                    target.SelectedItems![0] = "baz";
+            };
+
+            target.ItemsSource = new[] { "bar", "foo", "baz" };
+
+            Assert.Equal(2, target.SelectedIndex);
+            Assert.Equal("baz", target.SelectedValue);
+            Assert.Equal("baz", Assert.Single(target.SelectedItems!));
+        }
+
+        private sealed class IndexOfCountingList : Collection<string>, IList
+        {
+            public int IndexOfCalls { get; private set; }
+
+            int IList.IndexOf(object? value)
+            {
+                ++IndexOfCalls;
+                return IndexOf((string)value!);
+            }
         }
     }
 }

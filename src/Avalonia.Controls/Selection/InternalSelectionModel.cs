@@ -148,16 +148,26 @@ namespace Avalonia.Controls.Selection
             {
                 SyncToSelectedItems();
             }
-            else if (!IsSourceCollectionChanging &&
-                SelectedIndex != -1 &&
-                !Array.Exists(oldSelection, x => IndexOf(Source, x) != -1))
+            else if (IsSourceCollectionChanging || SelectedIndex == -1)
             {
-                // The bound list can still contain the old selection when a handler selects a new item.
-                SyncToSelectedItems();
+                SyncFromSelectedItems();
             }
             else
             {
-                SyncFromSelectedItems();
+                // A handler can replace the bound selection before the model restores the old items.
+                foreach (var item in oldSelection)
+                {
+                    var index = IndexOf(Source, item);
+                    if (index >= 0)
+                    {
+                        var sameFirstItem = _writableSelectedItems is { Count: > 0 } &&
+                            ReferenceEquals(_writableSelectedItems[0], item);
+                        SyncFromSelectedItems(firstItemIndex: sameFirstItem ? index : null);
+                        return;
+                    }
+                }
+
+                SyncToSelectedItems();
             }
         }
 
@@ -171,9 +181,16 @@ namespace Avalonia.Controls.Selection
                     _ignoreSelectedItemsChanges = true;
                     _writableSelectedItems.Clear();
 
-                    foreach (var i in base.SelectedItems)
+                    if (base.SelectedItems is [var item])
                     {
-                        _writableSelectedItems.Add(i);
+                        _writableSelectedItems.Add(item);
+                    }
+                    else
+                    {
+                        foreach (var i in base.SelectedItems)
+                        {
+                            _writableSelectedItems.Add(i);
+                        }
                     }
                 }
                 finally
@@ -183,7 +200,7 @@ namespace Avalonia.Controls.Selection
             }
         }
 
-        private void SyncFromSelectedItems(bool isReplacingSelection = false)
+        private void SyncFromSelectedItems(bool isReplacingSelection = false, int? firstItemIndex = null)
         {
             if (_skipSyncFromSelectedItems || Source is null || _writableSelectedItems is null)
             {
@@ -201,7 +218,9 @@ namespace Avalonia.Controls.Selection
 
                     for (var i = 0; i < _writableSelectedItems.Count; ++i)
                     {
-                        var index = IndexOf(Source, _writableSelectedItems[i]);
+                        var index = i == 0 && firstItemIndex.HasValue ?
+                            firstItemIndex.Value :
+                            IndexOf(Source, _writableSelectedItems[i]);
 
                         if (index != -1)
                         {
@@ -249,8 +268,8 @@ namespace Avalonia.Controls.Selection
             try
             {
                 var items = WritableSelectedItems;
-                var deselected = e.DeselectedItems.ToArray();
-                var selected = e.SelectedItems.ToArray();
+                var deselected = e.DeselectedItems as object?[] ?? e.DeselectedItems.ToArray();
+                var selected = e.SelectedItems as object?[] ?? e.SelectedItems.ToArray();
 
                 _ignoreSelectedItemsChanges = true;
 
@@ -427,6 +446,14 @@ namespace Avalonia.Controls.Selection
 
         private static bool SequenceEqual(IList first, IReadOnlyList<object?> second)
         {
+            var count = first.Count;
+            if (count != second.Count)
+                return false;
+            if (count == 0)
+                return true;
+            if (count == 1)
+                return Equals(first[0], second[0]);
+
             if (first is IEnumerable<object?> e)
             {
                 return e.SequenceEqual(second);
