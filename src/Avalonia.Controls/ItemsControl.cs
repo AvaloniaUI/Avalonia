@@ -681,7 +681,13 @@ namespace Avalonia.Controls
         internal void PrepareItemContainer(Control container, object? item, int index)
         {
             PreparingContainer?.Invoke(this, new(container, index));
+            PrepareContainerForMeasure(container, item, index);
+        }
 
+        // A temporary measurement needs the same theme, content and template as
+        // a displayed row, without announcing a new realized container.
+        internal void PrepareContainerForMeasure(Control container, object? item, int index)
+        {
             // If the container has no theme set, or we've already applied our ItemContainerTheme
             // (and it hasn't changed since) then we're in control of the container's Theme and may
             // need to update it.

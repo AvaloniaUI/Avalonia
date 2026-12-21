@@ -343,6 +343,7 @@ namespace Avalonia.Controls.Primitives
                     }
 
                     var oldSelection = _selection?.SelectedItems.ToArray();
+                    var oldIndexes = _selection?.SelectedIndexes.ToArray();
                     DeinitializeSelectionModel(_selection);
                     _selection = value;
 
@@ -354,7 +355,7 @@ namespace Avalonia.Controls.Primitives
                             Array.Empty<object>()));
                     }
 
-                    InitializeSelectionModel(_selection);
+                    InitializeSelectionModel(_selection, oldIndexes);
                     var selectedItems = SelectedItems;
                     _oldSelectedItems.TryGetTarget(out var oldSelectedItems);
                     if (oldSelectedItems != selectedItems)
@@ -1408,7 +1409,7 @@ namespace Avalonia.Controls.Primitives
             return -1;
         }
 
-        private void UpdateContainerSelection()
+        private void UpdateContainerSelection(int[]? oldIndexes)
         {
             if (Presenter?.Panel is { } panel)
             {
@@ -1417,6 +1418,17 @@ namespace Avalonia.Controls.Primitives
                     MarkContainerSelected(
                         container,
                         Selection.IsSelected(IndexFromContainer(container)));
+                }
+
+                // Prepared own containers can be detached while virtualized. Only
+                // visit the selections that could have changed on model replacement.
+                if (panel is VirtualizingPanel && oldIndexes is not null)
+                {
+                    foreach (var index in oldIndexes.Union(Selection.SelectedIndexes))
+                    {
+                        if (ContainerFromIndex(index) is { VisualParent: null } item && item.Parent == this)
+                            MarkContainerSelected(item, Selection.IsSelected(index));
+                    }
                 }
             }
         }
@@ -1429,7 +1441,7 @@ namespace Avalonia.Controls.Primitives
             };
         }
 
-        private void InitializeSelectionModel(ISelectionModel model)
+        private void InitializeSelectionModel(ISelectionModel model, int[]? oldIndexes = null)
         {
             if (_updateState is null)
             {
@@ -1459,7 +1471,7 @@ namespace Avalonia.Controls.Primitives
                 model.SelectedIndex = ChooseFirstVisibleAndEnabledIndex();
             }
 
-            UpdateContainerSelection();
+            UpdateContainerSelection(oldIndexes);
 
             // During initialization SelectedIndex returns the pending index, which isn't selected in the model yet:
             // it is applied, and SelectionChanged raised for it, when the update ends.
