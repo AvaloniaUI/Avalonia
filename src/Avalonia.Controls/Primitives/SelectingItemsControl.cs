@@ -1145,7 +1145,8 @@ namespace Avalonia.Controls.Primitives
                     model.CommitSelectionAfterRemoval();
                 }
 
-                if ((change is null || change.IsSourceChange) && !Equals(selectedItem, SelectedItem))
+                if ((change is null || change.IsSourceChange || itemsBeforeReset is not null) &&
+                    !Equals(selectedItem, SelectedItem))
                 {
                     UpdateSelectedValueFromItem();
                 }
