@@ -658,25 +658,108 @@ namespace Avalonia.Controls.UnitTests.Primitives
             Assert.Equal("bar", Assert.Single(target.SelectedItems!));
         }
 
+        [Theory]
+        [InlineData(SelectionMode.Single)]
+        [InlineData(SelectionMode.Multiple)]
+        [InlineData(SelectionMode.AlwaysSelected)]
+        [InlineData(SelectionMode.Multiple | SelectionMode.AlwaysSelected)]
+        public void Source_Handler_Changes_SelectedItems_Before_The_New_Selection_Is_Reported(SelectionMode mode)
+        {
+            var target = new ListBox
+            {
+                SelectionMode = mode,
+                ItemsSource = new[] { "foo" },
+                SelectedIndex = 0,
+            };
+            var selectedItems = target.SelectedItems!;
+            var changes = new List<SelectionChangedEventArgs>();
+            target.SelectionChanged += (_, e) => changes.Add(e);
+            target.Selection.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(target.Selection.Source))
+                    selectedItems[0] = "baz";
+            };
+
+            target.ItemsSource = new[] { "bar", "baz" };
+
+            Assert.Equal(1, target.SelectedIndex);
+            Assert.Equal("baz", target.SelectedItem);
+            Assert.Equal("baz", target.SelectedValue);
+            Assert.Equal("baz", Assert.Single(target.Selection.SelectedItems));
+            Assert.Equal("baz", Assert.Single(selectedItems));
+            Assert.Collection(changes,
+                removed =>
+                {
+                    Assert.Equal("foo", Assert.Single(removed.RemovedItems));
+                    Assert.Empty(removed.AddedItems);
+                },
+                added =>
+                {
+                    Assert.Empty(added.RemovedItems);
+                    Assert.Equal("baz", Assert.Single(added.AddedItems));
+                });
+        }
+
         [Fact]
-        public void Changing_SelectedItems_During_Source_Replacement_Uses_The_New_Item_Index()
+        public void SelectionChanged_Handler_Can_Select_Another_Item_After_The_Source_Handler_Changes_SelectedItems()
         {
             var target = new ListBox
             {
                 SelectionMode = SelectionMode.AlwaysSelected,
                 ItemsSource = new[] { "foo" },
             };
+            target.Selection.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(target.Selection.Source))
+                    target.SelectedItems![0] = "baz";
+            };
+            var added = new List<object?>();
             target.SelectionChanged += (_, e) =>
             {
+                added.AddRange(e.AddedItems.Cast<object?>());
+                if (e.AddedItems.Contains("baz"))
+                    target.SelectedIndex = 2;
+            };
+
+            target.ItemsSource = new[] { "bar", "baz", "qux" };
+
+            Assert.Equal(new[] { "baz", "qux" }, added);
+            Assert.Equal(2, target.SelectedIndex);
+            Assert.Equal("qux", target.SelectedValue);
+            Assert.Equal("qux", Assert.Single(target.SelectedItems!));
+        }
+
+        [Theory]
+        [InlineData(false, 1)]
+        [InlineData(true, 2)]
+        public void Changing_SelectedItems_During_Source_Replacement_Uses_The_New_Item_Index(
+            bool retainOldItem, int expectedIndex)
+        {
+            var target = new ListBox
+            {
+                SelectionMode = SelectionMode.AlwaysSelected,
+                ItemsSource = new[] { "foo" },
+            };
+            var changes = new List<SelectionChangedEventArgs>();
+            target.SelectionChanged += (_, e) =>
+            {
+                changes.Add(e);
                 if (e.AddedItems.Contains("bar"))
                     target.SelectedItems![0] = "baz";
             };
 
-            target.ItemsSource = new[] { "bar", "foo", "baz" };
+            target.ItemsSource = retainOldItem ? new[] { "bar", "foo", "baz" } : new[] { "bar", "baz" };
 
-            Assert.Equal(2, target.SelectedIndex);
+            Assert.Equal(expectedIndex, target.SelectedIndex);
             Assert.Equal("baz", target.SelectedValue);
             Assert.Equal("baz", Assert.Single(target.SelectedItems!));
+            Assert.Equal(3, changes.Count);
+            Assert.Equal("foo", Assert.Single(changes[0].RemovedItems));
+            Assert.Empty(changes[0].AddedItems);
+            Assert.Empty(changes[1].RemovedItems);
+            Assert.Equal("bar", Assert.Single(changes[1].AddedItems));
+            Assert.Equal("bar", Assert.Single(changes[2].RemovedItems));
+            Assert.Equal("baz", Assert.Single(changes[2].AddedItems));
         }
 
         private sealed class IndexOfCountingList : Collection<string>, IList
