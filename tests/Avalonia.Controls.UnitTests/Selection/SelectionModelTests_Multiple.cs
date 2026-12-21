@@ -758,6 +758,20 @@ namespace Avalonia.Controls.UnitTests.Selection
             }
 
             [Fact]
+            public void DeselectRange_Selects_The_First_Index_Of_The_Next_Remaining_Range()
+            {
+                var target = CreateTarget();
+                target.SelectRange(0, 2);
+                target.SelectRange(4, 6);
+                target.SelectRange(8, 9);
+
+                target.DeselectRange(0, 5);
+
+                Assert.Equal(6, target.SelectedIndex);
+                Assert.Equal(new[] { 6, 8, 9 }, target.SelectedIndexes);
+            }
+
+            [Fact]
             public void DeselectRange_Does_Nothing_For_Nonintersecting_Range()
             {
                 var target = CreateTarget();

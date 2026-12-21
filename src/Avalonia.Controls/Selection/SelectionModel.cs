@@ -303,7 +303,7 @@ namespace Avalonia.Controls.Selection
                 if (IndexRange.Contains(deselected, o.SelectedIndex) ||
                     IndexRange.Contains(operationDeselected, o.SelectedIndex))
                 {
-                    o.SelectedIndex = GetFirstSelectedIndexFromRanges(except: deselected);
+                    o.SelectedIndex = GetFirstSelectedIndexFromRanges(selected);
                 }
             }
             else if(range.Contains(_selectedIndex))
@@ -606,25 +606,13 @@ namespace Avalonia.Controls.Selection
                 CommitOperation(_operation);
         }
 
-        private int GetFirstSelectedIndexFromRanges(List<IndexRange>? except = null)
+        private int GetFirstSelectedIndexFromRanges(IReadOnlyList<IndexRange>? remaining = null)
         {
-            if (RangesEnabled)
-            {
-                var count = IndexRange.GetCount(Ranges);
-                var index = 0;
+            if (!RangesEnabled || Count <= 0)
+                return -1;
 
-                while (index < count)
-                {
-                    var result = IndexRange.GetAt(Ranges, index++);
-
-                    if (!IndexRange.Contains(except, result))
-                    {
-                        return result;
-                    }
-                }
-            }
-
-            return -1;
+            var ranges = remaining ?? Ranges;
+            return ranges.Count > 0 ? ranges[0].Begin : -1;
         }
 
         private void SelectRange(
