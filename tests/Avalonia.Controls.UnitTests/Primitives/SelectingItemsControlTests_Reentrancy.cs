@@ -474,6 +474,163 @@ namespace Avalonia.Controls.UnitTests.Primitives
             Assert.Empty(target.SelectedItems!);
         }
 
+        [Theory]
+        [InlineData(nameof(ListBox.SelectedIndex))]
+        [InlineData(nameof(ListBox.SelectedItem))]
+        [InlineData(nameof(ListBox.SelectedValue))]
+        public void Reading_SelectedItems_During_EndInit_Preserves_The_Previous_List(string propertyName)
+        {
+            var first = new ObservableCollection<string> { "foo" };
+            var next = new ObservableCollection<string> { "baz" };
+            var target = new ListBox
+            {
+                ItemsSource = new[] { "foo" },
+                SelectedItems = first,
+            };
+            var changes = new List<AvaloniaPropertyChangedEventArgs>();
+            IList? observed = null;
+            target.PropertyChanged += (_, e) =>
+            {
+                if (e.Property.Name == propertyName)
+                    observed = target.SelectedItems;
+                if (e.Property == ListBox.SelectedItemsProperty)
+                    changes.Add(e);
+            };
+
+            target.BeginInit();
+            target.ItemsSource = new[] { "bar", "baz" };
+            target.SelectedItems = next;
+            target.EndInit();
+
+            Assert.Same(next, observed);
+            var change = Assert.Single(changes);
+            Assert.Same(first, change.OldValue);
+            Assert.Same(next, change.NewValue);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Replacing_SelectedItems_In_SelectionChanged_Reports_Each_List_In_Order(bool replaceDataContext)
+        {
+            using var application = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+            var first = new SelectionViewModel { Items = { "foo" }, SelectedItems = { "foo" } };
+            var second = new SelectionViewModel { Items = { "bar", "baz" }, SelectedItems = { "baz" } };
+            var third = new SelectionViewModel { Items = { "bar", "baz" }, SelectedItems = { "bar" } };
+            var target = new ListBox
+            {
+                SelectionMode = SelectionMode.Multiple,
+                [!ListBox.ItemsSourceProperty] = new Binding("Items"),
+                [!ListBox.SelectedItemsProperty] = new Binding("SelectedItems"),
+                DataContext = first,
+            };
+            Prepare(target);
+
+            var changes = new List<AvaloniaPropertyChangedEventArgs>();
+            target.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == ListBox.SelectedItemsProperty)
+                {
+                    Assert.Same(e.NewValue, target.SelectedItems);
+                    changes.Add(e);
+                }
+            };
+            target.SelectionChanged += (_, e) =>
+            {
+                if (e.AddedItems.Contains("baz"))
+                {
+                    if (replaceDataContext)
+                        target.DataContext = third;
+                    else
+                        target.SelectedItems = third.SelectedItems;
+                }
+            };
+
+            target.DataContext = second;
+
+            Assert.Equal(2, changes.Count);
+            Assert.Same(first.SelectedItems, changes[0].OldValue);
+            Assert.Same(second.SelectedItems, changes[0].NewValue);
+            Assert.Same(second.SelectedItems, changes[1].OldValue);
+            Assert.Same(third.SelectedItems, changes[1].NewValue);
+            Assert.Same(third.SelectedItems, target.SelectedItems);
+            Assert.Equal("bar", target.SelectedItem);
+        }
+
+        [Fact]
+        public void Two_Handlers_Assigning_The_Same_SelectedItems_List_Report_The_Replacement_Once()
+        {
+            var first = new ObservableCollection<string> { "foo" };
+            var second = new ObservableCollection<string> { "baz" };
+            var third = new ObservableCollection<string> { "bar" };
+            var target = new ListBox
+            {
+                ItemsSource = new[] { "foo" },
+                SelectedItems = first,
+            };
+            var changes = new List<AvaloniaPropertyChangedEventArgs>();
+            target.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == ListBox.SelectedItemsProperty)
+                {
+                    changes.Add(e);
+                    if (e.NewValue == second)
+                        target.SelectedItems = third;
+                }
+                else if (e.Property == ListBox.SelectedIndexProperty && target.SelectedIndex == 1)
+                {
+                    target.SelectedItems = third;
+                }
+            };
+
+            target.BeginInit();
+            target.ItemsSource = new[] { "bar", "baz" };
+            target.SelectedItems = second;
+            target.EndInit();
+
+            Assert.Equal(2, changes.Count);
+            Assert.Same(first, changes[0].OldValue);
+            Assert.Same(second, changes[0].NewValue);
+            Assert.Same(second, changes[1].OldValue);
+            Assert.Same(third, changes[1].NewValue);
+            Assert.Same(third, target.SelectedItems);
+        }
+
+        [Fact]
+        public void Throwing_During_EndInit_Does_Not_Defer_The_Next_SelectedItems_Change()
+        {
+            var second = new ObservableCollection<string> { "baz" };
+            var third = new ObservableCollection<string> { "bar" };
+            var target = new ListBox
+            {
+                ItemsSource = new[] { "foo" },
+                SelectedItems = new ObservableCollection<string> { "foo" },
+            };
+            target.SelectionChanged += (_, e) =>
+            {
+                if (e.AddedItems.Contains("baz"))
+                    throw new InvalidOperationException();
+            };
+
+            target.BeginInit();
+            target.ItemsSource = new[] { "bar", "baz" };
+            target.SelectedItems = second;
+            Assert.Throws<InvalidOperationException>(target.EndInit);
+            Assert.Same(second, target.SelectedItems);
+
+            var changes = new List<AvaloniaPropertyChangedEventArgs>();
+            target.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == ListBox.SelectedItemsProperty)
+                    changes.Add(e);
+            };
+            target.SelectedItems = third;
+
+            var change = Assert.Single(changes);
+            Assert.Same(second, change.OldValue);
+            Assert.Same(third, change.NewValue);
+        }
+
         [Fact]
         public void SelectedItems_Handler_Sees_The_Selection_Of_The_New_DataContext()
         {
