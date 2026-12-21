@@ -1146,6 +1146,9 @@ namespace Avalonia.Controls.UnitTests
 
                 Assert.Equal(target.LastRealizedIndex - last, prepared);
                 Assert.Equal(target.FirstRealizedIndex - first, cleared);
+                // Scrolling into an overlapping range must not build templates
+                // for older rows just to move the interior sample.
+                Assert.DoesNotContain(builtItems, item => item is not null && itemsControl.Items.IndexOf(item) < first);
                 if (target.FirstRealizedIndex > first)
                     Assert.DoesNotContain(itemsControl.Items[target.FirstRealizedIndex - 1], builtItems);
             }
@@ -1678,6 +1681,27 @@ namespace Avalonia.Controls.UnitTests
             // The first realized index should still be 20 as the scroll should be unchanged.
             Assert.Equal(firstIndex, target.FirstRealizedIndex);
             Assert.Equal(new(0, 200), scroll.Offset);
+        }
+
+        [Theory]
+        [InlineData(Orientation.Vertical)]
+        [InlineData(Orientation.Horizontal)]
+        public void Initially_Collapsed_Rows_Do_Not_Prevent_Viewport_Realization(Orientation orientation)
+        {
+            using var app = App();
+            var items = Enumerable.Range(0, 100).Select(i => new Canvas
+            {
+                IsVisible = i >= 3, Width = 10, Height = 10,
+            }).ToArray();
+            var (panel, scroll, _) = CreateTarget(items: items, orientation: orientation);
+
+            Assert.Same(panel, items[3].VisualParent);
+            Assert.Equal(new Point(0, 0), items[3].Bounds.Position);
+            Assert.InRange(panel.Children.Count, 4, 13);
+
+            scroll.Offset = orientation == Orientation.Horizontal ? new Vector(500, 0) : new Vector(0, 500);
+            Layout(panel);
+            Assert.True(panel.FirstRealizedIndex > 3);
         }
 
         [Theory]
@@ -4086,6 +4110,314 @@ namespace Avalonia.Controls.UnitTests
                 Assert.True(itm.Measured == 0, $"{itm.Caption} should not be measured but was {itm.Measured} times");
                 Assert.True(itm.Arranged == 0, $"{itm.Caption} should not be measured but was {itm.Arranged} times");
             }
+        }
+
+        [Fact]
+        public void Replacing_Panel_Releases_Generated_Containers()
+        {
+            using var app = App();
+            var (panel, _, list) = CreateTarget();
+            var rows = list.GetRealizedContainers().ToArray();
+            Assert.NotEmpty(rows);
+
+            list.ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel());
+            Layout(list);
+
+            Assert.Empty(panel.Children);
+            Assert.All(rows, row => Assert.Null(row.Parent));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Insert_Before_Selection_Updates_The_Active_Index_Once(bool detached)
+        {
+            using var app = App();
+            var items = new ObservableCollection<ListBoxItem>(
+                Enumerable.Range(0, 100).Select(_ => new ListBoxItem { Template = ListBoxItemTemplate() }));
+            var (panel, scroll, list) = CreateTarget<ListBox, VirtualizingStackPanel>(items: items);
+            list.AutoScrollToSelectedItem = false;
+            list.SelectedIndex = 5;
+            var selected = items[5];
+            if (detached)
+            {
+                Assert.True(items[6].Focus());
+                scroll.Offset = new Vector(0, 200);
+                Layout(panel);
+                Assert.Null(selected.VisualParent);
+            }
+
+            items.Insert(0, new ListBoxItem { Template = ListBoxItemTemplate() });
+            Layout(panel);
+
+            Assert.Equal(6, list.SelectedIndex);
+            Assert.Equal(6, list.IndexFromContainer(selected));
+            Assert.Same(selected, KeyboardNavigation.GetTabOnceActiveElement(list));
+        }
+
+        [Fact]
+        public void Selection_On_A_Detached_Own_Container_Updates_The_List()
+        {
+            using var app = App();
+            var items = Enumerable.Range(0, 100).Select(_ => new ListBoxItem { Template = ListBoxItemTemplate() }).ToArray();
+            var (panel, scroll, list) = CreateTarget<ListBox, VirtualizingStackPanel>(items: items);
+            list.AutoScrollToSelectedItem = false;
+            scroll.Offset = new Vector(0, 200);
+            Layout(panel);
+            Assert.Null(items[5].VisualParent);
+
+            items[5].IsSelected = true;
+            Layout(panel);
+
+            Assert.Equal(5, list.SelectedIndex);
+            Assert.Equal(20, panel.FirstRealizedIndex);
+            Assert.Same(items[5], KeyboardNavigation.GetTabOnceActiveElement(list));
+        }
+
+        [Fact]
+        public void Moving_A_Detached_Own_Container_Updates_Its_NthChild_Style()
+        {
+            using var app = App();
+            var items = new ObservableCollection<ListBoxItem>(
+                Enumerable.Range(0, 100).Select(_ => new ListBoxItem { Template = ListBoxItemTemplate() }));
+            var style = new Style(x => x.OfType<ListBoxItem>().NthChild(2, 0))
+            {
+                Setters = { new Setter(TemplatedControl.BackgroundProperty, Brushes.Red) },
+            };
+            var (panel, scroll, list) = CreateTarget<ListBox, VirtualizingStackPanel>(items: items, styles: new[] { style });
+            var moved = items[5];
+            Assert.Same(Brushes.Red, moved.Background);
+            scroll.Offset = new Vector(0, 200);
+            Layout(panel);
+            Assert.Null(moved.VisualParent);
+
+            items.Move(5, 6);
+            Layout(panel);
+            Assert.Equal(6, list.IndexFromContainer(moved));
+            scroll.Offset = default;
+            Layout(panel);
+
+            Assert.Same(moved, list.ContainerFromIndex(6));
+            Assert.Null(moved.Background);
+            Assert.Same(Brushes.Red, items[5].Background);
+        }
+
+        [Fact]
+        public void Replacement_Panel_Prepares_Previously_Detached_Own_Containers()
+        {
+            using var app = App();
+            var items = Enumerable.Range(0, 100).Select(_ => new ListBoxItem { Template = ListBoxItemTemplate() }).ToArray();
+            var (panel, scroll, list) = CreateTarget<ListBox, VirtualizingStackPanel>(items: items);
+            scroll.Offset = new Vector(0, 200);
+            Layout(panel);
+            Assert.Null(items[5].VisualParent);
+            var preparations = 0;
+            list.ContainerPrepared += (_, e) =>
+            {
+                if (e.Container == items[5])
+                    ++preparations;
+            };
+
+            var replacement = new VirtualizingStackPanel();
+            list.ItemsPanel = new FuncTemplate<Panel?>(() => replacement);
+            Layout(list);
+            scroll.Offset = default;
+            Layout(list);
+
+            Assert.Same(replacement, items[5].VisualParent);
+            Assert.Same(list, items[5].Parent);
+            Assert.Equal(1, preparations);
+        }
+
+        [Fact]
+        public void Replacing_Source_Releases_The_Generated_Tab_Stop()
+        {
+            using var app = App();
+            var style = new Style(x => x.OfType<ListBoxItem>())
+            {
+                Setters = { new Setter(TemplatedControl.TemplateProperty, ListBoxItemTemplate()) },
+            };
+            var items = Enumerable.Range(0, 100).Select(i => $"Item {i}").ToArray();
+            var (panel, scroll, list) = CreateTarget<ListBox, VirtualizingStackPanel>(items: items, styles: new[] { style });
+            list.AutoScrollToSelectedItem = false;
+            list.SelectedIndex = 5;
+            scroll.Offset = new Vector(0, 200);
+            Layout(panel);
+            Assert.Same(list.ContainerFromIndex(5), KeyboardNavigation.GetTabOnceActiveElement(list));
+
+            list.ItemsSource = items.ToArray();
+            Layout(panel);
+
+            Assert.Null(list.ContainerFromIndex(5));
+            Assert.Null(KeyboardNavigation.GetTabOnceActiveElement(list));
+        }
+
+        [Fact]
+        public void Replacing_Source_Preserves_Active_Container_Index_And_Position()
+        {
+            using var app = App();
+            var items = Enumerable.Range(0, 100).Select(_ => new ListBoxItem { Template = ListBoxItemTemplate() }).ToArray();
+            var (panel, scroll, list) = CreateTarget<ListBox, VirtualizingStackPanel>(items: items);
+            list.AutoScrollToSelectedItem = false;
+            list.SelectedIndex = 5;
+            scroll.Offset = new Vector(0, 200);
+            Layout(panel);
+
+            list.ItemsSource = items.ToArray();
+            Layout(panel);
+            scroll.Offset = default;
+            Layout(panel);
+
+            Assert.Equal(5, list.IndexFromContainer(items[5]));
+            Assert.Equal(50, items[5].Bounds.Top);
+            list.SelectedIndex = 6;
+            Layout(panel);
+            Assert.Same(panel, items[5].VisualParent);
+        }
+
+        [Fact]
+        public void Locally_Hidden_Generated_Container_Does_Not_Hide_The_Next_Item()
+        {
+            using var app = App();
+            var style = new Style(x => x.OfType<ListBoxItem>())
+            {
+                Setters = { new Setter(TemplatedControl.TemplateProperty, ListBoxItemTemplate()) },
+            };
+            var (panel, scroll, list) = CreateTarget<ListBox, VirtualizingStackPanel>(styles: new[] { style });
+            list.ContainerPrepared += (_, e) =>
+            {
+                if (e.Index == 15)
+                    e.Container.IsVisible = false;
+            };
+
+            scroll.Offset = new Vector(0, 100);
+            Layout(panel);
+            Assert.False(list.ContainerFromIndex(15)!.IsVisible);
+            scroll.Offset = new Vector(0, 500);
+            Layout(panel);
+
+            Assert.True(panel.FirstRealizedIndex > 15);
+            Assert.All(list.GetRealizedContainers(), c => Assert.True(c.IsVisible));
+        }
+
+        [Fact]
+        public void Prefix_Measurement_Does_Not_Double_Prepare_Supplied_Containers()
+        {
+            using var app = App();
+            var items = Enumerable.Range(0, 100).Select(_ => new ListBoxItem { Template = ListBoxItemTemplate() }).ToArray();
+            var (panel, scroll, list) = CreateTarget<PreparationCountingListBox, VirtualizingStackPanel>(items: items);
+            scroll.Offset = new Vector(0, 200);
+            Layout(panel);
+            Assert.Equal(20, panel.FirstRealizedIndex);
+            scroll.Offset = new Vector(0, 190);
+            Layout(panel);
+
+            Assert.Same(panel, items[19].VisualParent);
+            Assert.Equal(1, list.PreparationsOfRow19);
+        }
+
+        private sealed class PreparationCountingListBox : ListBox
+        {
+            public int PreparationsOfRow19 { get; private set; }
+
+            protected internal override void PrepareContainerForItemOverride(Control container, object? item, int index)
+            {
+                base.PrepareContainerForItemOverride(container, item, index);
+                if (index == 19)
+                    ++PreparationsOfRow19;
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Shrinking_Data_Between_Fixed_Rows_Is_Independent_Of_Previous_Jump(bool intermediateJump)
+        {
+            using var app = App();
+            var items = Enumerable.Range(0, 100).Select(i => new ItemWithHeight(i, 500)).ToArray();
+            var (panel, scroll, _) = CreateTarget(items: items, itemTemplate: CanvasWithHeightTemplate);
+            if (intermediateJump)
+            {
+                scroll.Offset = new Vector(0, 10000);
+                Layout(panel);
+            }
+            scroll.Offset = new Vector(0, 25000);
+            Layout(panel);
+            Assert.Equal(50, panel.FirstRealizedIndex);
+
+            // Two headers and every tenth row retain their original height.
+            for (var i = 2; i < items.Length; ++i)
+            {
+                if (i % 10 != 9)
+                    items[i].Height = 25;
+            }
+            Layout(panel);
+
+            Assert.InRange(scroll.Extent.Height, 2500, items.Sum(item => item.Height));
+            Assert.Equal(items.Length - 1, panel.LastRealizedIndex);
+        }
+
+        [Fact]
+        public void Local_Resize_With_ContainerPrepared_Heights_Preserves_The_Anchor()
+        {
+            using var app = App();
+            var (panel, scroll, list) = CreateUnrootedTarget<ItemsControl>();
+            list.ContainerPrepared += (_, e) => e.Container.Height = 50;
+            list.ContainerClearing += (_, e) => e.Container.ClearValue(Layoutable.HeightProperty);
+            var root = CreateRoot(list);
+            root.LayoutManager.ExecuteInitialLayoutPass();
+            scroll.Offset = new Vector(0, 1000);
+            Layout(panel);
+            var anchor = list.ContainerFromIndex(20)!;
+
+            anchor.Height = 100;
+            Layout(panel);
+
+            Assert.Same(anchor, list.ContainerFromIndex(20));
+            Assert.Equal(1000, anchor.Bounds.Top);
+            Assert.Equal(1000, scroll.Offset.Y);
+        }
+
+        [Fact]
+        public void Same_Size_Prefix_Replacement_And_Local_Shrink_Preserve_Viewport()
+        {
+            using var app = App();
+            var items = new ObservableCollection<ItemWithHeight>(
+                Enumerable.Range(0, 100).Select(i => new ItemWithHeight(i, 500)));
+            var (panel, scroll, _) = CreateTarget(items: items, itemTemplate: CanvasWithHeightTemplate);
+            scroll.Offset = new Vector(0, 25000);
+            Layout(panel);
+            Assert.Equal(50, panel.FirstRealizedIndex);
+
+            items[10] = new ItemWithHeight(10, 500);
+            items[50].Height = 25;
+            Layout(panel);
+
+            Assert.Equal(25000, scroll.Offset.Y);
+            Assert.Equal(50, panel.FirstRealizedIndex);
+        }
+
+        [Fact]
+        public void Tab_Follows_The_Anchor_Of_A_Replacement_Selection_Model()
+        {
+            using var app = App();
+            var items = Enumerable.Range(0, 100).Select(_ => new ListBoxItem { Template = ListBoxItemTemplate() }).ToArray();
+            var (panel, scroll, list) = CreateUnrootedTarget<ListBox>(items: items);
+            var button = new Button();
+            var root = CreateRoot(new DockPanel { Children = { button, list } });
+            new KeyboardNavigationHandler().SetOwner(root);
+            root.LayoutManager.ExecuteInitialLayoutPass();
+            list.AutoScrollToSelectedItem = false;
+            list.SelectedIndex = 5;
+            Assert.True(button.Focus());
+            scroll.Offset = new Vector(0, 200);
+            Layout(panel);
+
+            list.Selection = new SelectionModel<object> { SelectedIndex = 6 };
+            Layout(panel);
+            button.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Tab });
+
+            Assert.Same(items[6], root.FocusManager.GetFocusedElement());
         }
 
         private static IReadOnlyList<int> GetRealizedIndexes(VirtualizingStackPanel target, ItemsControl itemsControl)

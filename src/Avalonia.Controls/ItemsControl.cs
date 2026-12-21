@@ -688,6 +688,16 @@ namespace Avalonia.Controls
         // a displayed row, without announcing a new realized container.
         internal void PrepareContainerForMeasure(Control container, object? item, int index)
         {
+            ApplyItemContainerTheme(container);
+
+            if (item is not Control)
+                container.DataContext = item;
+
+            PrepareContainerForItemOverride(container, item, index);
+        }
+
+        internal void ApplyItemContainerTheme(Control container)
+        {
             // If the container has no theme set, or we've already applied our ItemContainerTheme
             // (and it hasn't changed since) then we're in control of the container's Theme and may
             // need to update it.
@@ -709,11 +719,6 @@ namespace Avalonia.Controls
                     container.ClearValue(AppliedItemContainerTheme);
                 }
             }
-
-            if (item is not Control)
-                container.DataContext = item;
-
-            PrepareContainerForItemOverride(container, item, index);
         }
 
         internal void ItemContainerPrepared(Control container, object? item, int index)

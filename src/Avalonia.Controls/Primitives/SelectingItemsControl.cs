@@ -166,7 +166,15 @@ namespace Avalonia.Controls.Primitives
         /// </summary>
         static SelectingItemsControl()
         {
-            IsSelectedChangedEvent.AddClassHandler<SelectingItemsControl>((x, e) => x.ContainerSelectionChanged(e));
+            IsSelectedChangedEvent.AddClassHandler<Control>((control, e) =>
+            {
+                // A virtualized own container still belongs to the selector, but
+                // it has no visual parent for the event to bubble through.
+                if (control == e.Source && control.VisualParent is null && control.Parent is SelectingItemsControl owner)
+                    owner.ContainerSelectionChanged(e);
+                else if (control is SelectingItemsControl selector)
+                    selector.ContainerSelectionChanged(e);
+            });
         }
 
         /// <summary>
@@ -1002,7 +1010,15 @@ namespace Avalonia.Controls.Primitives
                 _hasScrolledToSelectedItem = false;
 
                 var anchorIndex = GetAnchorIndex();
-                KeyboardNavigation.SetTabOnceActiveElement(this, ContainerFromIndex(anchorIndex));
+                // The model can report its new anchor before the panel has
+                // shifted its containers to match the collection change.
+                if (ItemsView.IsCollectionChanging && Presenter?.Panel is VirtualizingPanel)
+                {
+                    ItemsView.PostCollectionChanged -= UpdateTabStopAfterCollectionChange;
+                    ItemsView.PostCollectionChanged += UpdateTabStopAfterCollectionChange;
+                }
+                else
+                    KeyboardNavigation.SetTabOnceActiveElement(this, ContainerFromIndex(anchorIndex));
                 AutoScrollToSelectedItemIfNecessary(anchorIndex);
             }
             else if (e.PropertyName == nameof(ISelectionModel.SelectedIndex))
@@ -1409,6 +1425,12 @@ namespace Avalonia.Controls.Primitives
             return -1;
         }
 
+        private void UpdateTabStopAfterCollectionChange(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            ItemsView.PostCollectionChanged -= UpdateTabStopAfterCollectionChange;
+            KeyboardNavigation.SetTabOnceActiveElement(this, ContainerFromIndex(GetAnchorIndex()));
+        }
+
         private void UpdateContainerSelection(int[]? oldIndexes)
         {
             if (Presenter?.Panel is { } panel)
@@ -1472,6 +1494,9 @@ namespace Avalonia.Controls.Primitives
             }
 
             UpdateContainerSelection(oldIndexes);
+            // A replacement model can already have an anchor when we subscribe.
+            if (oldIndexes is not null)
+                KeyboardNavigation.SetTabOnceActiveElement(this, ContainerFromIndex(model.AnchorIndex));
 
             // During initialization SelectedIndex returns the pending index, which isn't selected in the model yet:
             // it is applied, and SelectionChanged raised for it, when the update ends.
@@ -1516,6 +1541,7 @@ namespace Avalonia.Controls.Primitives
             {
                 model.PropertyChanged -= OnSelectionModelPropertyChanged;
                 model.SelectionChanged -= OnSelectionModelSelectionChanged;
+                model.LostSelection -= OnSelectionModelLostSelection;
             }
         }
 

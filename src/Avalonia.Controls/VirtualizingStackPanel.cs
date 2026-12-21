@@ -5,11 +5,11 @@ using System.Diagnostics;
 using System.Linq;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Utils;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Logging;
-using Avalonia.LogicalTree;
 using Avalonia.Utilities;
 using Avalonia.VisualTree;
 
@@ -68,8 +68,8 @@ namespace Avalonia.Controls
         private static readonly AttachedProperty<object?> RecycleKeyProperty =
             AvaloniaProperty.RegisterAttached<VirtualizingStackPanel, Control, object?>("RecycleKey");
 
-        private static readonly object s_itemIsItsOwnContainer = new object();
         private readonly Action<Control, int> _recycleElement;
+        private readonly Action<Control> _recycleElementOnItemRemoved;
         private readonly Action<Control, int, int> _updateElementIndex;
         private int _scrollToIndex = -1;
         private Control? _scrollToElement;
@@ -81,7 +81,7 @@ namespace Avalonia.Controls
         private readonly (int Index, double Size)[] _leadingElementSizes =
             { (0, double.NaN), (1, double.NaN), (-1, double.NaN), (-1, double.NaN) };
         private int _measuredPrefixSamples;
-        private bool _prefixEditPending;
+        private bool _prefixResized;
         private Size? _lastMeasureSize;
         private Orientation _lastMeasureOrientation;
         private bool _realizedElementsFromEmptyViewport;
@@ -89,6 +89,9 @@ namespace Avalonia.Controls
         private IScrollAnchorProvider? _scrollAnchorProvider;
         private Rect _viewport;
         private Dictionary<object, Stack<Control>>? _recyclePool;
+        // Supplied controls stay logically owned while detached. Remember the
+        // last index announced to each control for when it rejoins the window.
+        private Dictionary<Control, int>? _ownContainers;
         private Control? _focusedElement;
         private int _focusedIndex = -1;
         private Control? _realizingElement;
@@ -108,6 +111,7 @@ namespace Avalonia.Controls
         public VirtualizingStackPanel()
         {
             _recycleElement = RecycleElement;
+            _recycleElementOnItemRemoved = RecycleElementOnItemRemoved;
             _updateElementIndex = UpdateElementIndex;
 
             _bufferFactor = Math.Max(0, CacheLength);
@@ -234,7 +238,7 @@ namespace Avalonia.Controls
                     // Measure prefix samples while a recycled container is still
                     // available, before the new viewport consumes the entire pool.
                     if (viewport.anchorU <= viewport.viewportUStart)
-                        MeasurePrefixSamples(viewport.anchorIndex, orientation, availableSize);
+                        MeasurePrefixSamples(viewport.anchorIndex, orientation, availableSize, true);
                 }
                 else if (viewport.recycleAfterIndex is { } recycleAfterIndex)
                     _realizedElements.RecycleElementsAfter(recycleAfterIndex, _recycleElement);
@@ -256,19 +260,19 @@ namespace Avalonia.Controls
                     var index = double.IsNaN(_leadingElementSizes[i].Size) ?
                         i : _leadingElementSizes[i].Index;
                     if (_realizedElements.GetElement(index) is { } element)
-                    {
-                        _leadingElementSizes[i] = (index, orientation == Orientation.Horizontal ?
-                            element.DesiredSize.Width : element.DesiredSize.Height);
-                        _measuredPrefixSamples |= 1 << i;
-                    }
+                        RememberMeasuredSize(i, index, element);
                 }
 
                 // Keep a sample near the viewport as well as the leading items, which
                 // may be fixed-size headers unrelated to the sizes of the data rows.
-                MeasurePrefixSamples(_realizedElements.FirstIndex, orientation, availableSize);
+                MeasurePrefixSamples(_realizedElements.FirstIndex, orientation, availableSize, viewport.viewportIsDisjunct);
 
-                // If there is a focused element is outside the visible viewport (i.e.
-                // _focusedElement is non-null), ensure it's measured.
+                // A source replacement reports Remove followed by Add. Restore the
+                // active container only once the final indices are known.
+                if (_focusedElement is null && _ownContainers is not null &&
+                    KeyboardNavigation.GetTabOnceActiveElement(ItemsControl!) is Control { VisualParent: null } active)
+                    UpdateTabOnceActiveElement(active);
+
                 _focusedElement?.Measure(availableSize);
 
                 return CalculateDesiredSize(orientation, items.Count, viewport);
@@ -359,11 +363,11 @@ namespace Avalonia.Controls
                     _focusedElement.Arrange(rect);
                 }
 
-                if (_prefixEditPending)
+                // New containers can already reflect a bulk resize while bindings
+                // on the previous window still reported the old size in measure.
+                if (_prefixResized)
                 {
-                    // A collection edit can trigger measure before the old containers'
-                    // bindings have updated. Verify the estimate after realization.
-                    _prefixEditPending = false;
+                    _prefixResized = false;
                     var previous = _lastEstimatedElementSizeU;
                     if (EstimateElementSizeU() != previous)
                     {
@@ -404,8 +408,6 @@ namespace Avalonia.Controls
                 NotifyCollectionChangedAction.Reset => -1,
                 _ => e.OldStartingIndex,
             };
-            _prefixEditPending |= _realizedElements is { FirstIndex: > 0 } range &&
-                firstChangedIndex < range.FirstIndex;
             for (var i = 0; i < _leadingElementSizes.Length; ++i)
             {
                 var (index, size) = _leadingElementSizes[i];
@@ -419,6 +421,8 @@ namespace Avalonia.Controls
                         (index - e.OldItems.Count, size),
                     NotifyCollectionChangedAction.Replace when index >= e.OldStartingIndex + e.OldItems!.Count =>
                         (index, size),
+                    NotifyCollectionChangedAction.Move when index >= Math.Max(e.OldStartingIndex, e.NewStartingIndex) + e.OldItems!.Count =>
+                        (index, size),
                     _ => (-1, double.NaN),
                 };
             }
@@ -430,28 +434,16 @@ namespace Avalonia.Controls
             if (_realizedElements is null)
                 return;
 
-            // Replacing ItemsSource reports a removal against the new source.
-            // Check membership once for a batch, and only for supplied controls.
-            HashSet<object?>? remaining = null;
-            bool RemainsInSource(Control control) =>
-                e.Action == NotifyCollectionChangedAction.Move ||
-                (e.OldItems?.Count == 1 ? ItemsControl!.ItemsView.IndexOf(control) >= 0 :
-                    (remaining ??= new(items, ReferenceEqualityComparer.Instance)).Contains(control));
-
-            void RecycleChanged(Control control) =>
-                RecycleElementOnItemRemoved(control, control.GetValue(RecycleKeyProperty) == s_itemIsItsOwnContainer &&
-                    RemainsInSource(control));
-
             switch (e.Action)
             {
                 case NotifyCollectionChangedAction.Add:
                     _realizedElements.ItemsInserted(e.NewStartingIndex, e.NewItems!.Count, _updateElementIndex);
                     break;
                 case NotifyCollectionChangedAction.Remove:
-                    _realizedElements.ItemsRemoved(e.OldStartingIndex, e.OldItems!.Count, _updateElementIndex, RecycleChanged);
+                    _realizedElements.ItemsRemoved(e.OldStartingIndex, e.OldItems!.Count, _updateElementIndex, _recycleElementOnItemRemoved);
                     break;
                 case NotifyCollectionChangedAction.Replace:
-                    _realizedElements.ItemsReplaced(e.OldStartingIndex, e.OldItems!.Count, RecycleChanged);
+                    _realizedElements.ItemsReplaced(e.OldStartingIndex, e.OldItems!.Count, _recycleElementOnItemRemoved);
                     break;
                 case NotifyCollectionChangedAction.Move:
                     if (e.OldStartingIndex < 0)
@@ -459,7 +451,7 @@ namespace Avalonia.Controls
                         goto case NotifyCollectionChangedAction.Reset;
                     }
 
-                    _realizedElements.ItemsRemoved(e.OldStartingIndex, e.OldItems!.Count, _updateElementIndex, RecycleChanged);
+                    _realizedElements.ItemsRemoved(e.OldStartingIndex, e.OldItems!.Count, _updateElementIndex, _recycleElementOnItemRemoved);
                     var insertIndex = e.NewStartingIndex;
 
                     if (e.NewStartingIndex > e.OldStartingIndex)
@@ -470,32 +462,32 @@ namespace Avalonia.Controls
                     _realizedElements.ItemsInserted(insertIndex, e.NewItems!.Count, _updateElementIndex);
                     break;
                 case NotifyCollectionChangedAction.Reset:
-                    _realizedElements.ItemsReset(RecycleChanged);
+                    _realizedElements.ItemsReset(_recycleElementOnItemRemoved);
                     break;
             }
 
-            // Own containers keep their logical owner while virtualized. Collection
-            // removals must also release containers outside the realized range.
-            if (e.Action is NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace)
+            // Replacing ItemsSource reports a removal against the new source.
+            // Release only controls that actually left, including detached ones.
+            if (_ownContainers is { Count: > 0 } &&
+                e.Action is NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace or NotifyCollectionChangedAction.Reset)
             {
-                foreach (var item in e.OldItems!)
+                HashSet<object?>? remaining = null;
+                var candidates = e.OldItems?.OfType<Control>() ?? _ownContainers.Keys.ToArray();
+                foreach (var control in candidates)
                 {
-                    if (item is Control { VisualParent: null } control &&
-                        control.GetValue(RecycleKeyProperty) == s_itemIsItsOwnContainer && !RemainsInSource(control))
-                        RecycleElementOnItemRemoved(control, false);
+                    if (!_ownContainers.ContainsKey(control))
+                        continue;
+                    var retained = e.OldItems?.Count == 1 ? ItemsControl!.ItemsView.IndexOf(control) >= 0 :
+                        (remaining ??= new(items, ReferenceEqualityComparer.Instance)).Contains(control);
+                    if (!retained)
+                    {
+                        _ownContainers.Remove(control);
+                        if (KeyboardNavigation.GetTabOnceActiveElement(ItemsControl!) == control)
+                            KeyboardNavigation.SetTabOnceActiveElement(ItemsControl!, null);
+                        ItemsControl!.RemoveLogicalChild(control);
+                    }
                 }
             }
-            else if (e.Action == NotifyCollectionChangedAction.Reset)
-            {
-                var ownContainers = ItemsControl!.GetLogicalChildren().OfType<Control>()
-                    .Where(c => c.GetValue(RecycleKeyProperty) == s_itemIsItsOwnContainer).ToArray();
-                foreach (var control in ownContainers)
-                {
-                    if (!RemainsInSource(control))
-                        RecycleElementOnItemRemoved(control, false);
-                }
-            }
-            UpdateTabOnceActiveElement(KeyboardNavigation.GetTabOnceActiveElement(ItemsControl!));
         }
 
         private void UpdateSpecialElementsOnItemsChanged(NotifyCollectionChangedEventArgs e)
@@ -630,33 +622,39 @@ namespace Avalonia.Controls
 
             Array.Fill(_leadingElementSizes, (-1, double.NaN));
             _measuredPrefixSamples = 0;
-            _prefixEditPending = false;
+            _prefixResized = false;
             _lastMeasureSize = null;
             _realizedElementsFromEmptyViewport = false;
             _hasMeasuredViewport = false;
-
-            if (oldValue is not null)
-                oldValue.PropertyChanged -= OnItemsControlPropertyChanged;
-            if (ItemsControl is not null)
-                ItemsControl.PropertyChanged += OnItemsControlPropertyChanged;
-
             _realizedElements?.ResetForReuse();
             _measureElements?.ResetForReuse();
-            if (ItemsControl is not null && _focusedElement is not null)
+            _focusedElement = null;
+            _scrollToElement = null;
+            _focusedIndex = _scrollToIndex = -1;
+
+            if (oldValue is not null)
             {
-                RecycleFocusedElement();
+                oldValue.PropertyChanged -= OnItemsControlPropertyChanged;
+                var active = KeyboardNavigation.GetTabOnceActiveElement(oldValue);
+                foreach (var child in Children)
+                {
+                    if (_ownContainers?.ContainsKey(child) == true)
+                        continue;
+                    if (child == active)
+                        KeyboardNavigation.SetTabOnceActiveElement(oldValue, null);
+                    oldValue.ItemContainerGenerator.ClearItemContainer(child);
+                    oldValue.RemoveLogicalChild(child);
+                }
+                if (_ownContainers is not null && oldValue.ItemsSource is not null)
+                {
+                    foreach (var control in _ownContainers.Keys)
+                        oldValue.RemoveLogicalChild(control);
+                }
+                _ownContainers = null;
+                _recyclePool = null;
             }
-            if (ItemsControl is not null && _scrollToElement is not null)
-            {
-                RecycleScrollToElement();
-            }
-            if (ItemsControl is null)
-            {
-                _focusedElement = null;
-                _scrollToElement = null;
-            }
-            _focusedIndex = -1;
-            _scrollToIndex = -1;
+            if (ItemsControl is not null)
+                ItemsControl.PropertyChanged += OnItemsControlPropertyChanged;
         }
 
         protected override IInputElement? GetControl(NavigationDirection direction, IInputElement? from, bool wrap)
@@ -737,7 +735,7 @@ namespace Avalonia.Controls
                 return _realizingElement;
             if (GetRealizedElement(index) is { } realized)
                 return realized;
-            if (Items[index] is Control c && c.GetValue(RecycleKeyProperty) == s_itemIsItsOwnContainer)
+            if (_ownContainers is not null && Items[index] is Control c && _ownContainers.ContainsKey(c))
                 return c;
             return null;
         }
@@ -750,7 +748,11 @@ namespace Avalonia.Controls
                 return _focusedIndex;
             if (container == _realizingElement)
                 return _realizingIndex;
-            return _realizedElements?.GetIndex(container) ?? -1;
+            var index = _realizedElements?.GetIndex(container) ?? -1;
+            if (index < 0 && _ownContainers?.TryGetValue(container, out var previous) == true)
+                return previous < Items.Count && ReferenceEquals(Items[previous], container) ?
+                    previous : ItemsControl!.ItemsView.IndexOf(container);
+            return index;
         }
 
         protected internal override Control? ScrollIntoView(int index)
@@ -1027,8 +1029,8 @@ namespace Avalonia.Controls
 
             var resized = realized.MeasureElements(orientation, availableSize);
             if (preservedAnchor is not null)
-                _prefixEditPending = false;
-            else if (resized && _prefixEditPending)
+                _prefixResized = false;
+            else if (_prefixResized && resized)
                 realized.InvalidateStartU();
             if (preservedAnchor is { } anchor && realized.GetElement(anchor.Index) is { } element &&
                 (orientation == Orientation.Horizontal ? element.DesiredSize.Width : element.DesiredSize.Height) <= 0)
@@ -1062,11 +1064,7 @@ namespace Avalonia.Controls
                 // them. A formerly collapsed range may only have one measured row.
                 if (index >= realized.FirstIndex)
                 {
-                    if (realized.GetElement(index) is { IsMeasureValid: true } measured)
-                        _leadingElementSizes[i] = (index, orientation == Orientation.Horizontal ?
-                            measured.DesiredSize.Width : measured.DesiredSize.Height);
-                    else
-                        _leadingElementSizes[i] = (index, double.NaN);
+                    RememberMeasuredSize(i, index, realized.GetElement(index));
                     continue;
                 }
 
@@ -1074,7 +1072,10 @@ namespace Avalonia.Controls
                 // Constraint-driven wrapping preserves the visible anchor. Samples are
                 // refreshed for later data edits, rather than used to infer the whole prefix.
                 if (preservedAnchor is null && !double.IsNaN(previousSize) && size != previousSize)
+                {
+                    _prefixResized |= !resized;
                     realized.InvalidateStartU();
+                }
 
                 _leadingElementSizes[i] = (index, size);
                 _measuredPrefixSamples |= 1 << i;
@@ -1091,14 +1092,19 @@ namespace Avalonia.Controls
             _ => firstIndex - 1,
         };
 
-        private void MeasurePrefixSamples(int firstIndex, Orientation orientation, Size availableSize)
+        private void MeasurePrefixSamples(int firstIndex, Orientation orientation, Size availableSize, bool disjoint)
         {
             for (var i = 2; i < _leadingElementSizes.Length; ++i)
             {
                 var index = GetSampleIndex(i, firstIndex);
                 var sample = _leadingElementSizes[i];
-                if (index < 0 || (!double.IsNaN(sample.Size) &&
-                    (sample.Index == index || (i == 2 && sample.Index >= 2 && sample.Index < firstIndex - 1))))
+                if (index < 0 || (sample.Index == index && !double.IsNaN(sample.Size)))
+                    continue;
+
+                // Recenter the interior sample on jumps. During incremental
+                // scrolling, keep it to avoid building an extra template per step.
+                if (!disjoint && i == 2 && sample.Index >= 2 && sample.Index < firstIndex - 1 &&
+                    !double.IsNaN(sample.Size))
                     continue;
 
                 _leadingElementSizes[i] = (index, MeasurePrefixElement(index, orientation, availableSize));
@@ -1135,8 +1141,10 @@ namespace Avalonia.Controls
                     generated = ItemContainerGenerator!.NeedsContainer(item, index, out recycleKey);
                     element = generated ? TakeOrCreateContainer(item, index, recycleKey) : (Control)item!;
                     hadLogicalParent = element.Parent == owner;
-                    if (generated || !element.IsSet(RecycleKeyProperty))
+                    if (generated)
                         owner.PrepareContainerForMeasure(element, item, index);
+                    else if (_ownContainers?.ContainsKey(element) != true)
+                        owner.ApplyItemContainerTheme(element);
                     AddInternalChild(element);
                 }
                 _realizingElement = element;
@@ -1390,7 +1398,10 @@ namespace Avalonia.Controls
                 ++index;
                 _realizingIndex = -1;
                 _realizingElement = null;
-            } while (u < viewport.viewportUEnd && index < items.Count);
+                // A collapsed first row gives the panel no cross-axis size, so
+                // it may never receive a non-empty initial effective viewport.
+            } while (index < items.Count && (u < viewport.viewportUEnd ||
+                (!_hasMeasuredViewport && u == 0 && viewport.measuredV == 0)));
 
             // Check if we reached the end of the collection
             _hasReachedEnd = index >= items.Count;
@@ -1443,11 +1454,27 @@ namespace Avalonia.Controls
             // before recycling clears bindings or destroys a non-recycling template.
             var index = firstIndex - 1;
             if (_realizedElements?.GetElement(index) is { IsMeasureValid: true } element)
+                RememberMeasuredSize(_leadingElementSizes.Length - 1, index, element);
+        }
+
+        private void RememberMeasuredSize(int slot, int index, Control? element)
+        {
+            // A generated container can have a local size set by ContainerPrepared.
+            // Temporary measurements skip that callback, so establish their own
+            // baseline instead of comparing it with the displayed size.
+            var sizeProperty = Orientation == Orientation.Horizontal ? WidthProperty : HeightProperty;
+            if (element is not { IsMeasureValid: true } ||
+                (element.IsSet(sizeProperty) && _ownContainers?.ContainsKey(element) != true &&
+                 BindingOperations.GetBindingExpressionBase(element, sizeProperty) is null))
             {
-                _leadingElementSizes[^1] = (index, Orientation == Orientation.Horizontal ?
-                    element.DesiredSize.Width : element.DesiredSize.Height);
-                _measuredPrefixSamples |= 1 << (_leadingElementSizes.Length - 1);
+                _leadingElementSizes[slot] = (index, double.NaN);
+                _measuredPrefixSamples &= ~(1 << slot);
+                return;
             }
+
+            _leadingElementSizes[slot] = (index, Orientation == Orientation.Horizontal ?
+                element.DesiredSize.Width : element.DesiredSize.Height);
+            _measuredPrefixSamples |= 1 << slot;
         }
 
         private Control GetOrCreateElement(IReadOnlyList<object?> items, int index)
@@ -1505,7 +1532,8 @@ namespace Avalonia.Controls
 
             var controlItem = (Control)item!;
             var generator = ItemContainerGenerator!;
-            var needsPreparation = !controlItem.IsSet(RecycleKeyProperty);
+            _ownContainers ??= new(ReferenceEqualityComparer.Instance);
+            var needsPreparation = !_ownContainers.TryGetValue(controlItem, out var previous);
 
             if (needsPreparation)
                 generator.PrepareItemContainer(controlItem, controlItem, index);
@@ -1515,9 +1543,11 @@ namespace Avalonia.Controls
 
             if (needsPreparation)
             {
-                controlItem.SetValue(RecycleKeyProperty, s_itemIsItsOwnContainer);
+                _ownContainers.Add(controlItem, index);
                 generator.ItemContainerPrepared(controlItem, item, index);
             }
+            else if (previous != index)
+                UpdateElementIndex(controlItem, previous, index);
 
             return controlItem;
         }
@@ -1528,7 +1558,14 @@ namespace Avalonia.Controls
 
             if (recycleKey is not null && _recyclePool?.TryGetValue(recycleKey, out var pool) == true &&
                 pool.Count > 0)
-                return pool.Pop();
+            {
+                var recycled = pool.Pop();
+                // A local visibility override belongs to the previous item. Let
+                // styles and bindings determine visibility for the next one.
+                if (!recycled.IsVisible && BindingOperations.GetBindingExpressionBase(recycled, IsVisibleProperty) is null)
+                    recycled.ClearValue(IsVisibleProperty);
+                return recycled;
+            }
 
             var container = ItemContainerGenerator.CreateContainer(item, index, recycleKey);
             container.SetValue(RecycleKeyProperty, recycleKey);
@@ -1538,81 +1575,47 @@ namespace Avalonia.Controls
         private void RecycleElement(Control element, int index)
         {
             Debug.Assert(ItemsControl is not null);
-            Debug.Assert(ItemContainerGenerator is not null);
-
-            _scrollAnchorProvider?.UnregisterAnchorCandidate(element);
-
-            var recycleKey = element.GetValue(RecycleKeyProperty);
-
-            if (recycleKey is null)
+            if (KeyboardNavigation.GetTabOnceActiveElement(ItemsControl) == element)
             {
-                ItemContainerGenerator!.ClearItemContainer(element);
-                RemoveInternalChild(element);
-            }
-            else if (KeyboardNavigation.GetTabOnceActiveElement(ItemsControl) == element)
-            {
+                _scrollAnchorProvider?.UnregisterAnchorCandidate(element);
                 _focusedElement = element;
                 _focusedIndex = index;
             }
-            else if (recycleKey == s_itemIsItsOwnContainer)
-            {
-                // The source owns the logical child. Only detach it from the panel's
-                // visual children, preserving its application visibility and logical parent.
-                Children.Remove(element);
-            }
             else
-            {
-                ItemContainerGenerator!.ClearItemContainer(element);
-                PushToRecyclePool(recycleKey, element);
-                RemoveInternalChild(element);
-            }
+                RecycleElementOnItemRemoved(element);
         }
 
         private void RecycleElementOnItemRemoved(Control element)
         {
-            RecycleElementOnItemRemoved(element, element.GetValue(RecycleKeyProperty) == s_itemIsItsOwnContainer &&
-                ItemsControl!.ItemsView.IndexOf(element) >= 0);
-        }
-
-        private void RecycleElementOnItemRemoved(Control element, bool remainsInSource)
-        {
             Debug.Assert(ItemContainerGenerator is not null);
 
             _scrollAnchorProvider?.UnregisterAnchorCandidate(element);
 
-            var recycleKey = element.GetValue(RecycleKeyProperty);
-
-            if (recycleKey is null)
+            if (_ownContainers?.ContainsKey(element) == true)
             {
-                ItemContainerGenerator!.ClearItemContainer(element);
-                RemoveInternalChild(element);
-            }
-            else if (recycleKey == s_itemIsItsOwnContainer)
-            {
-                if (remainsInSource)
-                    Children.Remove(element);
-                else
-                {
-                    RemoveInternalChild(element);
-                    element.ClearValue(RecycleKeyProperty);
-                }
+                Children.Remove(element);
             }
             else
             {
+                // A removed generated row may be reused immediately for an
+                // unrelated item. It can no longer be the owner's tab stop.
+                if (KeyboardNavigation.GetTabOnceActiveElement(ItemsControl!) == element)
+                    KeyboardNavigation.SetTabOnceActiveElement(ItemsControl!, null);
                 ItemContainerGenerator!.ClearItemContainer(element);
-                PushToRecyclePool(recycleKey, element);
+                if (element.GetValue(RecycleKeyProperty) is { } recycleKey)
+                    PushToRecyclePool(recycleKey, element);
                 RemoveInternalChild(element);
             }
         }
 
         private void RecycleFocusedElement()
         {
-            if (_focusedElement != null)
-            {
-                RecycleElementOnItemRemoved(_focusedElement);
-            }
+            // Clearing the active tab stop can synchronously re-enter the panel.
+            var element = _focusedElement;
             _focusedElement = null;
             _focusedIndex = -1;
+            if (element is not null)
+                RecycleElementOnItemRemoved(element);
         }
 
         private void RecycleScrollToElement()
@@ -1642,6 +1645,8 @@ namespace Avalonia.Controls
         {
             Debug.Assert(ItemContainerGenerator is not null);
 
+            if (_ownContainers?.ContainsKey(element) == true)
+                _ownContainers[element] = newIndex;
             ItemContainerGenerator.ItemContainerIndexChanged(element, oldIndex, newIndex);
         }
 
@@ -1825,10 +1830,10 @@ namespace Avalonia.Controls
             }
 
             // Selection can also make an already virtualized item the tab stop.
-            if (ItemsControl is { } owner &&
+            if (ItemsControl is { } owner && !owner.ItemsView.IsCollectionChanging &&
                 KeyboardNavigation.GetTabNavigation(owner) == KeyboardNavigationMode.Once &&
                 tabStop is Control { VisualParent: null } active &&
-                active.Parent == owner && active.GetValue(RecycleKeyProperty) == s_itemIsItsOwnContainer &&
+                active.Parent == owner && _ownContainers?.ContainsKey(active) == true &&
                 owner.ItemsView.IndexOf(active) is var index && index >= 0)
             {
                 _focusedElement = GetItemAsOwnContainer(active, index);
