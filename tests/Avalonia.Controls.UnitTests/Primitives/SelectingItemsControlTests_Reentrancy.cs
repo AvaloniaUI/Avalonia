@@ -602,6 +602,7 @@ namespace Avalonia.Controls.UnitTests.Primitives
             Assert.All(changes, e => Assert.Empty(e.AddedItems));
             Assert.Empty(target.Selection.SelectedItems);
             Assert.Empty(target.SelectedItems!);
+            Assert.Null(target.SelectedValue);
         }
 
         [Fact]
