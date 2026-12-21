@@ -236,7 +236,7 @@ namespace Avalonia.Input
                 MainMenu?.IsOpen != true)
                 return;
 
-            e.Handled = ProcessKey(e.KeySymbol, e.Source as IInputElement);
+            e.Handled = ProcessKey(e.KeySymbol, e.AlternateKeyText, e.Source as IInputElement);
         }
 
 
@@ -325,6 +325,20 @@ namespace Avalonia.Input
             var targets = SortByHierarchy(GetTargetsForKey(key, element, senderInfo));
             var result = ProcessKey(key, targets);
             return result != ProcessKeyResult.NoMatch;
+        }
+
+        /// <summary>
+        /// Processes the given key for the element's targets, falling back to an alternate key
+        /// when the key has no match.
+        /// </summary>
+        /// <param name="key">The access key to process.</param>
+        /// <param name="alternateKey">The access key to process if <paramref name="key"/> has no match.</param>
+        /// <param name="element">The element to get the targets which are in scope.</param>
+        /// <returns>If there matches <c>true</c>, otherwise <c>false</c>.</returns>
+        protected bool ProcessKey(string? key, string? alternateKey, IInputElement? element)
+        {
+            return ProcessKey(key, element) ||
+                   (alternateKey != key && ProcessKey(alternateKey, element));
         }
 
         private static string NormalizeKey(string key) => key.ToUpperInvariant();

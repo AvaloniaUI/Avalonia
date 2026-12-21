@@ -261,6 +261,42 @@ namespace Avalonia.Base.UnitTests.Input
             }
         }
 
+        [Theory]
+        [InlineData(Key.F, "ƒ", "f")]
+        [InlineData(Key.S, "ß", "s")]
+        public void Should_Raise_AccessKey_Using_AlternateKeyText_When_KeySymbol_Includes_Option(
+            Key key, string keySymbol, string alternateKeyText)
+        {
+            using (UnitTestApplication.Start(TestServices.RealFocus))
+            {
+                var button = new Button();
+                var root = new TestRoot(button);
+                var target = new AccessKeyHandler();
+                var raised = 0;
+
+                KeyboardDevice.Instance?.SetFocusedElement(button, NavigationMethod.Unspecified, KeyModifiers.None);
+
+                target.SetOwner(root);
+                target.Register(alternateKeyText.ToUpperInvariant(), button);
+                button.AddHandler(AccessKeyHandler.AccessKeyEvent, (_, _) => ++raised);
+
+                KeyDown(root, Key.LeftAlt);
+
+                var args = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = key,
+                    KeySymbol = keySymbol,
+                    AlternateKeyText = alternateKeyText,
+                    KeyModifiers = KeyModifiers.Alt,
+                };
+                root.RaiseEvent(args);
+
+                Assert.Equal(1, raised);
+                Assert.True(args.Handled);
+            }
+        }
+
         [Fact]
         public void Should_Open_MainMenu_On_Alt_KeyUp()
         {
