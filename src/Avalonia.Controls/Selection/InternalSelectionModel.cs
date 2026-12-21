@@ -15,6 +15,7 @@ namespace Avalonia.Controls.Selection
         private int _ignoreModelChanges;
         private bool _ignoreSelectedItemsChanges;
         private bool _skipSyncFromSelectedItems;
+        private bool _syncToSelectedItemsAfterCommit;
         private bool _isResetting;
 
         public InternalSelectionModel()
@@ -22,6 +23,10 @@ namespace Avalonia.Controls.Selection
             SelectionChanged += OnSelectionChanged;
             SourceReset += OnSourceReset;
         }
+
+        internal event Action? SelectionClearedOnReset;
+
+        internal bool IsProcessingCollectionChange => IsSourceCollectionChanging && !_skipSyncFromSelectedItems;
 
         [AllowNull]
         public IList WritableSelectedItems
@@ -57,13 +62,18 @@ namespace Avalonia.Controls.Selection
                         SetInitSelectedItems(value);
                     }
 
-                    RaisePropertyChanged(nameof(WritableSelectedItems));
+                    if (!_skipSyncFromSelectedItems)
+                    {
+                        RaisePropertyChanged(nameof(WritableSelectedItems));
+                    }
                 }
             }
         }
 
         internal void Update(IEnumerable? source, Optional<IList?> selectedItems)
         {
+            EndCommittedOperation();
+
             var previousSource = Source;
             var previousWritableSelectedItems = _writableSelectedItems;
 
@@ -85,8 +95,16 @@ namespace Avalonia.Controls.Selection
             // the source and WritableSelectedItems are updated.
             if (previousWritableSelectedItems != _writableSelectedItems)
             {
+                SyncFromSelectedItems(replacingSelection: true);
+                var wasEmpty = _writableSelectedItems?.Count == 0;
                 base.OnSourceCollectionChangeFinished();
-                SyncFromSelectedItems();
+                if (wasEmpty || _writableSelectedItems?.Count == 0)
+                {
+                    SyncToSelectedItems();
+                }
+
+                // Both bindings must refer to the new source before a handler can change its items.
+                RaisePropertyChanged(nameof(WritableSelectedItems));
             }
             else if (previousSource != Source)
             {
@@ -130,6 +148,13 @@ namespace Avalonia.Controls.Selection
             {
                 SyncToSelectedItems();
             }
+            else if (!IsSourceCollectionChanging &&
+                SelectedIndex != -1 &&
+                !Array.Exists(oldSelection, x => IndexOf(Source, x) != -1))
+            {
+                // The old items are gone: SelectedItems takes the item that a handler selected.
+                SyncToSelectedItems();
+            }
             else
             {
                 SyncFromSelectedItems();
@@ -158,7 +183,7 @@ namespace Avalonia.Controls.Selection
             }
         }
 
-        private void SyncFromSelectedItems()
+        private void SyncFromSelectedItems(bool replacingSelection = false)
         {
             if (_skipSyncFromSelectedItems || Source is null || _writableSelectedItems is null)
             {
@@ -169,8 +194,9 @@ namespace Avalonia.Controls.Selection
             {
                 ++_ignoreModelChanges;
 
-                using (BatchUpdate())
+                using (var update = BatchUpdate())
                 {
+                    update.Operation.FromSelectedItems |= replacingSelection;
                     Clear();
 
                     for (var i = 0; i < _writableSelectedItems.Count; ++i)
@@ -193,6 +219,8 @@ namespace Avalonia.Controls.Selection
             {
                 --_ignoreModelChanges;
             }
+
+            SyncToEmptySelectedItems();
         }
 
         private void SubscribeToSelectedItems()
@@ -213,7 +241,7 @@ namespace Avalonia.Controls.Selection
 
         private void OnSelectionChanged(object? sender, SelectionModelSelectionChangedEventArgs e)
         {
-            if (_ignoreModelChanges > 0)
+            if (_ignoreModelChanges > 0 || e.FromSelectedItems)
             {
                 return;
             }
@@ -255,12 +283,45 @@ namespace Avalonia.Controls.Selection
 
         protected override void OnSourceCollectionChangeFinished()
         {
-            base.OnSourceCollectionChangeFinished();
+            if (!_isResetting)
+            {
+                base.OnSourceCollectionChangeFinished();
+                return;
+            }
 
-            if (_isResetting)
+            _isResetting = false;
+            try
+            {
+                FinishSourceCollectionChange(NotifySelectionCleared);
+            }
+            finally
             {
                 --_ignoreModelChanges;
-                _isResetting = false;
+            }
+
+            SyncToEmptySelectedItems();
+        }
+
+        private void SyncToEmptySelectedItems()
+        {
+            // A LostSelection handler can select an item while model changes are ignored.
+            if (!IsSourceCollectionChanging && _writableSelectedItems?.Count == 0 && Count > 0)
+            {
+                SyncToSelectedItems();
+            }
+        }
+
+        private void NotifySelectionCleared()
+        {
+            // A binding can start a separate operation while the reset is still being processed.
+            --_ignoreModelChanges;
+            try
+            {
+                SelectionClearedOnReset?.Invoke();
+            }
+            finally
+            {
+                ++_ignoreModelChanges;
             }
         }
 
@@ -293,9 +354,16 @@ namespace Avalonia.Controls.Selection
 
             try
             {
-                using var operation = BatchUpdate();
-
                 ++_ignoreModelChanges;
+
+                // The list can't change during its CollectionChanged: sync it after the commit in progress.
+                _syncToSelectedItemsAfterCommit |= HasPendingSelectionChanged;
+
+                using var update = BatchUpdate();
+
+                // A collection change defers the commit until after this handler returns.
+                if (IsSourceCollectionChanging && !update.Operation.IsSourceUpdate)
+                    update.Operation.FromSelectedItems = true;
 
                 switch (e.Action)
                 {
@@ -318,6 +386,15 @@ namespace Avalonia.Controls.Selection
             finally
             {
                 --_ignoreModelChanges;
+            }
+        }
+
+        private protected override void OnOperationCommitted()
+        {
+            if (_syncToSelectedItemsAfterCommit && _ignoreModelChanges == 0)
+            {
+                _syncToSelectedItemsAfterCommit = false;
+                SyncToSelectedItems();
             }
         }
 
