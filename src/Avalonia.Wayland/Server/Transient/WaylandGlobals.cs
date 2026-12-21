@@ -6,6 +6,7 @@ using Avalonia.Wayland.Server.Interop;
 using Avalonia.Wayland.Server.Transient.Rendering;
 using NWayland;
 using NWayland.Interop;
+using NWayland.Protocols.CursorShapeV1;
 using NWayland.Protocols.FractionalScaleV1;
 using NWayland.Protocols.LinuxDmabufV1;
 using NWayland.Protocols.TextInputUnstableV3;
@@ -28,6 +29,7 @@ class WaylandGlobals
     public List<WlShm.FormatEnum> ShmFormats { get; } = new();
     public WlCompositor WlCompositor { get; }
     public XdgWmBase XdgWmBase { get; }
+    public WpCursorShapeManagerV1? CursorShapeManager { get; }
     public WlDataDeviceManager? DataDeviceManager { get; }
     public ZwpLinuxDmabufV1? LinuxDmabuf { get; }
     public WpFractionalScaleManagerV1? FractionalScaleManager { get; }
@@ -142,7 +144,7 @@ class WaylandGlobals
         WlShm = BindRequired<WlShm>(1, 1, new ShmListener(this));
         WlCompositor = BindRequired<WlCompositor>(4, 6, null);
         XdgWmBase = BindRequired<XdgWmBase>(3, 4, new XdgWmBaseListener());
-        CursorManager = new WaylandCursorManager(connection.Display, WlShm, WlCompositor);
+        CursorShapeManager = Bind<WpCursorShapeManagerV1>(1, 2, null);
         DataDeviceManager = Bind<WlDataDeviceManager>(3, 3, null);
         LinuxDmabuf = Bind<ZwpLinuxDmabufV1>(4, 4, null);
         FractionalScaleManager = Bind<WpFractionalScaleManagerV1>(1, 1, null);
@@ -191,11 +193,15 @@ class WaylandGlobals
     public WaylandConnection Connection { get; }
     public WaylandWorker Worker { get; }
     public WaylandInputDispatcher InputDispatcher { get; }
-    public WaylandCursorManager CursorManager { get; }
+
+    private WaylandCursorManager? _cursorManager;
+    public WaylandCursorManager CursorManager => _cursorManager ??= new(Connection.Display, WlShm, WlCompositor);
 
     public void Dispose()
     {
         InputDispatcher.Dispose();
+        CursorShapeManager?.Destroy();
+        _cursorManager?.Dispose();
         Worker.PlatformGraphics.Reset();
     }
 }
