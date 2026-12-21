@@ -308,6 +308,115 @@ namespace Avalonia.Controls.UnitTests.Primitives
             Assert.Equal("bar", Assert.Single(target.SelectedItems!));
         }
 
+        [Theory]
+        [InlineData(SelectionMode.Single)]
+        [InlineData(SelectionMode.Multiple)]
+        [InlineData(SelectionMode.AlwaysSelected)]
+        [InlineData(SelectionMode.Multiple | SelectionMode.AlwaysSelected)]
+        public void Selecting_After_Removing_From_SelectedItems_During_An_Index_Shift_Updates_The_List(
+            SelectionMode mode)
+        {
+            var items = new ObservableCollection<string> { "foo", "bar", "baz" };
+            var target = new ListBox
+            {
+                ItemsSource = items,
+                SelectionMode = mode,
+                SelectedIndex = 1,
+            };
+            var changes = new List<SelectionChangedEventArgs>();
+            target.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == ListBox.SelectedIndexProperty && target.SelectedIndex == 2)
+                {
+                    target.SelectedItems!.Remove("bar");
+                    target.Selection.Select(3);
+                }
+            };
+            target.SelectionChanged += (_, e) =>
+            {
+                changes.Add(e);
+                Assert.Equal("baz", Assert.Single(target.SelectedItems!));
+            };
+
+            items.Insert(0, "insert");
+
+            var change = Assert.Single(changes);
+            Assert.Equal("bar", Assert.Single(change.RemovedItems));
+            Assert.Equal("baz", Assert.Single(change.AddedItems));
+            Assert.Equal("baz", Assert.Single(target.Selection.SelectedItems));
+            Assert.Equal("baz", Assert.Single(target.SelectedItems!));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Removal_Handler_Can_Select_Through_Both_SelectedItems_And_The_Model(bool listFirst)
+        {
+            var items = new ObservableCollection<string> { "foo", "bar", "baz" };
+            var selected = new ObservableCollection<string> { "foo" };
+            var target = new ListBox
+            {
+                ItemsSource = items,
+                SelectionMode = SelectionMode.Multiple,
+                SelectedItems = selected,
+            };
+            var changes = new List<SelectionChangedEventArgs>();
+            var listChanges = 0;
+            selected.CollectionChanged += (_, _) => ++listChanges;
+            target.SelectionChanged += (_, e) =>
+            {
+                changes.Add(e);
+                if (e.RemovedItems.Contains("foo"))
+                {
+                    if (listFirst)
+                    {
+                        selected.Add("baz");
+                        target.Selection.Select(0);
+                    }
+                    else
+                    {
+                        target.Selection.Select(0);
+                        selected.Add("baz");
+                    }
+                }
+            };
+
+            items.RemoveAt(0);
+
+            Assert.Equal(2, changes.Count);
+            Assert.Equal("foo", Assert.Single(changes[0].RemovedItems));
+            Assert.Equal(new[] { "bar", "baz" }, changes[1].AddedItems.Cast<string>());
+            Assert.Equal(new[] { "bar", "baz" }, target.Selection.SelectedItems);
+            Assert.Equal(new[] { "baz", "bar" }, selected);
+            Assert.Equal(3, listChanges);
+        }
+
+        [Fact]
+        public void Deferred_Range_Selection_Preserves_Null_And_Equal_Items_At_Different_Indexes()
+        {
+            var items = new ObservableCollection<string?> { "foo", "bar", null, "baz", "baz" };
+            var target = new ListBox
+            {
+                ItemsSource = items,
+                SelectionMode = SelectionMode.Multiple,
+                SelectedIndex = 1,
+            };
+            target.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == ListBox.SelectedIndexProperty && target.SelectedIndex == 2)
+                {
+                    target.SelectedItems!.Add("baz");
+                    target.Selection.Clear();
+                    target.Selection.SelectRange(3, 5);
+                }
+            };
+
+            items.Insert(0, "insert");
+
+            Assert.Equal(new[] { null, "baz", "baz" }, target.Selection.SelectedItems);
+            Assert.Equal(new[] { "baz", null, "baz" }, target.SelectedItems!.Cast<string?>());
+        }
+
         [Fact]
         public void Replacing_Bound_Selection_Does_Not_Reorder_Or_Rewrite_The_New_List()
         {
