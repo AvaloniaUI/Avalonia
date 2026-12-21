@@ -1563,6 +1563,7 @@ namespace Avalonia.Controls
             else if (change.Property == CanResizeProperty)
             {
                 CoerceValue(CanMaximizeProperty);
+                UpdateDrawnDecorationParts();
             }
         }
 

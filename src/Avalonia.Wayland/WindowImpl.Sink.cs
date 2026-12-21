@@ -40,6 +40,9 @@ partial class WindowImpl
             if (initialBatch.InitialDecorationMode is { } im)
                 Parent.ApplyDecorationMode(im);
 
+            if (!Parent._canResize)
+                _surfaceProxy.SetCanResize(false);
+
             // Re-send stored shadow extents to the new surface
             if (Parent._shadowExtents != default)
                 _surfaceProxy.SetShadowExtents(Parent._shadowExtents);
