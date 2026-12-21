@@ -400,7 +400,7 @@ namespace Avalonia.X11
                 while (_imeQueue.Count != 0)
                 {
                     var ev = _imeQueue.Dequeue();
-                    if (_imeControl != null)
+                    if (_imeControl != null && ev.keycode != 0)
                     {
                         var handledByIme = await _imeControl.HandleEventAsync(ev.args, ev.keyval, ev.keycode);
                         if (handledByIme && ev.args is not
