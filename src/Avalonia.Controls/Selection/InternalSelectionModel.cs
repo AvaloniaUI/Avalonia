@@ -11,6 +11,7 @@ namespace Avalonia.Controls.Selection
 {
     internal class InternalSelectionModel : SelectionModel<object?>
     {
+        private static readonly object s_nullItem = new object();
         private IList? _writableSelectedItems;
         private object?[]? _selectionBeforeSourceChange;
         private int _ignoreModelChanges;
@@ -243,7 +244,9 @@ namespace Avalonia.Controls.Selection
 
                 using (var update = BatchUpdate())
                 {
-                    update.Operation.IsSelectedItemsUpdate |= isReplacingSelection;
+                    if (isReplacingSelection)
+                        update.Operation.SelectedItemsUpdate = SelectedItemsUpdateKind.Replacement;
+
                     Clear();
 
                     for (var i = 0; i < _writableSelectedItems.Count; ++i)
@@ -290,7 +293,7 @@ namespace Avalonia.Controls.Selection
 
         private void OnSelectionChanged(object? sender, SelectionModelSelectionChangedEventArgs e)
         {
-            if (_ignoreModelChanges > 0 || e.IsSelectedItemsUpdate)
+            if (_ignoreModelChanges > 0 || e.SelectedItemsUpdate == SelectedItemsUpdateKind.Replacement)
             {
                 return;
             }
@@ -298,10 +301,16 @@ namespace Avalonia.Controls.Selection
             try
             {
                 var items = WritableSelectedItems;
+                _ignoreSelectedItemsChanges = true;
+
+                if (e.SelectedItemsUpdate == SelectedItemsUpdateKind.CollectionChange)
+                {
+                    ApplyDeferredSelection(items);
+                    return;
+                }
+
                 var deselected = e.DeselectedItems as object?[] ?? e.DeselectedItems.ToArray();
                 var selected = e.SelectedItems as object?[] ?? e.SelectedItems.ToArray();
-
-                _ignoreSelectedItemsChanges = true;
 
                 foreach (var i in deselected)
                 {
@@ -316,6 +325,54 @@ namespace Avalonia.Controls.Selection
             finally
             {
                 _ignoreSelectedItemsChanges = false;
+            }
+        }
+
+        private void ApplyDeferredSelection(IList items)
+        {
+            // The collection handler has already applied part of the batch to the bound list.
+            if (SequenceEqual(items, base.SelectedItems))
+                return;
+
+            if (items.Count == 0 && base.SelectedItems is [var single])
+            {
+                items.Add(single);
+                return;
+            }
+
+            // Match each occurrence once without reordering items already in the list.
+            var remaining = new Dictionary<object, int>(items.Count);
+            foreach (var item in items)
+            {
+                var key = item ?? s_nullItem;
+                remaining.TryGetValue(key, out var count);
+                remaining[key] = count + 1;
+            }
+
+            List<object?>? missing = null;
+            foreach (var item in base.SelectedItems)
+            {
+                var key = item ?? s_nullItem;
+                if (remaining.TryGetValue(key, out var count) && count > 0)
+                    remaining[key] = count - 1;
+                else
+                    (missing ??= new List<object?>()).Add(item);
+            }
+
+            for (var i = items.Count - 1; i >= 0; --i)
+            {
+                var key = items[i] ?? s_nullItem;
+                if (remaining[key] > 0)
+                {
+                    --remaining[key];
+                    items.RemoveAt(i);
+                }
+            }
+
+            if (missing is not null)
+            {
+                foreach (var item in missing)
+                    items.Add(item);
             }
         }
 
@@ -410,9 +467,9 @@ namespace Avalonia.Controls.Selection
 
                 using var update = BatchUpdate();
 
-                // A deferred commit runs after the handler restores _ignoreModelChanges.
+                // The batch can also include changes made through the selection model.
                 if (IsSourceCollectionChanging && !update.Operation.IsSourceUpdate)
-                    update.Operation.IsSelectedItemsUpdate = true;
+                    update.Operation.SelectedItemsUpdate = SelectedItemsUpdateKind.CollectionChange;
 
                 switch (e.Action)
                 {

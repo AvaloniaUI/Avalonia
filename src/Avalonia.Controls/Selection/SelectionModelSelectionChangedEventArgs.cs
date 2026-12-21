@@ -5,6 +5,13 @@ using Avalonia.Controls.Selection;
 
 namespace Avalonia.Controls.Selection
 {
+    internal enum SelectedItemsUpdateKind : byte
+    {
+        None,
+        Replacement,
+        CollectionChange,
+    }
+
     public abstract class SelectionModelSelectionChangedEventArgs : EventArgs
     {
         /// <summary>
@@ -27,7 +34,7 @@ namespace Avalonia.Controls.Selection
         /// </summary>
         public IReadOnlyList<object?> SelectedItems => GetUntypedSelectedItems();
 
-        internal bool IsSelectedItemsUpdate { get; init; }
+        internal SelectedItemsUpdateKind SelectedItemsUpdate { get; init; }
         internal bool IsSourceChange { get; init; }
 
         protected abstract IReadOnlyList<object?> GetUntypedDeselectedItems();

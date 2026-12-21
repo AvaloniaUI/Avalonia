@@ -841,7 +841,7 @@ namespace Avalonia.Controls.Selection
                             deselectedItems,
                             selectedItems)
                         {
-                            IsSelectedItemsUpdate = operation.IsSelectedItemsUpdate,
+                            SelectedItemsUpdate = operation.SelectedItemsUpdate,
                             IsSourceChange = operation.IsSourceUpdate || operation.SkipLostSelection || isCollectionChange,
                         };
                     }
@@ -1005,7 +1005,7 @@ namespace Avalonia.Controls.Selection
             public int UpdateCount { get; set; }
             public bool IsSourceUpdate { get; set; }
             public bool IsCommitted { get; set; }
-            public bool IsSelectedItemsUpdate { get; set; }
+            public SelectedItemsUpdateKind SelectedItemsUpdate { get; set; }
             public bool SkipLostSelection { get; set; }
             public int AnchorIndex { get; set; }
             public int SelectedIndex { get; set; }
