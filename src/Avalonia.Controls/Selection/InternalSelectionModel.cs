@@ -109,6 +109,7 @@ namespace Avalonia.Controls.Selection
             {
                 SyncFromSelectedItems();
                 base.OnSourceCollectionChangeFinished();
+                SyncToEmptySelectedItems();
             }
             else
             {

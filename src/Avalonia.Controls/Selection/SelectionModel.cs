@@ -391,7 +391,8 @@ namespace Avalonia.Controls.Selection
 
         protected override void OnSourceCollectionChangeStarted()
         {
-            if (_operation is { IsCommitted: true })
+            // During SelectionChanged a handler can replace the source before the collection sends its final notification.
+            if (_operation is { IsCommitted: true } && (_operation.UpdateCount > 0 || HasPendingSelectionChanged))
             {
                 _operation = null;
             }
@@ -599,10 +600,10 @@ namespace Avalonia.Controls.Selection
                 throw;
             }
 
-            if (_operation is not null)
-            {
+            if (_operation is { IsCommitted: true })
+                _operation = null;
+            else if (_operation is not null)
                 CommitOperation(_operation);
-            }
         }
 
         private int GetFirstSelectedIndexFromRanges(List<IndexRange>? except = null)

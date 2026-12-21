@@ -148,6 +148,7 @@ namespace Avalonia.Controls.Primitives
         private readonly List<object?> _selectedItemsSnapshot = new();
         private object?[]? _selectedItemsBeforeReset;
         private object?[]? _itemsRemovedOnReset;
+        private object?[]? _selectedItemsBeforeRestore;
         private bool _ignoreContainerSelectionChanged;
         private UpdateState? _updateState;
         private bool _hasScrolledToSelectedItem;
@@ -1063,6 +1064,7 @@ namespace Avalonia.Controls.Primitives
             {
                 // A reset of the new source must not report removals from the previous source.
                 _selectedItemsSnapshot.Clear();
+                _selectedItemsBeforeReset = null;
 
                 // Clearing SelectedValue can undo a selection made in the new source.
                 if (SelectedIndex == -1 || Selection.Source is null ||
@@ -1127,6 +1129,8 @@ namespace Avalonia.Controls.Primitives
 
         private void NotifySelectionChanged(SelectionModelSelectionChangedEventArgs? change)
         {
+            var itemsBeforeReset = _selectedItemsBeforeRestore;
+            _selectedItemsBeforeRestore = null;
             var isNested = _deferSelectionChanged;
             try
             {
@@ -1150,7 +1154,12 @@ namespace Avalonia.Controls.Primitives
                 if (!isNested)
                 {
                     if (change is not null)
-                        RaiseSelectionChangedCore(change.DeselectedItems, change.SelectedItems);
+                    {
+                        if (itemsBeforeReset is not null && _deferredSelectionChanges?.Count > 0)
+                            RaiseRestoredSelectionChanged(itemsBeforeReset, change.SelectedItems);
+                        else
+                            RaiseSelectionChangedCore(change.DeselectedItems, change.SelectedItems);
+                    }
 
                     RaiseDeferredSelectionChanges();
                 }
@@ -1165,6 +1174,22 @@ namespace Avalonia.Controls.Primitives
                 if (!isNested)
                     ClearDeferredSelectionChanges();
             }
+        }
+
+        private void RaiseRestoredSelectionChanged(object?[] previous, IReadOnlyList<object?> restored)
+        {
+            // The model starts with an empty selection after Reset. Routed handlers still track the previous items.
+            var removed = new List<object?>(previous);
+            var added = new List<object?>();
+
+            foreach (var item in restored)
+            {
+                if (!removed.Remove(item))
+                    added.Add(item);
+            }
+
+            if (removed.Count > 0 || added.Count > 0)
+                RaiseSelectionChangedCore(removed, added);
         }
 
         private void RaiseSelectionChangedAfterReset()
@@ -1558,6 +1583,7 @@ namespace Avalonia.Controls.Primitives
         {
             _selectedItemsSnapshot.Clear();
             _selectedItemsSnapshot.AddRange(model.SelectedItems);
+            _selectedItemsBeforeRestore = _selectedItemsBeforeReset;
             _selectedItemsBeforeReset = null;
         }
 
@@ -1587,6 +1613,7 @@ namespace Avalonia.Controls.Primitives
 
             _oldSelectedIndex = model.SelectedIndex;
             _oldSelectedItem.Target = model.SelectedItem;
+            _selectedItemsBeforeReset = null;
             SnapshotSelection(model);
 
             if (model is ISelectionModelCommit selectionModel)
