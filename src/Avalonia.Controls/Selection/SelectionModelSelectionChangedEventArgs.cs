@@ -27,6 +27,9 @@ namespace Avalonia.Controls.Selection
         /// </summary>
         public IReadOnlyList<object?> SelectedItems => GetUntypedSelectedItems();
 
+        internal bool FromSelectedItems { get; init; }
+        internal bool IsSourceChange { get; init; }
+
         protected abstract IReadOnlyList<object?> GetUntypedDeselectedItems();
         protected abstract IReadOnlyList<object?> GetUntypedSelectedItems();
     }
