@@ -18,6 +18,26 @@ namespace Avalonia.Skia.UnitTests.Media.TextFormatting
         private const string MultiLineText = "01 23 45 678\r\rabc def gh ij";
         private const string RightToLeftText = "זה כיף סתם לשמוע איך תנצח קרפד עץ טוב בגן";
 
+        [Theory]
+        [InlineData(FlowDirection.RightToLeft, "שלום    ")]
+        [InlineData(FlowDirection.LeftToRight, "test    ")]
+        public void HitTestPoint_Excludes_Trailing_Spaces_On_The_Visual_Trailing_Side(
+            FlowDirection direction, string text)
+        {
+            using (Start())
+            {
+                using var layout = new TextLayout("first\n" + text, Typeface.Default, 12, Brushes.Black,
+                    textAlignment: TextAlignment.Right, flowDirection: direction, maxWidth: 200);
+                var line = layout.TextLines[1];
+                var y = layout.TextLines[0].Height + line.Height / 2;
+                var left = layout.HitTestPoint(new Point(line.Start + 1, y));
+                var right = layout.HitTestPoint(new Point(line.Start + line.WidthIncludingTrailingWhitespace - 1, y));
+
+                Assert.Equal(direction == FlowDirection.LeftToRight, left.IsInside);
+                Assert.Equal(direction == FlowDirection.RightToLeft, right.IsInside);
+            }
+        }
+
         [InlineData("01234\r01234\r", 3)]
         [InlineData("01234\r01234", 2)]
         [Theory]
