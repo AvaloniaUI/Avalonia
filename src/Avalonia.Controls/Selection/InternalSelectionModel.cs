@@ -30,6 +30,8 @@ namespace Avalonia.Controls.Selection
 
         internal bool IsProcessingCollectionChange => IsSourceCollectionChanging && !_skipSyncFromSelectedItems;
 
+        internal bool HasPendingSelectedItemsChange { get; private set; }
+
         [AllowNull]
         public IList WritableSelectedItems
         {
@@ -52,22 +54,24 @@ namespace Avalonia.Controls.Selection
                     throw new NotSupportedException("Cannot assign fixed size selection to SelectedItems.");
                 }
 
+                if (_writableSelectedItems == value)
+                    return;
+
+                // A handler can assign the requested list while it observes the previous replacement.
+                RaisePendingSelectedItemsChanged();
                 if (_writableSelectedItems != value)
                 {
                     UnsubscribeFromSelectedItems();
                     _writableSelectedItems = value;
-                    SyncFromSelectedItems();
-                    SubscribeToSelectedItems();
-                    
                     if (ItemsView is null)
                     {
                         SetInitSelectedItems(value);
                     }
 
-                    if (!_skipSyncFromSelectedItems)
-                    {
-                        RaisePropertyChanged(nameof(WritableSelectedItems));
-                    }
+                    if (_skipSyncFromSelectedItems)
+                        SubscribeToSelectedItems();
+                    else
+                        SyncAndNotifySelectedItems(isSourceUpdate: false);
                 }
             }
         }
@@ -75,6 +79,8 @@ namespace Avalonia.Controls.Selection
         internal void Update(IEnumerable? source, Optional<IList?> selectedItems)
         {
             EndCommittedOperation();
+            if (selectedItems.HasValue && selectedItems.Value != _writableSelectedItems)
+                RaisePendingSelectedItemsChanged();
 
             var previousSource = Source;
             var previousWritableSelectedItems = _writableSelectedItems;
@@ -97,15 +103,7 @@ namespace Avalonia.Controls.Selection
             // the source and WritableSelectedItems are updated.
             if (previousWritableSelectedItems != _writableSelectedItems)
             {
-                SyncFromSelectedItems(isReplacingSelection: true);
-                var selectedItemsWereEmpty = _writableSelectedItems?.Count == 0;
-                base.OnSourceCollectionChangeFinished();
-                if (selectedItemsWereEmpty || _writableSelectedItems?.Count == 0)
-                {
-                    SyncToSelectedItems();
-                }
-
-                RaisePropertyChanged(nameof(WritableSelectedItems));
+                SyncAndNotifySelectedItems(isSourceUpdate: true);
             }
             else if (previousSource != Source)
             {
@@ -116,6 +114,43 @@ namespace Avalonia.Controls.Selection
             else
             {
                 base.OnSourceCollectionChangeFinished();
+            }
+        }
+
+        private void SyncAndNotifySelectedItems(bool isSourceUpdate)
+        {
+            HasPendingSelectedItemsChange = true;
+            try
+            {
+                SyncFromSelectedItems(isReplacingSelection: isSourceUpdate);
+                if (isSourceUpdate)
+                {
+                    var selectedItemsWereEmpty = _writableSelectedItems?.Count == 0;
+                    base.OnSourceCollectionChangeFinished();
+                    if (selectedItemsWereEmpty || _writableSelectedItems?.Count == 0)
+                    {
+                        SyncToSelectedItems();
+                    }
+                }
+                else if (HasPendingSelectedItemsChange)
+                {
+                    SubscribeToSelectedItems();
+                }
+
+                RaisePendingSelectedItemsChanged();
+            }
+            finally
+            {
+                HasPendingSelectedItemsChange = false;
+            }
+        }
+
+        private void RaisePendingSelectedItemsChanged()
+        {
+            if (HasPendingSelectedItemsChange)
+            {
+                HasPendingSelectedItemsChange = false;
+                RaisePropertyChanged(nameof(WritableSelectedItems));
             }
         }
 

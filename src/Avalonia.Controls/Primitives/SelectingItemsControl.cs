@@ -297,7 +297,11 @@ namespace Avalonia.Controls.Primitives
                 else if (Selection is InternalSelectionModel ism)
                 {
                     var result = ism.WritableSelectedItems;
-                    _oldSelectedItems.SetTarget(result);
+
+                    // A handler can read the new list before PropertyChanged reports the replacement.
+                    if (!ism.HasPendingSelectedItemsChange)
+                        _oldSelectedItems.SetTarget(result);
+
                     return result;
                 }
 
