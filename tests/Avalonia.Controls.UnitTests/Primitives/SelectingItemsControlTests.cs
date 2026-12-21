@@ -1360,7 +1360,7 @@ namespace Avalonia.Controls.UnitTests.Primitives
             Prepare(target);
             target.SelectedIndex = 1;
 
-            // With a second handler, ObservableCollection refuses a change during CollectionChanged.
+            // ObservableCollection rejects reentrant changes when multiple handlers subscribe to CollectionChanged.
             selectedItems.CollectionChanged += (s, e) => { };
 
             target.PropertyChanged += (s, e) =>

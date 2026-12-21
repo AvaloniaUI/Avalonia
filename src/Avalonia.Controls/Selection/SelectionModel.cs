@@ -36,7 +36,7 @@ namespace Avalonia.Controls.Selection
             get => base.Source;
             set
             {
-                // A removal handler can detach the source before its final collection notification.
+                // The model stops receiving collection notifications when it detaches from the old source.
                 if (base.Source != value && _operation is { IsCommitted: true })
                     _isSourceCollectionChanging = false;
 
@@ -119,7 +119,7 @@ namespace Avalonia.Controls.Selection
                 {
                     var index = ItemsView.IndexOf(value!);
 
-                    // Handlers of a pending SelectionChanged can move the item: raise it before the lookup.
+                    // SelectionChanged handlers can move the item after the first index lookup.
                     if (index != _selectedIndex && _operation is { IsCommitted: true })
                     {
                         EndCommittedOperation();
@@ -235,7 +235,6 @@ namespace Avalonia.Controls.Selection
             EndCommittedOperation();
             _operation ??= new Operation(this);
 
-            // A nested batch update inherits SkipLostSelection.
             if (_operation.UpdateCount == 0)
             {
                 _operation.SkipLostSelection = false;
@@ -332,17 +331,18 @@ namespace Avalonia.Controls.Selection
                     throw new InvalidOperationException("Cannot change source while update is in progress.");
                 }
 
-                var replacesSource = base.Source is not null && value is not null;
+                var isReplacingSource = base.Source is not null && value is not null;
 
-                if (replacesSource)
+                if (isReplacingSource)
                 {
                     using var update = BatchUpdate();
                     update.Operation.SkipLostSelection = true;
                     Clear();
 
-                    // Handlers of the clear see the new source: copy the deselected items first.
                     if (SelectedIndex != -1 &&
-                        (HasNotificationHandlers || SelectionChanged is not null || _untypedSelectionChanged is not null))
+                        (HasPropertyOrCollectionChangedHandlers ||
+                         SelectionChanged is not null ||
+                         _untypedSelectionChanged is not null))
                     {
                         update.Operation.DeselectedItems = (RangesEnabled ?
                             CopyItems(Ranges, ItemsView) :
@@ -353,8 +353,8 @@ namespace Avalonia.Controls.Selection
                     base.Source = value;
                 }
 
-                // A handler of the clear set another source.
-                if (replacesSource && base.Source != value)
+                // A handler can replace the source when the batch ends.
+                if (isReplacingSource && base.Source != value)
                 {
                     return;
                 }
@@ -391,7 +391,6 @@ namespace Avalonia.Controls.Selection
 
         protected override void OnSourceCollectionChangeStarted()
         {
-            // The change of a commit handler starts a new operation.
             if (_operation is { IsCommitted: true })
             {
                 _operation = null;
@@ -443,8 +442,7 @@ namespace Avalonia.Controls.Selection
 
         private void CommitSelectionAfterRemoval()
         {
-            // A removal handler can select an item by index. Apply that choice before the next
-            // notification can invalidate the index. Source updates finish their own batch.
+            // The next collection change can invalidate an index selected by a removal handler.
             if (_isSourceCollectionChanging &&
                 _operation is { UpdateCount: 0, IsSourceUpdate: false, IsCommitted: false } pending)
             {
@@ -596,7 +594,7 @@ namespace Avalonia.Controls.Selection
             }
             catch
             {
-                // A handler that throws discards the selection that the change of the collection deferred.
+                // The pending selection belongs to the failed collection change.
                 _operation = null;
                 throw;
             }
@@ -634,7 +632,7 @@ namespace Avalonia.Controls.Selection
             bool forceSelectedIndex,
             bool forceAnchorIndex)
         {
-            // Handlers of a pending SelectionChanged can change the source and SingleSelect.
+            // SelectionChanged handlers can change both the source and SingleSelect before range validation.
             EndCommittedOperation();
 
             if (SingleSelect && start != end)
@@ -757,7 +755,6 @@ namespace Avalonia.Controls.Selection
         {
             try
             {
-                // The SelectionChanged of an earlier commit comes first.
                 RaisePendingSelectionChanged();
 
                 var oldAnchorIndex = _anchorIndex;
@@ -778,7 +775,7 @@ namespace Avalonia.Controls.Selection
                 _selectedIndex = operation.SelectedIndex;
                 _anchorIndex = operation.AnchorIndex;
 
-                var selectedIndex = _selectedIndex;
+                var committedSelectedIndex = _selectedIndex;
 
                 if (operation.SelectedRanges is not null)
                 {
@@ -798,18 +795,17 @@ namespace Avalonia.Controls.Selection
                 
                 operation.IsCommitted = true;
 
-                // Handlers of the notifications below can change the collection and subscribe to SelectionChanged.
-                var notifiesHandlers = HasNotificationHandlers;
+                // PropertyChanged and CollectionChanged handlers can modify the source or subscribe to SelectionChanged.
+                var needsItemSnapshot = HasPropertyOrCollectionChangedHandlers;
 
-                if (notifiesHandlers || SelectionChanged is not null || _untypedSelectionChanged is not null)
+                if (needsItemSnapshot || SelectionChanged is not null || _untypedSelectionChanged is not null)
                 {
                     IReadOnlyList<IndexRange>? deselected = operation.DeselectedRanges;
                     IReadOnlyList<IndexRange>? selected = operation.SelectedRanges;
 
-                    // The operation replaced the source: the selected indexes refer to new items.
-                    var replacedSource = operation.IsSourceUpdate && operation.DeselectedItems is not null;
+                    var sourceReplaced = operation.IsSourceUpdate && operation.DeselectedItems is not null;
 
-                    if (SingleSelect && (oldSelectedIndex != _selectedIndex || replacedSource))
+                    if (SingleSelect && (oldSelectedIndex != _selectedIndex || sourceReplaced))
                     {
                         if (oldSelectedIndex != -1)
                         {
@@ -821,7 +817,7 @@ namespace Avalonia.Controls.Selection
                             selected = new[] { new IndexRange(_selectedIndex) };
                         }
                     }
-                    else if (replacedSource)
+                    else if (sourceReplaced)
                     {
                         deselected = operation.DeselectedItemRanges;
                         selected = Ranges.ToArray();
@@ -829,15 +825,12 @@ namespace Avalonia.Controls.Selection
 
                     if (deselected?.Count > 0 || selected?.Count > 0 || operation.DeselectedItems is not null)
                     {
-                        // A source update reports its deselected items as nulls.
                         var deselectedSource = operation.IsSourceUpdate ? null : ItemsView;
-
-                        // DeselectedItems of a collection change include every deselected item.
                         var deselectedItems = (IReadOnlyList<T?>?)operation.DeselectedItems;
                         var selectedSource = Source is not null ? ItemsView : null;
                         IReadOnlyList<T?>? selectedItems;
 
-                        if (notifiesHandlers)
+                        if (needsItemSnapshot)
                         {
                             deselectedItems ??= CopyItems(deselected, deselectedSource);
                             selectedItems = CopyItems(selected, selectedSource);
@@ -854,11 +847,11 @@ namespace Avalonia.Controls.Selection
                             deselectedItems,
                             selectedItems)
                         {
-                            FromSelectedItems = operation.FromSelectedItems,
+                            IsSelectedItemsUpdate = operation.IsSelectedItemsUpdate,
                             IsSourceChange = operation.IsSourceUpdate || operation.SkipLostSelection || isCollectionChange,
                         };
 
-                        // A property handler can reset the source before SelectionChanged is raised.
+                        // The control needs the committed selection if a property handler resets the source.
                         SelectionCommitted?.Invoke(this);
                     }
                 }
@@ -871,8 +864,8 @@ namespace Avalonia.Controls.Selection
                         RaisePropertyChanged(nameof(SelectedIndex));
                     }
 
-                    // A handler of SelectedIndex can move the index back to its previous value.
-                    if (oldSelectedIndex != selectedIndex || operation.IsSourceUpdate)
+                    // A SelectedIndex handler can restore the old index while the selected item changes.
+                    if (oldSelectedIndex != committedSelectedIndex || operation.IsSourceUpdate)
                     {
                         RaisePropertyChanged(nameof(SelectedItem));
                     }
@@ -919,7 +912,6 @@ namespace Avalonia.Controls.Selection
 
         private protected void EndCommittedOperation()
         {
-            // A handler of the commit starts a change: raise SelectionChanged first.
             if (_operation is { IsCommitted: true })
             {
                 _operation = null;
@@ -927,14 +919,14 @@ namespace Avalonia.Controls.Selection
             }
         }
 
-        private bool HasNotificationHandlers =>
+        private bool HasPropertyOrCollectionChangedHandlers =>
             PropertyChanged is not null ||
             _selectedIndexes?.HasCollectionChangedHandlers == true ||
             _selectedItems?.HasCollectionChangedHandlers == true;
 
         private static IReadOnlyList<T?>? CopyItems(IReadOnlyList<IndexRange>? ranges, ItemsSourceView<T>? items)
         {
-            // Without a source, a range can be unbounded: keep it lazy.
+            // Without a source, SelectAll can produce a range ending at int.MaxValue.
             if (ranges is null || items is null)
             {
                 return SelectedItems<T>.Create(ranges, items);
@@ -949,7 +941,6 @@ namespace Avalonia.Controls.Selection
 
                 for (var index = range.Begin; index <= range.End; ++index)
                 {
-                    // A handler of the source can shrink it before the model removes the index.
                     result[i++] = index < items.Count ? items[index] : default;
                 }
             }
@@ -1002,7 +993,7 @@ namespace Avalonia.Controls.Selection
             public int UpdateCount { get; set; }
             public bool IsSourceUpdate { get; set; }
             public bool IsCommitted { get; set; }
-            public bool FromSelectedItems { get; set; }
+            public bool IsSelectedItemsUpdate { get; set; }
             public bool SkipLostSelection { get; set; }
             public int AnchorIndex { get; set; }
             public int SelectedIndex { get; set; }

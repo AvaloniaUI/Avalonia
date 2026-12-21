@@ -631,24 +631,26 @@ namespace Avalonia.Controls.UnitTests.Selection
             public void SelectRange_In_SelectedIndex_Change_Handler_Throws_When_SelectionChanged_Handler_Sets_SingleSelect()
             {
                 var target = CreateTarget();
-                var ranged = false;
-                var switched = false;
+                var rangeSelectionAttempted = false;
+                var singleSelectEnabled = false;
                 Exception? exception = null;
 
                 target.PropertyChanged += (s, e) =>
                 {
-                    if (e.PropertyName == nameof(target.SelectedIndex) && target.SelectedIndex == 0 && !ranged)
+                    if (e.PropertyName == nameof(target.SelectedIndex) &&
+                        target.SelectedIndex == 0 &&
+                        !rangeSelectionAttempted)
                     {
-                        ranged = true;
+                        rangeSelectionAttempted = true;
                         exception = Record.Exception(() => target.SelectRange(1, 2));
                     }
                 };
 
                 target.SelectionChanged += (s, e) =>
                 {
-                    if (!switched)
+                    if (!singleSelectEnabled)
                     {
-                        switched = true;
+                        singleSelectEnabled = true;
                         target.SingleSelect = true;
                     }
                 };

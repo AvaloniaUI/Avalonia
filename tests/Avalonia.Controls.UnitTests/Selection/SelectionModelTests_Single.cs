@@ -1632,7 +1632,7 @@ namespace Avalonia.Controls.UnitTests.Selection
             {
                 var target = CreateTarget();
                 var data = (AvaloniaList<string>)target.Source!;
-                var throws = true;
+                var throwOnSelectionChanged = true;
 
                 target.PropertyChanged += (s, e) =>
                 {
@@ -1644,9 +1644,9 @@ namespace Avalonia.Controls.UnitTests.Selection
 
                 target.SelectionChanged += (s, e) =>
                 {
-                    if (throws)
+                    if (throwOnSelectionChanged)
                     {
-                        throws = false;
+                        throwOnSelectionChanged = false;
                         throw new NotSupportedException();
                     }
                 };
