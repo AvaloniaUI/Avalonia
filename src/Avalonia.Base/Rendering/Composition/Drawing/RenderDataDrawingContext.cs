@@ -150,7 +150,9 @@ internal partial class RenderDataDrawingContext : DrawingContext
 
     /// <summary>
     /// Snapshots a brush for capture into immutable content.
-    /// Immutable brushes pass through; everything else converts via
+    /// Image brushes are copied together with a reference to their bitmap, so the content
+    /// outlives the <see cref="Media.Imaging.Bitmap"/> it was recorded with.
+    /// Other immutable brushes pass through; everything else converts via
     /// <see cref="BrushExtensions.ToImmutable(IBrush)"/> (mutable brushes are cloned;
     /// scene brushes are resolved to their current content), so no
     /// <see cref="AvaloniaObject"/> is touched at replay time. Throws for brushes
@@ -165,6 +167,8 @@ internal partial class RenderDataDrawingContext : DrawingContext
                 throw new InvalidOperationException(
                     "Content returned by ISceneBrush.CreateContent() is only valid for immediate drawing. " +
                     "Draw with the scene brush itself, or with the result of its ToImmutable().");
+            case IImageBrush { Source.Bitmap: { } bitmap } image:
+                return new RetainedImageBrush(image, bitmap);
             case IImmutableBrush immutable:
                 return immutable;
             case IMutableBrush:
@@ -191,10 +195,14 @@ internal partial class RenderDataDrawingContext : DrawingContext
         switch (pen)
         {
             case ImmutablePen immutable:
-                // Throws for a brush that is not safe to keep; any other is returned unchanged.
-                if (immutable.Brush is { } immutableBrush)
-                    SnapshotBrush(immutableBrush);
-                return immutable;
+                if (immutable.Brush is not { } immutableBrush)
+                    return immutable;
+                // Throws for a brush that is not safe to keep.
+                var snapshot = CaptureBrushSnapshot(immutableBrush);
+                return ReferenceEquals(snapshot, immutableBrush)
+                    ? immutable
+                    : new ImmutablePen(snapshot, immutable.Thickness, (ImmutableDashStyle?)immutable.DashStyle,
+                        immutable.LineCap, immutable.LineJoin, immutable.MiterLimit);
             case Pen:
                 return new ImmutablePen(pen.Brush is { } brush ? CaptureBrushSnapshot(brush) : null, pen.Thickness,
                     pen.DashStyle?.ToImmutable(), pen.LineCap, pen.LineJoin, pen.MiterLimit);
