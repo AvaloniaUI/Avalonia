@@ -1892,7 +1892,15 @@ namespace Avalonia.Controls
                         case 3:
                             _wordSelectionStart = -1;
 
-                            SelectAll();
+                            if (AcceptsReturn && !IsPasswordBox)
+                            {
+                                SelectParagraph(text, caretIndex);
+                            }
+                            else
+                            {
+                                SelectAll();
+                            }
+
                             break;
                     }
                 }
@@ -1946,6 +1954,25 @@ namespace Avalonia.Controls
             if (selectionStart != selectionEnd)
             {
                 _wordSelectionStart = selectionStart;
+            }
+
+            SetCurrentValue(SelectionStartProperty, selectionStart);
+            SetCurrentValue(SelectionEndProperty, selectionEnd);
+        }
+
+        private void SelectParagraph(string text, int caretIndex)
+        {
+            var selectionStart = Math.Clamp(caretIndex, 0, text.Length);
+            var selectionEnd = selectionStart;
+
+            while (selectionStart > 0 && !StringUtils.IsEol(text[selectionStart - 1]))
+            {
+                selectionStart--;
+            }
+
+            while (selectionEnd < text.Length && !StringUtils.IsEol(text[selectionEnd]))
+            {
+                selectionEnd++;
             }
 
             SetCurrentValue(SelectionStartProperty, selectionStart);
