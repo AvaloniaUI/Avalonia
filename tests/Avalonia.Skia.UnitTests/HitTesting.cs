@@ -503,5 +503,60 @@ namespace Avalonia.Skia.UnitTests
                     HitTest(new Rect(80, 20, 10, 10), new Rect(-1, 20, 40, 50)));
             }
         }
+
+        [Theory]
+        [InlineData(0, 0)]
+        [InlineData(double.NegativeInfinity, double.NegativeInfinity)]
+        public void Geometry_Hit_Test_Should_Find_Rotated_Content_In_An_Unbounded_Clip(double x, double y)
+        {
+            using (AvaloniaLocator.EnterScope())
+            {
+                SkiaPlatform.Initialize();
+
+                Assert.Equal(IntersectionResult.FullyInside, HitTestRecording(ctx =>
+                {
+                    using (ctx.PushClip(new Rect(x, y, double.PositiveInfinity, double.PositiveInfinity)))
+                    using (ctx.PushTransform(Matrix.CreateRotation(0.1)))
+                        ctx.DrawRectangle(Brushes.Red, null, new Rect(20, 20, 10, 10));
+                }, new RectangleGeometry(new Rect(0, 0, 60, 60))));
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Geometry_Hit_Test_Should_Ignore_Shapes_That_Paint_Nothing(bool figure)
+        {
+            using (AvaloniaLocator.EnterScope())
+            {
+                SkiaPlatform.Initialize();
+                var geometry = figure
+                    ? new PathGeometry
+                    {
+                        Figures =
+                        [
+                            new PathFigure
+                            {
+                                StartPoint = new Point(100, 10), IsFilled = false, IsClosed = true,
+                                Segments =
+                                [
+                                    new LineSegment { Point = new Point(180, 10) },
+                                    new LineSegment { Point = new Point(180, 80) }
+                                ]
+                            }
+                        ]
+                    }
+                    : (Geometry)new LineGeometry(new Point(100, 10), new Point(180, 80));
+
+                Assert.Equal(IntersectionResult.Empty, HitTestRecording(
+                    ctx => ctx.DrawGeometry(Brushes.Red, null, geometry),
+                    new RectangleGeometry(new Rect(90, 0, 100, 100))));
+                Assert.Equal(IntersectionResult.FullyInside, HitTestRecording(ctx =>
+                {
+                    ctx.DrawRectangle(Brushes.Red, null, new Rect(10, 10, 20, 20));
+                    ctx.DrawGeometry(Brushes.Red, null, geometry);
+                }, new RectangleGeometry(new Rect(0, 0, 50, 50))));
+            }
+        }
     }
 }

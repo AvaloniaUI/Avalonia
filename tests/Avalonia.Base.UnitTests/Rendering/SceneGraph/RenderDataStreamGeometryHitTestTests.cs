@@ -348,4 +348,22 @@ public class RenderDataStreamGeometryHitTestTests : ScopedTestBase
         Assert.Equal(hidden ? IntersectionResult.Empty : IntersectionResult.Intersects,
             stream.HitTest(Rectangle(50, 50, 200, 10)));
     }
+
+    [Fact]
+    public void Shapes_That_Cannot_Change_The_Result_Are_Not_Compared()
+    {
+        var pen = new ImmutablePen(Brushes.Black, 2);
+        var skipped = new Mock<IGeometryImpl>();
+        skipped.Setup(x => x.Bounds).Returns(new Rect(0, 0, 50, 50));
+        skipped.As<IRenderDataGeometry>().Setup(x => x.GeometryImpl).Returns(skipped.Object);
+        using var stream = new RenderDataStream();
+        stream.DrawRectangle(Brushes.Black, null, null, new RoundedRect(new Rect(0, 0, 50, 50)), default);
+        stream.DrawGeometry(null, pen, pen, skipped.Object);
+
+        Assert.Equal(IntersectionResult.Intersects, stream.HitTest(Rectangle(20, 20, 100, 100)));
+        skipped.Verify(x => x.GetWidenedGeometry(It.IsAny<IPen>()), Times.Never);
+
+        Draw(stream, Shape.Rectangle, new Rect(0, 0, 200, 200));
+        Assert.Equal(IntersectionResult.FullyContains, stream.HitTest(Rectangle(20, 20, 100, 100)));
+    }
 }
