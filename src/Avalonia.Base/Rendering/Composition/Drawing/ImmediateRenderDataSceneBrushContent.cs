@@ -1,19 +1,27 @@
+using System;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Utilities;
 
 namespace Avalonia.Rendering.Composition.Drawing;
 
 internal class ImmediateRenderDataSceneBrushContent : ISceneBrushContent
 {
     private RenderDataStream? _stream;
+    private IDisposable? _streamOwner;
     private readonly bool _catchCustomOperationErrors;
 
     public ImmediateRenderDataSceneBrushContent(ITileBrush brush, RenderDataStream stream, Rect? rect,
-        bool useScalableRasterization, bool catchCustomOperationErrors)
+        bool useScalableRasterization, bool isSnapshot)
     {
         Brush = brush;
         _stream = stream;
-        _catchCustomOperationErrors = catchCustomOperationErrors;
+        // A snapshot is handed out as a plain immutable brush, which nobody disposes, so a counted
+        // reference releases its resources once it is collected. Live content is disposed by
+        // whoever draws it, because it can hold render data that only the UI thread may release.
+        var owner = new RecordedStream(stream);
+        _streamOwner = isSnapshot ? RefCountable.Create(owner) : owner;
+        _catchCustomOperationErrors = !isSnapshot;
         UseScalableRasterization = useScalableRasterization;
         Rect = rect ?? ServerCompositionRenderData.ApplyRenderBoundsRounding(
             stream.CalculateBounds(useClientResources: true, Matrix.Identity)) ?? default;
@@ -29,16 +37,17 @@ internal class ImmediateRenderDataSceneBrushContent : ISceneBrushContent
 
     public void Dispose()
     {
-        if (_stream == null)
-            return;
-        _stream.DisposeResources();
-        _stream.Dispose();
         _stream = null;
+        _streamOwner?.Dispose();
+        _streamOwner = null;
     }
 
     // This content is built and drawn outside the compositor, so it must not depend on a commit.
-    private void Render(IDrawingContextImpl context) => _stream?.Replay(context, useClientResources: true,
-        _catchCustomOperationErrors);
+    private void Render(IDrawingContextImpl context)
+    {
+        _stream?.Replay(context, useClientResources: true, _catchCustomOperationErrors);
+        GC.KeepAlive(this);
+    }
 
     public void Render(IDrawingContextImpl context, Matrix? transform)
     {

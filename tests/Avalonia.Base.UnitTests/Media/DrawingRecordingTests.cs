@@ -1,9 +1,11 @@
 ﻿using System;
+using System.Threading;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
+using Avalonia.Rendering.SceneGraph;
 using Avalonia.UnitTests;
 using Avalonia.Utilities;
 using Moq;
@@ -1008,5 +1010,94 @@ public class DrawingRecordingTests : ScopedTestBase
         });
 
         Assert.Equal(new Rect(25, 25, 50, 50), parent.Bounds);
+    }
+
+    private sealed class CallbackOperation(Action callback) : ICustomDrawOperation
+    {
+        private bool _disposed;
+
+        public Rect Bounds => new(0, 0, 10, 10);
+
+        public void Dispose() => _disposed = true;
+
+        public bool Equals(ICustomDrawOperation? other) => ReferenceEquals(this, other);
+
+        public bool HitTest(Point p)
+        {
+            Use();
+            return false;
+        }
+
+        public void Render(ImmediateDrawingContext context) => Use();
+
+        private void Use()
+        {
+            callback();
+            Assert.False(_disposed);
+        }
+    }
+
+    private static DrawingRecording RecordCollectingOperations()
+    {
+        // The second operation is read from the stream after the first one ran the finalizers.
+        return DrawingRecording.Create(ctx =>
+        {
+            ctx.Custom(new CallbackOperation(Collect));
+            ctx.Custom(new CallbackOperation(static () => { }));
+        });
+
+        static void Collect()
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+    }
+
+    // Lifetimes only end early in optimized code, so these two guard release builds.
+    [Fact]
+    public void Unreferenced_Recording_Stays_Alive_While_It_Is_Drawn()
+    {
+        var impl = new Mock<IDrawingContextImpl>();
+        impl.SetupProperty(x => x.Transform, Matrix.Identity);
+        using var context = new PlatformDrawingContext(impl.Object, false);
+
+        // Errors of an operation are logged, so a lost second one is what the replay itself throws.
+        context.DrawRecording(RecordCollectingOperations());
+    }
+
+    [Fact]
+    public void Unreferenced_Recording_Stays_Alive_While_It_Is_Hit_Tested()
+    {
+        Assert.False(RecordCollectingOperations().HitTest(new Point(1, 1)));
+    }
+
+    [Fact]
+    public void Custom_Operation_Is_Not_Rendered_By_Two_Threads_At_Once()
+    {
+        var active = 0;
+        var overlapped = false;
+        using var entered = new ManualResetEventSlim();
+        using var recording = DrawingRecording.Create(ctx => ctx.Custom(new CallbackOperation(() =>
+        {
+            overlapped |= Interlocked.Increment(ref active) > 1;
+            entered.Set();
+            Thread.Sleep(100);
+            Interlocked.Decrement(ref active);
+        })));
+
+        void Render()
+        {
+            var impl = new Mock<IDrawingContextImpl>();
+            impl.SetupProperty(x => x.Transform, Matrix.Identity);
+            recording.Render(impl.Object);
+        }
+
+        var other = new Thread(Render);
+        other.Start();
+        entered.Wait(TestContext.Current.CancellationToken);
+        Render();
+        other.Join();
+
+        Assert.False(overlapped);
     }
 }

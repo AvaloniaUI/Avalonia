@@ -61,6 +61,9 @@ internal sealed class PlatformDrawingContext : DrawingContext
             recording.RenderData!.Render(_impl, catchCustomOperationErrors: true);
         else
             recording.Stream!.Replay(_impl, catchCustomOperationErrors: true);
+
+        // The replay reads the stream only, and a collected recording releases what the stream draws.
+        GC.KeepAlive(recording);
     }
 
     public override void Custom(ICustomDrawOperation custom) => RenderCustom(_impl, custom);
@@ -71,9 +74,6 @@ internal sealed class PlatformDrawingContext : DrawingContext
     /// </summary>
     internal static void RenderCustom(IDrawingContextImpl impl, ICustomDrawOperation custom)
     {
-        if (custom is SharedDrawOperation shared)
-            custom = shared.Operation;
-
         using var immediateDrawingContext = new ImmediateDrawingContext(impl, false);
         try
         {
@@ -81,6 +81,8 @@ internal sealed class PlatformDrawingContext : DrawingContext
         }
         catch (Exception e)
         {
+            if (custom is SharedDrawOperation shared)
+                custom = shared.Operation;
             Logger.TryGet(LogEventLevel.Error, LogArea.Visual)
                 ?.Log(custom, $"Exception in {custom.GetType().Name}.{nameof(ICustomDrawOperation.Render)} {{0}}", e);
         }

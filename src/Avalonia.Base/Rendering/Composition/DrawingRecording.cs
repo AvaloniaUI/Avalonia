@@ -102,11 +102,13 @@ public sealed class DrawingRecording : IDisposable
         get
         {
             ThrowIfDisposed();
-            if (_renderData != null)
-                return _renderData.Bounds ?? default;
             // An immutable stream never changes, so the walk result is cached.
-            return _immutableBounds ??=
-                ServerCompositionRenderData.ApplyRenderBoundsRounding(ImmutableStream.CalculateBounds()) ?? default;
+            var bounds = _renderData != null
+                ? _renderData.Bounds ?? default
+                : _immutableBounds ??= ServerCompositionRenderData.ApplyRenderBoundsRounding(
+                    ImmutableStream.CalculateBounds()) ?? default;
+            KeepContentAlive();
+            return bounds;
         }
     }
 
@@ -124,10 +126,12 @@ public sealed class DrawingRecording : IDisposable
         ThrowIfDisposed();
         if (transform.IsIdentity)
             return Bounds;
-        if (_renderData != null)
-            return _renderData.GetBounds(transform) ?? default;
-        return ServerCompositionRenderData.ApplyRenderBoundsRounding(
-            ImmutableStream.CalculateBounds(useClientResources: false, transform)) ?? default;
+        var bounds = _renderData != null
+            ? _renderData.GetBounds(transform)
+            : ServerCompositionRenderData.ApplyRenderBoundsRounding(
+                ImmutableStream.CalculateBounds(useClientResources: false, transform));
+        KeepContentAlive();
+        return bounds ?? default;
     }
 
     /// <summary>
@@ -205,6 +209,7 @@ public sealed class DrawingRecording : IDisposable
         }
 
         ImmutableStream.Replay(context);
+        KeepContentAlive();
     }
 
     /// <summary>
@@ -213,9 +218,9 @@ public sealed class DrawingRecording : IDisposable
     public bool HitTest(Point point)
     {
         ThrowIfDisposed();
-        if (_renderData != null)
-            return _renderData.HitTest(point);
-        return ImmutableStream.HitTest(point);
+        var hit = _renderData?.HitTest(point) ?? ImmutableStream.HitTest(point);
+        KeepContentAlive();
+        return hit;
     }
 
     /// <summary>
@@ -224,9 +229,9 @@ public sealed class DrawingRecording : IDisposable
     public IntersectionResult HitTest(Geometry geometry)
     {
         ThrowIfDisposed();
-        if (_renderData != null)
-            return _renderData.HitTest(geometry);
-        return ImmutableStream.HitTest(geometry);
+        var result = _renderData?.HitTest(geometry) ?? ImmutableStream.HitTest(geometry);
+        KeepContentAlive();
+        return result;
     }
 
     /// <summary>
@@ -303,6 +308,10 @@ public sealed class DrawingRecording : IDisposable
             }
         }
     }
+
+    // Called after reading the content. The finalizers behind a collected recording release the
+    // bitmaps, glyph runs and custom operations, even while the last read is still running.
+    private void KeepContentAlive() => GC.KeepAlive(this);
 
     private void ThrowIfDisposed()
     {

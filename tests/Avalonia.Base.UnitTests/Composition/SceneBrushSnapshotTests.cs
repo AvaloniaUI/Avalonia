@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
@@ -420,5 +421,32 @@ public class SceneBrushSnapshotTests : ScopedTestBase
             DrawCount++;
             context.DrawRectangle(brush, null, destRect);
         }
+    }
+
+    [Fact]
+    public void Dropped_Snapshot_Disposes_Its_Custom_Operations()
+    {
+        var operation = new Mock<ICustomDrawOperation>();
+        operation.Setup(x => x.Bounds).Returns(s_rect);
+
+        CreateAndDropSnapshot(operation.Object);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+
+        operation.Verify(x => x.Dispose(), Times.Once);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void CreateAndDropSnapshot(ICustomDrawOperation operation)
+    {
+        var drawing = new ImageDrawing { ImageSource = new CustomImage(operation), Rect = s_rect };
+        new DrawingBrush(drawing).ToImmutable();
+    }
+
+    private sealed class CustomImage(ICustomDrawOperation operation) : IImage
+    {
+        public Size Size => s_rect.Size;
+
+        public void Draw(DrawingContext context, Rect sourceRect, Rect destRect) => context.Custom(operation);
     }
 }

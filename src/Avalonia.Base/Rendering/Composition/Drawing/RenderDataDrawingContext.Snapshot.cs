@@ -98,7 +98,7 @@ internal partial class RenderDataDrawingContext
 
         public void OnDrawCustom(ICustomDrawOperation? operation)
         {
-            // Compositor-bound recordings store every operation as shared; see Custom.
+            // Recordings store every operation as shared; see Custom.
             if (operation != null)
                 target.Stream.DrawCustom((SharedDrawOperation)operation);
         }

@@ -195,4 +195,32 @@ public class CompositionRecordingVisualTests : ScopedTestBase
         Assert.Null(server.ComputeOwnContentBounds());
         Assert.False(visual.HitTest(new Point(10, 10)));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Visual_Keeps_A_Disposed_Recording_When_A_Sibling_Is_Added(bool visualOnPanel)
+    {
+        var bitmap = RefCountable.Create(Mock.Of<IBitmapImpl>());
+        var recording = RecordBitmap(bitmap);
+        var visual = _services.Compositor.CreateRecordingVisual();
+        var host = new Control { Width = 100, Height = 100 };
+        var panel = new Panel { Children = { host } };
+        _services.TopLevel.Content = panel;
+        CommitAndRender();
+        ElementComposition.SetElementChildVisual(visualOnPanel ? panel : host, visual);
+        visual.Recording = recording;
+        CommitAndRender();
+        recording.Dispose();
+        CommitAndRender();
+
+        // The renderer removes and re-adds every child visual when one of them changes.
+        panel.Children.Add(new Control());
+        CommitAndRender();
+        CommitAndRender();
+
+        Assert.True(visual.HitTest(new Point(10, 10)));
+        Assert.NotNull(((ServerCompositionRecordingVisual)visual.Server).ComputeOwnContentBounds());
+        Assert.Equal(2, bitmap.RefCount);
+    }
 }

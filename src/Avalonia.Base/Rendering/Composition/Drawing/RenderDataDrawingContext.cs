@@ -353,7 +353,7 @@ internal partial class RenderDataDrawingContext : DrawingContext
     }
 
     public override void Custom(ICustomDrawOperation custom)
-        => Stream.DrawCustom(custom, shared: IsBoundRecording);
+        => Stream.DrawCustom(custom, shared: _capture != RenderDataCapture.Live);
 
     public override void DrawGlyphRun(IBrush? foreground, GlyphRun? glyphRun)
     {
@@ -435,6 +435,7 @@ internal partial class RenderDataDrawingContext : DrawingContext
         else
         {
             Stream.DrawRecording(recording.StreamRef!, transform);
+            GC.KeepAlive(recording);
         }
     }
 
@@ -624,7 +625,7 @@ internal partial class RenderDataDrawingContext : DrawingContext
         // Live content is only ever drawn immediately. A snapshot can also be drawn by the
         // compositor, which has to see the exceptions itself.
         return new ImmediateRenderDataSceneBrushContent(brush, stream, rect, useScalableRasterization,
-            catchCustomOperationErrors: _capture == RenderDataCapture.Live);
+            isSnapshot: _capture == RenderDataCapture.Snapshot);
     }
 
     // A stream this context never handed off is still solely its own, so the resources it took

@@ -10,28 +10,13 @@ namespace Avalonia.Rendering.Composition.Drawing;
 
 internal partial class RenderDataStream
 {
-    /// <summary>
-    /// How the tested geometry relates to the clips around the current operation.
-    /// </summary>
-    internal enum HitTestClip : byte
-    {
-        /// <summary>The geometry lies inside every clip.</summary>
-        Inside,
-
-        /// <summary>The geometry extends beyond a clip, and only its part inside the clips is tested.</summary>
-        Crossing,
-
-        /// <summary>The geometry covers a clip, so it contains everything visible through it.</summary>
-        Covering
-    }
-
     internal struct HitTestScope
     {
         public bool SavedLive;
         public bool SavedInvisible;
-        public HitTestClip SavedClip;
         public bool RestorePoint;
         public bool RestoreGeometry;
+        public bool RestoreClip;
         public Point? SavedPoint;
     }
 
@@ -42,12 +27,15 @@ internal partial class RenderDataStream
         public Point? CurrentPoint;
         public bool HitFound;
 
-        // False while the tested point or geometry lies outside the current clip.
+        // False while the tested point lies outside the current clip.
         public bool Live;
 
         // True while nothing in the current scope can be seen, wherever it is drawn.
         private bool _invisible;
-        private HitTestClip _clip;
+
+        // The area that the clips around the current operation leave visible, in the coordinates of
+        // that operation. Only tracked for a geometry. Null while nothing is clipped.
+        private ClipArea? _clip;
 
         // What the geometry was found to do with the content as a whole.
         private bool _intersectsContent;
@@ -55,6 +43,7 @@ internal partial class RenderDataStream
         private bool _contentExtendsOutside;
 
         private Stack<Geometry>? _savedGeometries = null;
+        private Stack<ClipArea?>? _savedClips = null;
 
         public HitTestVisitor()
         {
@@ -66,6 +55,7 @@ internal partial class RenderDataStream
         {
             CurrentGeometry = geometry;
             _savedGeometries = new Stack<Geometry>();
+            _savedClips = new Stack<ClipArea?>();
         }
 
         public HitTestVisitor(Point point) : this()
@@ -90,19 +80,10 @@ internal partial class RenderDataStream
 
         private void Hit(IntersectionResult result)
         {
-            if (result <= IntersectionResult.Empty)
-            {
-                // The geometry covers the clip, so content it misses is hidden by the clip.
-                if (_clip != HitTestClip.Covering)
-                    _contentExtendsOutside = true;
-                return;
-            }
+            if (result != IntersectionResult.Empty)
+                _intersectsContent = true;
 
-            _intersectsContent = true;
-            if (_clip == HitTestClip.Covering)
-                return;
-
-            if (result == IntersectionResult.FullyContains && _clip == HitTestClip.Inside)
+            if (result == IntersectionResult.FullyContains)
             {
                 // No other operation can change this result.
                 _insideContent = true;
@@ -113,20 +94,91 @@ internal partial class RenderDataStream
         }
 
         // Gets the geometry to test the next operation with, if there is one to test.
-        private bool TryGetGeometry([NotNullWhen(true)] out Geometry? geometry)
+        private readonly bool TryGetGeometry([NotNullWhen(true)] out Geometry? geometry)
         {
             geometry = CurrentGeometry;
             if (geometry == null || _invisible)
                 return false;
 
-            if (!Live)
+            // Everything visible in a clip that the geometry misses is outside the geometry, which
+            // changes nothing once other content is known to be outside.
+            return !_contentExtendsOutside || _clip is not { } clip || Overlaps(geometry.Bounds, clip.Bounds);
+        }
+
+        // Compares the geometry with the part of a shape that the clips leave visible. The platform
+        // compares shapes at a limited resolution, so it can miss one that is very thin.
+        private void HitShape(Geometry geometry, IGeometryImpl? shape)
+        {
+            if (shape == null || (_clip is { } clip && !clip.TryClip(ref shape)))
+                return;
+
+            var bounds = shape.Bounds;
+            var result = geometry.PlatformImpl?.GetFillIntersectionResult(shape) ?? IntersectionResult.Empty;
+            if (result <= IntersectionResult.Empty)
             {
-                Hit(IntersectionResult.Empty);
-                return false;
+                if (IsFlat(bounds))
+                    return;
+                result = Encloses(geometry, bounds) ? IntersectionResult.FullyInside : IntersectionResult.Empty;
             }
 
-            return true;
+            Hit(result);
         }
+
+        // Like HitShape, for content that is only known by its bounds.
+        private void HitBounds(Geometry geometry, Rect bounds)
+        {
+            if (_clip is { } clip)
+            {
+                if (clip.Geometry != null && !IsFlat(geometry.Bounds))
+                {
+                    HitShape(geometry, new RectangleGeometry(bounds).PlatformImpl);
+                    return;
+                }
+
+                bounds = clip.Clip(bounds);
+            }
+
+            if (!IsFlat(bounds))
+                Hit(GetIntersectionDetail(bounds, geometry.Bounds));
+        }
+
+        private void HitCustom(Geometry geometry, ICustomDrawOperation operation)
+        {
+            var visibleBounds = operation.Bounds;
+            var hasBounds = !IsFlat(visibleBounds);
+            var tested = geometry;
+            if (_clip is { } clip)
+            {
+                visibleBounds = clip.Clip(visibleBounds);
+                if (hasBounds && IsFlat(visibleBounds))
+                    return;
+
+                // The operation does not know the clip, so it is asked about the visible area only.
+                tested = clip.Clip(geometry);
+            }
+
+            var result = tested != null ? operation.HitTest(tested) : IntersectionResult.Empty;
+            var isCut = !ReferenceEquals(tested, geometry);
+            var isEnclosed = hasBounds && Encloses(geometry, visibleBounds);
+            if (result <= IntersectionResult.Empty)
+            {
+                // Operations that do not implement this test answer Empty as well, so the bounds
+                // decide whether there is something outside the geometry.
+                if (!hasBounds || isEnclosed)
+                    return;
+                result = IntersectionResult.Empty;
+            }
+            else if (isEnclosed && (isCut || result != IntersectionResult.FullyContains))
+                result = IntersectionResult.FullyInside;
+            else if (isCut && result == IntersectionResult.FullyContains)
+                result = IntersectionResult.Intersects;
+
+            Hit(result);
+        }
+
+        private static bool Encloses(Geometry geometry, Rect bounds) =>
+            new RectangleGeometry(bounds).PlatformImpl is { } impl &&
+            geometry.PlatformImpl?.GetFillIntersectionResult(impl) == IntersectionResult.FullyInside;
 
         public void OnDrawLine(IPen? serverPen, IPen? clientPen, Point p1, Point p2)
         {
@@ -139,7 +191,7 @@ internal partial class RenderDataStream
                     Hit();
             }
             else if (TryGetGeometry(out var geometry))
-                Hit(HitTestLine(clientPen, p1, p2, geometry));
+                HitShape(geometry, GetDrawnShape(null, clientPen, new LineGeometry(p1, p2).PlatformImpl));
         }
 
         public void OnDrawRectangle(IBrush? brush, IPen? serverPen, IPen? clientPen, RoundedRect rect,
@@ -154,7 +206,7 @@ internal partial class RenderDataStream
                     Hit();
             }
             else if (TryGetGeometry(out var geometry))
-                Hit(HitTestRectangle(brush, clientPen, rect, geometry));
+                HitShape(geometry, GetDrawnShape(brush, clientPen, CreateRectangle(rect).PlatformImpl));
         }
 
         public void OnDrawEllipse(IBrush? brush, IPen? serverPen, IPen? clientPen, Rect rect)
@@ -168,7 +220,7 @@ internal partial class RenderDataStream
                     Hit();
             }
             else if (TryGetGeometry(out var geometry))
-                Hit(HitTestEllipse(brush, clientPen, rect, geometry));
+                HitShape(geometry, GetDrawnShape(brush, clientPen, new EllipseGeometry(rect).PlatformImpl));
         }
 
         public void OnDrawGeometry(IBrush? brush, IPen? serverPen, IPen? clientPen, IGeometryImpl? geometry)
@@ -184,7 +236,7 @@ internal partial class RenderDataStream
                     Hit();
             }
             else if (TryGetGeometry(out var currentGeometry))
-                Hit(HitTestGeometry(brush, clientPen, currentGeometry.PlatformImpl, geometry));
+                HitShape(currentGeometry, GetDrawnShape(brush, clientPen, geometry));
         }
 
         public void OnDrawGlyphRun(IBrush? brush, IRef<IGlyphRunImpl>? glyphRun)
@@ -198,7 +250,7 @@ internal partial class RenderDataStream
                     Hit();
             }
             else if (TryGetGeometry(out var geometry))
-                Hit(GetIntersectionDetail(glyphRun.Item.Bounds, geometry.Bounds));
+                HitBounds(geometry, glyphRun.Item.Bounds);
         }
 
         public void OnDrawBitmap(IRef<IBitmapImpl>? bitmap, double opacity, Rect sourceRect, Rect destRect)
@@ -209,7 +261,7 @@ internal partial class RenderDataStream
                     Hit();
             }
             else if (TryGetGeometry(out var geometry))
-                Hit(GetIntersectionDetail(destRect, geometry.Bounds));
+                HitBounds(geometry, destRect);
         }
 
         public void OnDrawCustom(ICustomDrawOperation? operation)
@@ -223,7 +275,7 @@ internal partial class RenderDataStream
                     Hit();
             }
             else if (TryGetGeometry(out var geometry))
-                Hit(operation.HitTest(geometry));
+                HitCustom(geometry, operation);
         }
 
         private IntersectionResult GetIntersectionDetail(Rect firstRect, Rect secondRect)
@@ -258,45 +310,14 @@ internal partial class RenderDataStream
         }
 
         private readonly HitTestScope SaveScope() =>
-            new() { SavedLive = Live, SavedInvisible = _invisible, SavedClip = _clip };
+            new() { SavedLive = Live, SavedInvisible = _invisible };
 
-        // Called when the geometry has no part inside a clip.
-        private void MissClip()
+        private void SetClip(ref HitTestScope scope, ClipArea clip)
         {
-            // The geometry covers an outer clip, so the two clips do not overlap either.
-            if (_clip == HitTestClip.Covering)
-                _invisible = true;
-            else
-                Live = false;
-        }
-
-        // Continues with the part of the geometry inside a clip that does not contain all of it.
-        private void ClipGeometry(ref HitTestScope scope, Geometry geometry, IGeometryImpl clip)
-        {
-            if (_clip != HitTestClip.Covering)
-            {
-                _clip = geometry.PlatformImpl?.GetFillIntersectionResult(clip) == IntersectionResult.FullyInside
-                    ? HitTestClip.Covering
-                    : HitTestClip.Crossing;
-            }
-
-            // Path operations drop a geometry without an area, so such a one is tested as a whole.
-            if (geometry.Bounds is { Width: 0 } or { Height: 0 })
-                return;
-
-            if (geometry.PlatformImpl?.Intersect(clip) is not { } clipped)
-                return;
-
-            if (clipped.Bounds is { Width: 0 } or { Height: 0 })
-            {
-                _clip = scope.SavedClip;
-                MissClip();
-                return;
-            }
-
-            scope.RestoreGeometry = true;
-            _savedGeometries!.Push(geometry);
-            CurrentGeometry = new PlatformGeometry(clipped);
+            scope.RestoreClip = true;
+            _savedClips!.Push(_clip);
+            _clip = clip;
+            _invisible = IsFlat(clip.Bounds);
         }
 
         public HitTestScope OnPushClip(RoundedRect clip)
@@ -308,21 +329,8 @@ internal partial class RenderDataStream
 
             if (CurrentPoint is { } point)
                 Live = clip.Rect.Contains(point);
-            else if (CurrentGeometry is { } geometry)
-            {
-                switch (GetIntersectionDetail(clip.Rect, geometry.Bounds))
-                {
-                    case IntersectionResult.Empty:
-                        MissClip();
-                        break;
-                    case IntersectionResult.FullyContains:
-                        break;
-                    default:
-                        if (new RectangleGeometry(clip.Rect).PlatformImpl is { } clipImpl)
-                            ClipGeometry(ref scope, geometry, clipImpl);
-                        break;
-                }
-            }
+            else if (CurrentGeometry != null)
+                SetClip(ref scope, _clip is { } outer ? outer.Intersect(clip.Rect) : new ClipArea(clip.Rect));
 
             return scope;
         }
@@ -336,19 +344,14 @@ internal partial class RenderDataStream
 
             if (CurrentPoint is { } point)
                 Live = geometry.FillContains(point);
-            else if (CurrentGeometry is { PlatformImpl: { } currentGeometryImpl } currentGeometry)
+            else if (CurrentGeometry != null)
             {
-                switch (currentGeometryImpl.GetFillIntersectionResult(geometry))
-                {
-                    case IntersectionResult.Empty:
-                        MissClip();
-                        break;
-                    case IntersectionResult.FullyContains:
-                        break;
-                    default:
-                        ClipGeometry(ref scope, currentGeometry, geometry);
-                        break;
-                }
+                if (_clip is not { } outer)
+                    SetClip(ref scope, new ClipArea(geometry));
+                else if (outer.TryClip(ref geometry))
+                    SetClip(ref scope, new ClipArea(geometry));
+                else
+                    _invisible = true;
             }
 
             return scope;
@@ -385,6 +388,8 @@ internal partial class RenderDataStream
                 // Not every geometry copies its transform when it is cloned.
                 CurrentGeometry.Transform =
                     new MatrixTransform((geometry.Transform?.Value ?? Matrix.Identity) * inverted);
+                if (_clip is { } clip)
+                    SetClip(ref scope, clip.Transform(inverted));
             }
 
             return scope;
@@ -400,12 +405,131 @@ internal partial class RenderDataStream
         {
             Live = scope.SavedLive;
             _invisible = scope.SavedInvisible;
-            _clip = scope.SavedClip;
             if (scope.RestorePoint)
                 CurrentPoint = scope.SavedPoint;
             if (scope.RestoreGeometry)
                 CurrentGeometry = _savedGeometries!.Pop();
+            if (scope.RestoreClip)
+                _clip = _savedClips!.Pop();
         }
+    }
+
+    /// <summary>
+    /// The visible area inside a set of clips: a rectangle, or a geometry when the clips do not
+    /// combine to a rectangle.
+    /// </summary>
+    private readonly struct ClipArea
+    {
+        public ClipArea(Rect rect) => Bounds = rect;
+
+        public ClipArea(IGeometryImpl geometry)
+        {
+            Geometry = geometry;
+            Bounds = geometry.Bounds;
+        }
+
+        public Rect Bounds { get; }
+
+        public IGeometryImpl? Geometry { get; }
+
+        private IGeometryImpl? PlatformImpl => Geometry ?? new RectangleGeometry(Bounds).PlatformImpl;
+
+        public ClipArea Intersect(Rect rect)
+        {
+            if (Geometry == null)
+                return new ClipArea(Bounds.Intersect(rect));
+            if (rect.Contains(Bounds))
+                return this;
+            return new RectangleGeometry(rect).PlatformImpl is { } impl && Geometry.Intersect(impl) is { } clipped
+                ? new ClipArea(clipped)
+                : new ClipArea(Bounds.Intersect(rect));
+        }
+
+        public ClipArea Transform(Matrix matrix)
+        {
+            if (Geometry == null && matrix is { M12: 0, M13: 0, M21: 0, M23: 0, M33: 1 })
+                return new ClipArea(Bounds.TransformToAABB(matrix));
+            return PlatformImpl?.WithTransform(matrix) is { } transformed
+                ? new ClipArea(transformed)
+                : new ClipArea(Bounds.TransformToAABB(matrix));
+        }
+
+        /// <summary>
+        /// Cuts a shape to this area. Returns false if none of it is visible.
+        /// </summary>
+        public bool TryClip(ref IGeometryImpl shape)
+        {
+            var bounds = shape.Bounds;
+            if (!Overlaps(bounds, Bounds))
+                return false;
+
+            if (Contains(shape, bounds) || PlatformImpl is not { } impl || shape.Intersect(impl) is not { } clipped)
+                return true;
+
+            if (IsFlat(clipped.Bounds) && !IsFlat(bounds))
+                return false;
+
+            shape = clipped;
+            return true;
+        }
+
+        /// <summary>
+        /// Gets the bounds of the visible part of a rectangle, which are empty if it is hidden.
+        /// </summary>
+        public Rect Clip(Rect rect)
+        {
+            if (Geometry == null || IsFlat(rect))
+                return Bounds.Intersect(rect);
+            return new RectangleGeometry(rect).PlatformImpl is { } shape && TryClip(ref shape)
+                ? shape.Bounds
+                : default;
+        }
+
+        /// <summary>
+        /// Gets the part of a tested geometry inside this area, the geometry itself if it is not cut,
+        /// or null if nothing of it is inside.
+        /// </summary>
+        public Geometry? Clip(Geometry geometry)
+        {
+            if (geometry.PlatformImpl is not { } shape)
+                return geometry;
+
+            var bounds = shape.Bounds;
+            if (IsFlat(bounds))
+            {
+                // Path operations drop a geometry without an area, so its bounds are cut instead.
+                if (!Overlaps(bounds, Bounds))
+                    return null;
+                if (Bounds.Contains(bounds))
+                    return geometry;
+                return new LineGeometry(
+                    new Point(Math.Max(bounds.X, Bounds.X), Math.Max(bounds.Y, Bounds.Y)),
+                    new Point(Math.Min(bounds.Right, Bounds.Right), Math.Min(bounds.Bottom, Bounds.Bottom)));
+            }
+
+            if (!TryClip(ref shape))
+                return null;
+            return ReferenceEquals(shape, geometry.PlatformImpl) ? geometry : new PlatformGeometry(shape);
+        }
+
+        private bool Contains(IGeometryImpl shape, Rect bounds) => Geometry == null
+            ? Bounds.Contains(bounds)
+            : Geometry.GetFillIntersectionResult(shape) == IntersectionResult.FullyInside;
+    }
+
+    private static bool IsFlat(Rect rect) => !(rect is { Width: > 0, Height: > 0 });
+
+    /// <summary>
+    /// Whether two rectangles share an area. One without a width or height has none to share, so it
+    /// only has to touch the other.
+    /// </summary>
+    private static bool Overlaps(Rect a, Rect b)
+    {
+        return Overlap(Math.Max(a.X, b.X), Math.Min(a.Right, b.Right), a.Width, b.Width) &&
+               Overlap(Math.Max(a.Y, b.Y), Math.Min(a.Bottom, b.Bottom), a.Height, b.Height);
+
+        static bool Overlap(double start, double end, double sizeA, double sizeB) =>
+            start < end || (start == end && (sizeA == 0 || sizeB == 0));
     }
 
     public bool HitTest(Point point)
@@ -453,14 +577,6 @@ internal partial class RenderDataStream
         return Math.Abs(distance) <= halfThickness;
     }
 
-    private static IntersectionResult HitTestLine(IPen? clientPen, Point p1, Point p2, Geometry geometry)
-    {
-        if (clientPen == null)
-            return IntersectionResult.NotCalculated;
-
-        return HitTestGeometry(null, clientPen, geometry.PlatformImpl, new LineGeometry(p1, p2).PlatformImpl);
-    }
-
     private static bool HitTestRectangle(IBrush? brush, IPen? clientPen, RoundedRect rect, Point p)
     {
         var strokeThicknessAdjustment = (clientPen?.Thickness / 2) ?? 0;
@@ -493,43 +609,25 @@ internal partial class RenderDataStream
         return false;
     }
 
-    private static IntersectionResult HitTestRectangle(IBrush? brush, IPen? clientPen, RoundedRect rect, Geometry geometry)
+    private static RectangleGeometry CreateRectangle(RoundedRect rect) => rect.IsRounded
+        ? new RectangleGeometry(rect.Rect, rect.RadiiTopLeft.X, rect.RadiiTopLeft.Y)
+        : new RectangleGeometry(rect.Rect);
+
+    // Gets the area that filling and stroking a geometry covers.
+    private static IGeometryImpl? GetDrawnShape(IBrush? brush, IPen? clientPen, IGeometryImpl? geometry)
     {
-        if (rect.IsRounded)
-        {
-            return HitTestGeometry(brush, clientPen, geometry.PlatformImpl, new RectangleGeometry(rect.Rect, rect.RadiiTopLeft.X, rect.RadiiTopLeft.Y).PlatformImpl);
-        }
-        else
-        {
-            return HitTestGeometry(brush, clientPen, geometry.PlatformImpl, new RectangleGeometry(rect.Rect).PlatformImpl);
-        }
-    }
+        if (geometry == null)
+            return null;
 
-    private static IntersectionResult HitTestGeometry(IBrush? brush, IPen? clientPen, IGeometryImpl? currentGeometry, IGeometryImpl? targetGeometry)
-    {
-        if (targetGeometry == null || currentGeometry == null)
-            return IntersectionResult.Empty;
+        if (brush == null)
+            return clientPen != null ? geometry.GetWidenedGeometry(clientPen) : null;
 
-        if (brush == null && clientPen != null)
-        {
-            return currentGeometry.GetFillIntersectionResult(targetGeometry.GetWidenedGeometry(clientPen));
-        }
-        else if (brush != null)
-        {
-            if (clientPen != null && clientPen.Thickness > 0)
-            {
-                var strokeGeometry = targetGeometry.GetWidenedGeometry(clientPen);
-                var combined = new CombinedGeometry(new ImmutableGeometry(strokeGeometry), new ImmutableGeometry(targetGeometry));
-                if (combined.PlatformImpl is { } impl)
-                    return currentGeometry.GetFillIntersectionResult(impl);
-            }
-            else
-            {
-                return currentGeometry.GetFillIntersectionResult(targetGeometry);
-            }
-        }
+        if (clientPen is not { Thickness: > 0 })
+            return geometry;
 
-        return IntersectionResult.Empty;
+        return new CombinedGeometry(
+            new ImmutableGeometry(geometry.GetWidenedGeometry(clientPen)),
+            new ImmutableGeometry(geometry)).PlatformImpl;
     }
 
     private static bool HitTestEllipse(IBrush? brush, IPen? clientPen, Rect rect, Point p)
@@ -562,11 +660,6 @@ internal partial class RenderDataStream
         }
 
         return false;
-    }
-
-    private static IntersectionResult HitTestEllipse(IBrush? brush, IPen? clientPen, Rect rect, Geometry geometry)
-    {
-        return HitTestGeometry(brush, clientPen, geometry.PlatformImpl, new EllipseGeometry(rect).PlatformImpl);
     }
 
     private static bool EllipseContains(double dx, double dy, double radiusX, double radiusY)

@@ -20,6 +20,7 @@ public class CompositionRecordingVisual : CompositionContainerVisual
     private DrawingRecording? _recording;
     private CompositionRenderData? _content;
     private bool _contentChanged;
+    private bool _releasePending;
 
     internal CompositionRecordingVisual(Compositor compositor, ServerCompositionRecordingVisual server)
         : base(compositor, server)
@@ -34,8 +35,8 @@ public class CompositionRecordingVisual : CompositionContainerVisual
     /// Must be bound to the same <see cref="Compositor"/> as the visual and not disposed;
     /// the caller keeps ownership. While the visual is part of a composition tree it holds its
     /// own reference to the recording's content, so disposing the recording while it is
-    /// assigned leaves the visual displaying it until the visual leaves the tree or is given
-    /// another recording.
+    /// assigned leaves the visual displaying it until the visual is given another recording or
+    /// is outside the tree when the compositor commits.
     /// </summary>
     public DrawingRecording? Recording
     {
@@ -75,16 +76,30 @@ public class CompositionRecordingVisual : CompositionContainerVisual
     private protected override void OnRootChangedCore()
     {
         base.OnRootChangedCore();
-        UpdateContent();
+        if (Root != null || _content == null)
+            UpdateContent();
+        else if (!_releasePending)
+        {
+            // The renderer removes and re-adds all child visuals of a control when one of them
+            // changes, so a visual without a root has only left the tree if it stays without one.
+            _releasePending = true;
+            Compositor.RequestCompositionUpdate(() =>
+            {
+                _releasePending = false;
+                UpdateContent();
+            });
+        }
     }
 
     // Holds a counted reference to the recording's content only while the visual is part of a
     // composition tree, because composition visuals are never disposed: leaving the tree is the
-    // one point a dropped visual is sure to pass, so that is where the reference is released.
-    // A recording disposed in the meantime is not picked up again on re-entering the tree.
+    // one point a dropped visual is sure to pass, so that is what releases the reference.
+    // Content that has been released is not picked up again from a disposed recording.
     private void UpdateContent()
     {
-        var wanted = Root != null && _recording is { IsDisposed: false } recording ? recording.RenderData : null;
+        var wanted = Root != null ? _recording?.RenderData : null;
+        if (_recording is { IsDisposed: true } && !ReferenceEquals(wanted, _content))
+            wanted = null;
         if (ReferenceEquals(wanted, _content))
             return;
 
