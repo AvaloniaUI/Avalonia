@@ -175,6 +175,11 @@ internal partial class RenderDataStream
         return new BoxShadows(first, rest);
     }
 
-    private static IGeometryImpl? GetGeometryImpl(object? resource)
-        => ((IRenderDataGeometry?)resource)?.GeometryImpl;
+    private IGeometryImpl? GetGeometryImpl(object? resource)
+    {
+        var geometry = (IRenderDataGeometry?)resource;
+        return geometry != null && _clientGeometries != null && _clientGeometries.TryGetValue(geometry, out var client)
+            ? client.PlatformImpl
+            : geometry?.GeometryImpl;
+    }
 }
