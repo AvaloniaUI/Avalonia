@@ -1,8 +1,10 @@
 using System;
+using System.Threading;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition.Server;
 using Avalonia.Rendering.Composition.Transport;
+using Avalonia.Threading;
 using Avalonia.Utilities;
 
 namespace Avalonia.Rendering.Composition.Drawing;
@@ -10,7 +12,7 @@ namespace Avalonia.Rendering.Composition.Drawing;
 /// <summary>
 /// Adapts a <see cref="CompositionRenderData"/> to <see cref="ICompositionRenderResource"/>
 /// so a parent CompositionRenderData can manage the nested one's lifecycle via its _resources list.
-/// AddRef/Release always happen on the UI thread, avoiding cross-thread disposal issues.
+/// The nested data releases its content on the UI thread, whichever thread drops the last reference.
 /// </summary>
 internal class CompositionRenderDataResourceRef : ICompositionRenderResource
 {
@@ -52,13 +54,40 @@ internal class CompositionRenderData : ICompositorSerializable, IDisposable
 
     public void AddResource(ICompositionRenderResource resource) => _resources.Add(resource);
 
-    public void AddRef() => _refCount++;
+    /// <summary>
+    /// Takes a reference to the content. Can be called on any thread, because a recording that only
+    /// uses immutable resources can be read on any thread.
+    /// </summary>
+    public void AddRef()
+    {
+        var count = Volatile.Read(ref _refCount);
+        while (true)
+        {
+            // The content of data without references is gone or about to be released.
+            if (count == 0)
+                throw new ObjectDisposedException(nameof(CompositionRenderData));
+
+            var previous = Interlocked.CompareExchange(ref _refCount, count + 1, count);
+            if (previous == count)
+                return;
+            count = previous;
+        }
+    }
 
     public void Dispose()
     {
-        if (--_refCount > 0)
+        if (Interlocked.Decrement(ref _refCount) > 0)
             return;
 
+        // The compositor and the live resources can only be used on the UI thread.
+        if (_compositor.Dispatcher.CheckAccess())
+            Release();
+        else
+            _compositor.Dispatcher.Post(Release, DispatcherPriority.Send);
+    }
+
+    private void Release()
+    {
         if (!_itemsSent)
             _stream.DisposeResources();
 
