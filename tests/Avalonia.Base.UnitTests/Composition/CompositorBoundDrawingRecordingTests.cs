@@ -944,6 +944,39 @@ public class CompositorBoundDrawingRecordingTests : ScopedTestBase
         Assert.Equal(new Rect(0, 0, 10, 10), recording.Bounds);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Client_And_Server_Bounds_Of_A_Transformed_Child_Match(bool rotated, bool pushTransform)
+    {
+        var transform = Matrix.CreateScale(100, 100) *
+            (rotated ? Matrix.CreateRotation(Math.PI / 4) : Matrix.Identity);
+        using var child = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            ctx.DrawRectangle(Brushes.Red, null, new Rect(0.25, 0.25, 0.5, 0.5));
+            ctx.DrawRectangle(Brushes.Red, null, new Rect(5.25, 5.25, 0.5, 0.5));
+        });
+        using var parent = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            if (pushTransform)
+            {
+                using (ctx.PushTransform(transform))
+                    ctx.DrawRecording(child);
+            }
+            else
+                ctx.DrawRecording(child, transform);
+        });
+
+        parent.EnsureRegisteredForSerialization();
+        ForceCommitAndRender();
+
+        if (!rotated)
+            Assert.Equal(new Rect(25, 25, 550, 550), parent.Bounds);
+        Assert.Equal(parent.Bounds, parent.ServerRenderData!.Bounds?.ToRect());
+    }
+
     public enum ImmutableImageBrushUse
     {
         Brush,

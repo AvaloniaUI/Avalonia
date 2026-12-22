@@ -987,4 +987,26 @@ public class DrawingRecordingTests : ScopedTestBase
         Assert.Equal(IntersectionResult.FullyInside,
             parent.HitTest(new RectangleGeometry(new Rect(-5, -5, 30, 30))));
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Bounds_Of_A_Scaled_Child_Are_Rounded_After_Scaling(bool pushTransform)
+    {
+        var scale = Matrix.CreateScale(100, 100);
+        using var child = DrawingRecording.Create(ctx =>
+            ctx.DrawRectangle(Brushes.Red, null, new Rect(0.25, 0.25, 0.5, 0.5)));
+        using var parent = DrawingRecording.Create(ctx =>
+        {
+            if (pushTransform)
+            {
+                using (ctx.PushTransform(scale))
+                    ctx.DrawRecording(child);
+            }
+            else
+                ctx.DrawRecording(child, scale);
+        });
+
+        Assert.Equal(new Rect(25, 25, 50, 50), parent.Bounds);
+    }
 }
