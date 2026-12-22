@@ -7,6 +7,7 @@ using Avalonia.Wayland.Server.Transient.Clipboard;
 using Avalonia.Wayland.Server.Interop;
 using Avalonia.Wayland.Server.Persistent;
 using NWayland;
+using NWayland.Protocols.CursorShapeV1;
 using NWayland.Protocols.Wayland;
 
 namespace Avalonia.Wayland.Server.Transient;
@@ -269,6 +270,7 @@ partial class WaylandInputDispatcher : IDisposable
         private readonly WaylandInputDispatcher _dispatcher;
         private readonly Seat _seat;
         private readonly WlPointer _pointer;
+        private WpCursorShapeDeviceV1? _shapeDevice;
 
         // Persistent pointer state (survives across frames)
         private WSurfaceEventSinkProxy? _focusedSink;
@@ -323,8 +325,17 @@ partial class WaylandInputDispatcher : IDisposable
         {
             if (_focusedSurface == null)
                 return;
-            var image = (_focusedSurface.CurrentCursor ?? s_defaultCursor).Resolve(_dispatcher._globals);
-            if (image is { } c)
+            SetCursor((_focusedSurface.CurrentCursor ?? s_defaultCursor).Resolve(_dispatcher._globals));
+        }
+
+        private void SetCursor((WaylandCursorImage? image, WpCursorShapeDeviceV1.ShapeEnum? shape) cursor)
+        {
+            if (cursor.shape is { } shape)
+            {
+                _shapeDevice ??= _dispatcher._globals.CursorShapeManager!.GetPointer(_pointer);
+                _shapeDevice.SetShape(_lastEnterSerial, shape);
+            }
+            else if (cursor.image is { } c)
                 _pointer.SetCursor(_lastEnterSerial, c.Surface, c.HotspotX, c.HotspotY);
             else
                 _pointer.SetCursor(_lastEnterSerial, null, 0, 0);
@@ -346,14 +357,8 @@ partial class WaylandInputDispatcher : IDisposable
         /// passed to <c>wl_data_device.start_drag</c>. Our current approach matches Qt behavior
         /// and works correctly with KWin/Mutter. Weston compat is low priority.
         /// </remarks>
-        internal void SetDndCursor(StandardCursorType cursorType)
-        {
-            var cursorInfo = _dispatcher._globals.CursorManager.GetCursor(cursorType);
-            if (cursorInfo is { } c)
-                _pointer.SetCursor(_lastEnterSerial, c.Surface, c.HotspotX, c.HotspotY);
-            else
-                _pointer.SetCursor(_lastEnterSerial, null!, 0, 0);
-        }
+        internal void SetDndCursor(StandardCursorType cursorType) =>
+            SetCursor(WaylandStandardCursor.Resolve(_dispatcher._globals, cursorType));
 
         private void ResetFrameState()
         {
@@ -372,6 +377,7 @@ partial class WaylandInputDispatcher : IDisposable
 
         public void Dispose()
         {
+            _shapeDevice?.Destroy();
             _pointer.Release();
         }
 
