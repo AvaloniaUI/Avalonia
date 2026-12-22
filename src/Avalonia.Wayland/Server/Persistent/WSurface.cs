@@ -30,6 +30,7 @@ class WSurface : IPersistentWaylandObject, IWSurface, IWaylandFramebufferSurface
     protected List<WaylandOutputsTracker.Output> Outputs  { get; } = new();
     private WlCallback? _frameCallback;
     private bool _hitTestVisible = true;
+    private PixelRect? _inputBounds;
     private double _currentScale = 1;
     private const double ScaleEpsilon = 1e-6;
     private readonly List<IDisposable> _activeRenderTargets = new();
@@ -150,8 +151,19 @@ class WSurface : IPersistentWaylandObject, IWSurface, IWaylandFramebufferSurface
     /// </remarks>
     protected virtual bool CanCommitOutOfBand => true;
 
+    protected bool SetInputBounds(PixelRect? bounds)
+    {
+        if (_inputBounds == bounds)
+            return false;
+        _inputBounds = bounds;
+        if (!_hitTestVisible || WlSurface == null)
+            return false;
+        ApplyInputRegion();
+        return true;
+    }
+
     /// <summary>
-    /// Installs the input region matching the cached hit-test state. An empty
+    /// Applies the cached hit-test visibility and input bounds. An empty
     /// region makes the compositor route pointer/touch input to whatever is
     /// behind this surface.
     /// </summary>
@@ -160,7 +172,7 @@ class WSurface : IPersistentWaylandObject, IWSurface, IWaylandFramebufferSurface
         if (WlSurface == null)
             return;
 
-        if (_hitTestVisible)
+        if (_hitTestVisible && _inputBounds == null)
         {
             // null is the protocol default: an infinite input region.
             WlSurface.SetInputRegion(null!);
@@ -170,6 +182,8 @@ class WSurface : IPersistentWaylandObject, IWSurface, IWaylandFramebufferSurface
         var region = Globals!.WlCompositor.CreateRegion();
         try
         {
+            if (_hitTestVisible && _inputBounds is { } bounds)
+                region.Add(bounds.X, bounds.Y, bounds.Width, bounds.Height);
             WlSurface.SetInputRegion(region);
         }
         finally
@@ -392,6 +406,7 @@ class WSurface : IPersistentWaylandObject, IWSurface, IWaylandFramebufferSurface
         }
         WlSurface?.Destroy();
         WlSurface = null;
+        _inputBounds = null;
         Globals = null;
         Connection = null;
     }
@@ -441,15 +456,15 @@ class WXdgShellSurface : WSurface, IWXdgShellSurface
     internal Thickness ShadowExtents => _shadowExtents ?? default;
 
     /// <summary>
-    /// The window-geometry rectangle (left, top, width, height in
-    /// surface-local logical pixels, *excluding* shadow margins) that we
-    /// last sent to the compositor via <c>xdg_surface.SetWindowGeometry</c>.
+    /// The last window geometry (excluding shadows) sent via
+    /// <c>xdg_surface.SetWindowGeometry</c> and the corresponding surface size,
+    /// both in surface-local logical pixels.
     /// This is the authoritative parent geometry seen by the compositor;
     /// child popups read it for buffer→geometry coordinate translation
     /// and anchor-rect clamping. <c>null</c> until the first buffer is
     /// attached on the current connection.
     /// </summary>
-    internal (int Left, int Top, int Width, int Height)? LastWindowGeometry { get; private set; }
+    internal (PixelRect Bounds, PixelSize SurfaceSize)? LastWindowGeometry { get; private set; }
 
     public WXdgShellSurface(WaylandWorker worker, WSurfaceEventSinkProxy eventSink) : base(worker)
     {
@@ -615,8 +630,9 @@ class WXdgShellSurface : WSurface, IWXdgShellSurface
         var bottom = Math.Clamp(
             (int)Math.Ceiling(surfaceHeight - shadowExtents.Bottom), top + 1, surfaceHeight);
 
-        XdgSurface!.SetWindowGeometry(left, top, right - left, bottom - top);
-        LastWindowGeometry = (left, top, right - left, bottom - top);
+        var geometry = new PixelRect(left, top, right - left, bottom - top);
+        XdgSurface!.SetWindowGeometry(geometry.X, geometry.Y, geometry.Width, geometry.Height);
+        LastWindowGeometry = (geometry, new PixelSize(surfaceWidth, surfaceHeight));
     }
 
     internal class XdgSurfaceListener(WXdgShellSurface p) : XdgSurface.Listener
@@ -642,6 +658,9 @@ class WXdgTopLevel : WXdgShellSurface, IWXdgTopLevel
     // be dispatched without an interface re-cast on every emit.
     private readonly WXdgTopLevelEventSinkProxy _topLevelEventSink;
 
+    // Preserve the full resize target of the built-in themes, which use an 8 DIP shadow.
+    private const int ResizeGripMargin = 8;
+    private bool _canResize = true;
     private Size? _minSize;
     private Size? _maxSize;
     private string? _title;
@@ -734,6 +753,32 @@ class WXdgTopLevel : WXdgShellSurface, IWXdgTopLevel
         var effectiveAppId = appId ?? Globals?.AppId;
         if (effectiveAppId != null)
             _xdgTopLevel?.SetAppId(effectiveAppId);
+    }
+
+    public void SetCanResize(bool value)
+    {
+        _canResize = value;
+        if (UpdateInputBounds() && CanCommitOutOfBand)
+            WlSurface!.Commit();
+    }
+
+    protected override void MaybeEmitWindowGeometry(PixelSize bufferPixelSize, double bufferScale, Size logicalSize)
+    {
+        base.MaybeEmitWindowGeometry(bufferPixelSize, bufferScale, logicalSize);
+        UpdateInputBounds();
+    }
+
+    private bool UpdateInputBounds() =>
+        LastWindowGeometry is { } g &&
+        SetInputBounds(GetInputBounds(g.SurfaceSize, g.Bounds, _canResize));
+
+    internal static PixelRect? GetInputBounds(PixelSize surfaceSize, PixelRect geometry, bool canResize)
+    {
+        var surface = new PixelRect(surfaceSize);
+        var grip = canResize ? ResizeGripMargin : 0;
+        var bounds = new PixelRect(geometry.X - grip, geometry.Y - grip,
+            geometry.Width + 2 * grip, geometry.Height + 2 * grip).Intersect(surface);
+        return bounds == surface ? null : bounds;
     }
 
     public void SetMinMaxSize(Size? minSize, Size? maxSize)
@@ -1042,9 +1087,9 @@ class WXdgPopup : WXdgShellSurface, IWXdgPopup
         // violation (we shouldn't be building a positioner before the
         // parent is mapped) — fall back to assuming origin (0,0) and skip
         // clamping rather than crashing.
-        var parentGeom = _parent.LastWindowGeometry;
-        var originX = parentGeom?.Left ?? 0;
-        var originY = parentGeom?.Top ?? 0;
+        var parentGeom = _parent.LastWindowGeometry?.Bounds;
+        var originX = parentGeom?.X ?? 0;
+        var originY = parentGeom?.Y ?? 0;
 
         var anchorX = (int)Math.Round(p.AnchorRect.X) - originX;
         var anchorY = (int)Math.Round(p.AnchorRect.Y) - originY;

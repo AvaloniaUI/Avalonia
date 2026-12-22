@@ -24,6 +24,7 @@ internal interface IWXdgShellSurface : IWSurface
     GeneratedClassName = "WXdgTopLevelProxy")]
 internal interface IWXdgTopLevel : IWXdgShellSurface
 {
+    void SetCanResize(bool value);
     void SetMaximized();
     void UnsetMaximized();
     void SetFullscreen();

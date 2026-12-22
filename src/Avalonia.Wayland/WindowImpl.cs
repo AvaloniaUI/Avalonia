@@ -283,7 +283,15 @@ internal partial class WindowImpl : WindowBaseImpl, IWindowImpl, IWaylandOptions
 
     public void SetIcon(IWindowIconImpl? icon) { }
     public void ShowTaskbarIcon(bool value) { }
-    public void CanResize(bool value) => _canResize = value;
+
+    public void CanResize(bool value)
+    {
+        if (_canResize == value)
+            return;
+        _canResize = value;
+        _surfaceProxy?.SetCanResize(value);
+    }
+
     public void SetCanMinimize(bool value) { }
     public void SetCanMaximize(bool value) { }
 
