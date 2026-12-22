@@ -142,6 +142,36 @@ public class DrawingRecordingTests : ScopedTestBase
     }
 
     [Fact]
+    public void HitTest_Geometry_Finds_Content_Behind_A_Missed_Shape()
+    {
+        using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+
+        using var recording = DrawingRecording.Create(ctx =>
+        {
+            ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 10, 10));
+            ctx.DrawRectangle(Brushes.Red, null, new Rect(100, 100, 10, 10));
+        });
+
+        Assert.True(recording.HitTest(new RectangleGeometry(new Rect(102, 102, 2, 2))) > IntersectionResult.Empty);
+    }
+
+    [Fact]
+    public void HitTest_Geometry_Reports_Empty_When_Nothing_Is_Hit()
+    {
+        using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+        var geometry = new RectangleGeometry(new Rect(500, 500, 5, 5));
+
+        using var empty = DrawingRecording.Create(_ => { });
+        using var child = DrawingRecording.Create(ctx =>
+            ctx.DrawGeometry(Brushes.Red, null, new RectangleGeometry(new Rect(0, 0, 10, 10))));
+        using var parent = DrawingRecording.Create(ctx => ctx.DrawRecording(child));
+
+        Assert.Equal(IntersectionResult.Empty, empty.HitTest(geometry));
+        Assert.Equal(IntersectionResult.Empty, child.HitTest(geometry));
+        Assert.Equal(IntersectionResult.Empty, parent.HitTest(geometry));
+    }
+
+    [Fact]
     public void Disposed_Recording_Throws_On_Bounds()
     {
         var recording = DrawingRecording.Create(ctx =>
