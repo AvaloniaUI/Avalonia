@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Avalonia.Media;
 using Avalonia.UnitTests;
+using Avalonia.VisualTree;
 using Xunit;
 
 namespace Avalonia.Controls.UnitTests
@@ -2292,6 +2294,50 @@ namespace Avalonia.Controls.UnitTests
             Assert.Equal(new Rect(10, 10, 80, 80), target.Children[0].Bounds);
             Assert.Equal(new Rect(20, 120, 60, 160),target.Children[1].Bounds);
         }
+
+        [Fact]
+        public void GridLinesRenderer_Inherits_FlowDirection()
+        {
+            var target = new Grid
+            {
+                ShowGridLines = true,
+                FlowDirection = FlowDirection.RightToLeft,
+                ColumnDefinitions = new ColumnDefinitions("*,*"),
+            };
+
+            var root = new TestRoot(target);
+            root.LayoutManager.ExecuteInitialLayoutPass();
+
+            var renderer = Assert.Single(target.GetVisualChildren().OfType<Grid.GridLinesRenderer>());
+            Assert.Equal(FlowDirection.RightToLeft, renderer.FlowDirection);
+            Assert.False(renderer.HasMirrorTransform);
+        }
+
+        [Fact]
+        public void Toggling_ShowGridLines_Does_Not_Leak_GridLinesRenderer()
+        {
+            var target = new Grid
+            {
+                ShowGridLines = true,
+                FlowDirection = FlowDirection.RightToLeft,
+                ColumnDefinitions = new ColumnDefinitions("*,*"),
+            };
+
+            var root = new TestRoot(target);
+            root.LayoutManager.ExecuteInitialLayoutPass();
+
+            for (var i = 0; i < 3; i++)
+            {
+                target.ShowGridLines = false;
+                root.LayoutManager.ExecuteLayoutPass();
+                target.ShowGridLines = true;
+                root.LayoutManager.ExecuteLayoutPass();
+            }
+
+            var renderer = Assert.Single(target.GetVisualChildren().OfType<Grid.GridLinesRenderer>());
+            Assert.Same(renderer, Assert.Single(target.GetInheritanceChildren()!.OfType<Grid.GridLinesRenderer>()));
+        }
+
         private class TestControl : Control
         {
             public Size MeasureSize { get; set; }
