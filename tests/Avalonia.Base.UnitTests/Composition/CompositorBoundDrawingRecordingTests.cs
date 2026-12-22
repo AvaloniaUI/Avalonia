@@ -940,4 +940,33 @@ public class CompositorBoundDrawingRecordingTests : ScopedTestBase
 
         Assert.Equal(new Rect(0, 0, 10, 10), recording.Bounds);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Recording_Brush_Drawn_Immediately_Continues_After_A_Throwing_Custom_Operation(bool bound)
+    {
+        var operation = new Mock<ICustomDrawOperation>();
+        operation.Setup(x => x.Bounds).Returns(new Rect(0, 0, 10, 10));
+        operation.Setup(x => x.Render(It.IsAny<ImmediateDrawingContext>())).Throws<InvalidOperationException>();
+
+        void Record(DrawingContext ctx)
+        {
+            ctx.Custom(operation.Object);
+            ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 10, 10));
+        }
+
+        using var recording = bound
+            ? DrawingRecording.Create(_services.Compositor, Record)
+            : DrawingRecording.Create(Record);
+        using var content = ((ISceneBrush)new DrawingRecordingBrush(recording)).CreateContent()!;
+        var impl = new Mock<IDrawingContextImpl>();
+        impl.SetupProperty(x => x.Transform, Matrix.Identity);
+
+        content.Render(impl.Object, null);
+
+        impl.Verify(x => x.DrawRectangle(
+            It.IsAny<IBrush>(), It.IsAny<IPen>(),
+            It.IsAny<RoundedRect>(), It.IsAny<BoxShadows>()), Times.Once);
+    }
 }
