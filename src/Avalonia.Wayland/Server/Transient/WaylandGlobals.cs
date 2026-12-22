@@ -12,6 +12,7 @@ using NWayland.Protocols.TextInputUnstableV3;
 using NWayland.Protocols.Viewporter;
 using NWayland.Protocols.Wayland;
 using NWayland.Protocols.XdgDecorationUnstableV1;
+using NWayland.Protocols.XdgForeignUnstableV1;
 using NWayland.Protocols.XdgForeignUnstableV2;
 using NWayland.Protocols.XdgOutputUnstableV1;
 using NWayland.Protocols.XdgShell;
@@ -33,7 +34,8 @@ class WaylandGlobals
     public WpFractionalScaleManagerV1? FractionalScaleManager { get; }
     public WpViewporter? Viewporter { get; }
     public ZwpTextInputManagerV3? TextInputManagerV3 { get; }
-    public ZxdgExporterV2? XdgExporter { get; }
+    public ZxdgExporterV2? XdgExporterV2 { get; }
+    public ZxdgExporterV1? XdgExporterV1 { get; }
     /// <summary>
     /// Bound when the compositor advertises <c>zxdg_output_manager_v1</c>.
     /// When present, screens use <c>zxdg_output_v1.logical_*</c> as the
@@ -148,7 +150,9 @@ class WaylandGlobals
         FractionalScaleManager = Bind<WpFractionalScaleManagerV1>(1, 1, null);
         Viewporter = Bind<WpViewporter>(1, 1, null);
         TextInputManagerV3 = Bind<ZwpTextInputManagerV3>(1, 1, null);
-        XdgExporter = Bind<ZxdgExporterV2>(1, 1, null);
+        XdgExporterV2 = Bind<ZxdgExporterV2>(1, 1, null);
+        if (XdgExporterV2 == null)
+            XdgExporterV1 = Bind<ZxdgExporterV1>(1, 1, null);
         // Require v3 of zxdg_output_manager_v1 so wl_output.done acts as
         // the unified terminator (xdg_output.done is deprecated since
         // v3). Simplifies init-batch gating — same pragmatism as the

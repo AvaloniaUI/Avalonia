@@ -11,7 +11,7 @@ namespace Avalonia.FreeDesktop;
 /// <para>The handle string is in the platform-prefixed format defined by xdg-desktop-portal:
 /// <c>x11:HEX</c> for X11, <c>wayland:HANDLE</c> for wayland.</para>
 /// <para>Disposal frees any platform resources backing the handle. For wayland this destroys
-/// the <c>zxdg_exported_v2</c> object that provided the handle string; the imported handle
+/// the xdg-foreign export that provided the handle string; the imported handle
 /// on the portal side becomes invalid afterwards, so the lease MUST be held until the
 /// portal call completes.</para>
 /// </remarks>
