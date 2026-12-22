@@ -772,6 +772,37 @@ public sealed class TableViewTests : ScopedTestBase
         Assert.Equal(150, cells[0].Bounds.Width);
     }
 
+    [Fact]
+    public void Headers_Follow_Horizontal_Scroll_Of_Current_ScrollViewer()
+    {
+        using var app = Start();
+
+        var target = CreateTarget(new[] { "Foo" });
+        target.Columns.Add(new TableViewColumn { Width = new GridLength(600) });
+        Prepare(target, width: 300);
+
+        var oldScrollViewer = ScrollHorizontally(target, 100);
+        Assert.Equal(-100, GetColumnHeadersPresenter(target).Children[0].Bounds.X);
+
+        target.Template = TableViewTemplate();
+        Layout(target);
+        ScrollHorizontally(target, 50);
+        Assert.Equal(-50, GetColumnHeadersPresenter(target).Children[0].Bounds.X);
+
+        oldScrollViewer.Offset = default;
+        Assert.True(GetColumnHeadersPresenter(target).IsArrangeValid);
+    }
+
+    private static ScrollViewer ScrollHorizontally(TableView target, double offset)
+    {
+        var scrollViewer = Assert.IsType<ScrollViewer>(target.Scroll);
+        scrollViewer.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
+        Layout(target);
+        scrollViewer.Offset = new Vector(offset, 0);
+        Layout(target);
+        return scrollViewer;
+    }
+
     private static IDisposable Start()
         => UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
 
