@@ -569,9 +569,11 @@ namespace Avalonia.Controls.Presenters
 
         private Size ComputeExtent(Size viewportSize, Thickness padding)
         {
-            var childMargin = GetChildMargin();
+            // A hidden child takes no space. Its Bounds keep the size from its last arrange (hidden controls aren't
+            // arranged), so using them would leave the old content scrollable.
+            var childSize = Child!.IsVisible ? Child.Bounds.Size.Inflate(GetChildMargin()) : default;
 
-            var extent = Child!.Bounds.Size.Inflate(childMargin).Inflate(padding);
+            var extent = childSize.Inflate(padding);
 
             if (MathUtilities.AreClose(extent.Width, viewportSize.Width, LayoutHelper.LayoutEpsilon))
                 extent = extent.WithWidth(viewportSize.Width);
