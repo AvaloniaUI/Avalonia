@@ -3,11 +3,14 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
 using Avalonia.Rendering.Composition.Drawing;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.UnitTests;
+using Avalonia.Utilities;
 using Moq;
 using Xunit;
 
@@ -939,6 +942,79 @@ public class CompositorBoundDrawingRecordingTests : ScopedTestBase
         });
 
         Assert.Equal(new Rect(0, 0, 10, 10), recording.Bounds);
+    }
+
+    public enum ImmutableImageBrushUse
+    {
+        Brush,
+        Pen,
+        OpacityMask
+    }
+
+    [Theory]
+    [InlineData(ImmutableImageBrushUse.Brush, true)]
+    [InlineData(ImmutableImageBrushUse.Pen, true)]
+    [InlineData(ImmutableImageBrushUse.OpacityMask, true)]
+    [InlineData(ImmutableImageBrushUse.Brush, false)]
+    [InlineData(ImmutableImageBrushUse.Pen, false)]
+    [InlineData(ImmutableImageBrushUse.OpacityMask, false)]
+    public void Recording_Keeps_The_Bitmap_Of_An_Immutable_Image_Brush(ImmutableImageBrushUse use, bool commit)
+    {
+        var impl = RefCountable.Create(Mock.Of<IBitmapImpl>());
+        var bitmap = new Bitmap(impl);
+        var brush = new ImageBrush(bitmap).ToImmutable();
+        var pen = new ImmutablePen(brush, 2);
+        var rect = new Rect(0, 0, 10, 10);
+        var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            // Repeated uses of one brush share one reference to the bitmap.
+            for (var i = 0; i < 2; i++)
+            {
+                switch (use)
+                {
+                    case ImmutableImageBrushUse.Brush:
+                        ctx.DrawRectangle(brush, null, rect);
+                        break;
+                    case ImmutableImageBrushUse.Pen:
+                        ctx.DrawRectangle(null, pen, rect);
+                        break;
+                    case ImmutableImageBrushUse.OpacityMask:
+                        using (ctx.PushOpacityMask(brush, rect))
+                            ctx.DrawRectangle(Brushes.Red, null, rect);
+                        break;
+                }
+            }
+        });
+
+        bitmap.Dispose();
+        Assert.Equal(2, impl.RefCount);
+
+        IBrush? drawn = null;
+        var context = new Mock<IDrawingContextImpl>();
+        context.SetupProperty(x => x.Transform, Matrix.Identity);
+        context.Setup(x => x.DrawRectangle(
+                It.IsAny<IBrush?>(), It.IsAny<IPen?>(), It.IsAny<RoundedRect>(), It.IsAny<BoxShadows>()))
+            .Callback<IBrush?, IPen?, RoundedRect, BoxShadows>((b, p, _, _) => drawn ??= b ?? p?.Brush);
+        context.Setup(x => x.PushOpacityMask(It.IsAny<IBrush>(), It.IsAny<Rect>()))
+            .Callback<IBrush, Rect>((b, _) => drawn = b);
+
+        using (var platformCtx = new PlatformDrawingContext(context.Object, false))
+            platformCtx.DrawRecording(recording);
+        Assert.Same(impl.Item, Assert.IsAssignableFrom<IImageBrush>(drawn).Source?.GetBitmap());
+
+        if (commit)
+        {
+            recording.EnsureRegisteredForSerialization();
+            ForceCommitAndRender();
+            drawn = null;
+            recording.ServerRenderData!.Render(context.Object);
+            Assert.Same(impl.Item, Assert.IsAssignableFrom<IImageBrush>(drawn).Source?.GetBitmap());
+        }
+
+        recording.Dispose();
+        ForceCommitAndRender();
+        ForceCommitAndRender();
+        Assert.Equal(1, impl.RefCount);
     }
 
     [Theory]
