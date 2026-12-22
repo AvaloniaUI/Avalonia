@@ -13,6 +13,7 @@ class ServerCompositionRenderData : SimpleServerRenderResource
     private LtrbRect? _bounds;
     private Rect? _unroundedBounds;
     private bool _boundsValid;
+    private RecordingCycleGuard _renderGuard;
 
     public ServerCompositionRenderData(ServerCompositor compositor) : base(compositor)
     {
@@ -96,7 +97,20 @@ class ServerCompositionRenderData : SimpleServerRenderResource
         base.DependencyQueuedInvalidate(sender);
     }
 
-    public void Render(IDrawingContextImpl context) => _stream?.Replay(context);
+    public void Render(IDrawingContextImpl context)
+    {
+        if (_stream == null || !_renderGuard.TryEnter(this))
+            return;
+
+        try
+        {
+            _stream.Replay(context);
+        }
+        finally
+        {
+            _renderGuard.Exit();
+        }
+    }
 
     private void Reset()
     {

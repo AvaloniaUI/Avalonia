@@ -32,6 +32,8 @@ internal class CompositionRenderData : ICompositorSerializable, IDisposable
     private PooledInlineList<ICompositionRenderResource> _resources;
     private bool _itemsSent;
     private int _refCount = 1;
+    private RecordingCycleGuard _renderGuard;
+    private RecordingCycleGuard _snapshotGuard;
 
     public CompositionRenderData(Compositor compositor, RenderDataStream stream)
     {
@@ -141,8 +143,28 @@ internal class CompositionRenderData : ICompositorSerializable, IDisposable
     /// </summary>
     /// <param name="context">The context to draw into.</param>
     /// <param name="catchCustomOperationErrors">See <see cref="RenderDataStream.Replay"/>.</param>
-    public void Render(IDrawingContextImpl context, bool catchCustomOperationErrors) =>
-        _stream.Replay(context, useClientResources: true, catchCustomOperationErrors);
+    public void Render(IDrawingContextImpl context, bool catchCustomOperationErrors)
+    {
+        // A cycle needs a live brush, which only the UI thread can use. Other threads can draw the same
+        // content at the same time, so they neither set nor check the mark.
+        if (!_compositor.Dispatcher.CheckAccess())
+        {
+            _stream.Replay(context, useClientResources: true, catchCustomOperationErrors);
+            return;
+        }
+
+        if (!_renderGuard.TryEnter(this))
+            return;
+
+        try
+        {
+            _stream.Replay(context, useClientResources: true, catchCustomOperationErrors);
+        }
+        finally
+        {
+            _renderGuard.Exit();
+        }
+    }
 
     /// <summary>
     /// Walks the recorded operations on the UI thread with their live client resources.
@@ -151,6 +173,34 @@ internal class CompositionRenderData : ICompositorSerializable, IDisposable
         where TVisitor : struct, IRenderDataVisitor<TScope>
         where TScope : unmanaged
         => _stream.Visit<TVisitor, TScope>(ref visitor, useClientResources: true);
+
+    /// <summary>
+    /// Walks the recorded operations with their live client resources to copy them. Visits nothing
+    /// if the copy arrives at this data again through a brush.
+    /// </summary>
+    public void VisitForSnapshot<TVisitor, TScope>(ref TVisitor visitor)
+        where TVisitor : struct, IRenderDataVisitor<TScope>
+        where TScope : unmanaged
+    {
+        // See Render.
+        if (!_compositor.Dispatcher.CheckAccess())
+        {
+            VisitClient<TVisitor, TScope>(ref visitor);
+            return;
+        }
+
+        if (!_snapshotGuard.TryEnter(this))
+            return;
+
+        try
+        {
+            VisitClient<TVisitor, TScope>(ref visitor);
+        }
+        finally
+        {
+            _snapshotGuard.Exit();
+        }
+    }
 
     public bool HitTest(Point pt) => _stream.HitTest(pt);
 

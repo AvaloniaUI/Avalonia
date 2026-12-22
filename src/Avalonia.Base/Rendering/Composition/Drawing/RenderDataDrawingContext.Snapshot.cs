@@ -35,7 +35,7 @@ internal partial class RenderDataDrawingContext
         context._resourceSnapshots = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
 
         var visitor = new SnapshotVisitor(context);
-        renderData.VisitClient<SnapshotVisitor, byte>(ref visitor);
+        renderData.VisitForSnapshot<SnapshotVisitor, byte>(ref visitor);
 
         snapshot = RefCountable.Create(new RecordedStream(context.GetRenderStream()));
         _recordingSnapshots.Add(renderData, snapshot);
