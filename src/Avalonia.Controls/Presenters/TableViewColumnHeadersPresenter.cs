@@ -44,9 +44,7 @@ public class TableViewColumnHeadersPresenter : Panel
         if (TableView is not null)
         {
             TableView.HeadersPresenter = this;
-
-            if (TableView.Scroll is INotifyPropertyChanged notifyPropertyChanged)
-                notifyPropertyChanged.PropertyChanged += OnScrollPropertyChanged;
+            OnScrollChanged(null, TableView.Scroll);
         }
     }
 
@@ -55,15 +53,21 @@ public class TableViewColumnHeadersPresenter : Panel
         if (TableView is not null)
         {
             TableView.HeadersPresenter = null;
-
-            if (TableView.Scroll is INotifyPropertyChanged notifyPropertyChanged)
-                notifyPropertyChanged.PropertyChanged -= OnScrollPropertyChanged;
-
+            OnScrollChanged(TableView.Scroll, null);
             TableView = null;
             RebuildHeaders();
         }
 
         base.OnDetachedFromLogicalTree(e);
+    }
+
+    internal void OnScrollChanged(IScrollable? oldScroll, IScrollable? newScroll)
+    {
+        if (oldScroll is INotifyPropertyChanged oldNotify)
+            oldNotify.PropertyChanged -= OnScrollPropertyChanged;
+
+        if (newScroll is INotifyPropertyChanged newNotify)
+            newNotify.PropertyChanged += OnScrollPropertyChanged;
     }
 
     private void OnScrollPropertyChanged(object? sender, PropertyChangedEventArgs e)

@@ -19,6 +19,7 @@ namespace Avalonia.Controls
         private double _executingRatio = 0.8;
 
         private Vector3D _initialVisualOffset = default;
+        private CompositionVisual? _initialVisual;
 
         private RefreshVisualizerState _refreshVisualizerState;
         private RefreshInfoProvider? _refreshInfoProvider;
@@ -190,7 +191,14 @@ namespace Avalonia.Controls
         {
             base.OnAttachedToVisualTree(e);
 
-            UpdateContent();
+            // The renderer sets Offset from the bounds of each visual it synchronizes, and it synchronizes the new visuals on its next update.
+            ElementComposition.GetElementVisual(this)?.Compositor.RequestCompositionUpdate(() =>
+            {
+                if (RefreshVisualizerState != RefreshVisualizerState.Idle)
+                {
+                    UpdateContent();
+                }
+            });
         }
 
         private void UpdateContent()
@@ -201,7 +209,7 @@ namespace Avalonia.Controls
                 var visual = _refreshInfoProvider?.Visual;
                 var contentVisual = ElementComposition.GetElementVisual(_content);
                 var visualizerVisual = ElementComposition.GetElementVisual(this);
-                if (visual != null && contentVisual != null && visualizerVisual != null)
+                if (_refreshInfoProvider != null && contentVisual != null && visualizerVisual != null)
                 {
                     contentVisual.CenterPoint = new Vector3D((_content.Bounds.Width / 2), (_content.Bounds.Height / 2), 0);
                     switch (RefreshVisualizerState)
@@ -219,7 +227,12 @@ namespace Avalonia.Controls
 
                             if (visualizerVisual.Offset.X != 0 || visualizerVisual.Offset.Y != 0)
                             {
-                                visual.Offset = _initialVisualOffset;
+                                if (visual == _initialVisual)
+                                {
+                                    visual?.Offset = _initialVisualOffset;
+                                }
+
+                                _initialVisual = null;
                                 visualizerVisual.Offset = new Vector3D(0, 0, 0);
                             }
 
@@ -277,33 +290,35 @@ namespace Avalonia.Controls
             }
         }
 
-        private void CalculateAndSetOffsets(Grid root, CompositionVisual visual, CompositionVisual indicatorVisualizer)
+        private void CalculateAndSetOffsets(Grid root, CompositionVisual? visual, CompositionVisual indicatorVisualizer)
         {
             if (IsPullDirectionVertical)
             {
                 // As long as the indicator-container isn't visible,
                 // the initial offset is the current offset
-                if (indicatorVisualizer.Offset.Y == 0)
+                if (visual != null && (indicatorVisualizer.Offset.Y == 0 || visual != _initialVisual))
                 {
                     _initialVisualOffset = visual.Offset;
+                    _initialVisual = visual;
                 }
 
                 var offset = _interactionRatio * (IsPullDirectionFar ? -1 : 1) * root.Bounds.Height;
                 indicatorVisualizer.Offset = indicatorVisualizer.Offset with { Y = offset };
 
-                visual.Offset = _initialVisualOffset with { Y = _initialVisualOffset.Y + offset };         
+                visual?.Offset = _initialVisualOffset with { Y = _initialVisualOffset.Y + offset };         
             }
             else
             {
-                if (indicatorVisualizer.Offset.X == 0)
+                if (visual != null && (indicatorVisualizer.Offset.X == 0 || visual != _initialVisual))
                 {
                     _initialVisualOffset = visual.Offset;
+                    _initialVisual = visual;
                 }
 
                 var offset = _interactionRatio * (IsPullDirectionFar ? -1 : 1) * root.Bounds.Width;
                 indicatorVisualizer.Offset = indicatorVisualizer.Offset with { X = offset };
 
-                visual.Offset = _initialVisualOffset with { X = _initialVisualOffset.X + offset }; 
+                visual?.Offset = _initialVisualOffset with { X = _initialVisualOffset.X + offset }; 
             }
         }
 

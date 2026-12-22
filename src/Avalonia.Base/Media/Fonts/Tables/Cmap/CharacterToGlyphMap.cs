@@ -18,18 +18,30 @@ namespace Avalonia.Media.Fonts.Tables.Cmap
         private readonly CmapFormat4Table? _format4;
         private readonly CmapFormat12Or13Table? _format12Or13;
 
+        // Fonts with only a Windows Symbol (3,0) subtable, such as Symbol and Wingdings, encode their
+        // glyphs at U+F000..U+F0FF, while text written against them uses the single-byte code points.
+        // A code point up to U+00FF the subtable does not map directly resolves at U+F000 + code point.
+        // HarfBuzz applies the same rule, so glyph lookups and shaping agree on what the font covers.
+        private readonly bool _isSymbol;
+
+        private const int SymbolPageBase = 0xF000;
+        private const int LastSymbolAlias = 0xFF;
+
         internal CmapFormat Format { get; }
 
         /// <summary>
         /// Initializes a new instance of the CharacterToGlyphMap class using the specified Format 4 cmap table.
         /// </summary>
         /// <param name="table">The Format 4 cmap table that provides character-to-glyph mapping data. Cannot be null.</param>
+        /// <param name="isSymbol">Whether the table is a Windows Symbol (3,0) subtable, whose code points up to U+00FF
+        /// resolve at U+F000 plus the code point when it does not map them directly.</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal CharacterToGlyphMap(CmapFormat4Table table)
+        internal CharacterToGlyphMap(CmapFormat4Table table, bool isSymbol = false)
         {
             Format = CmapFormat.Format4;
             _format4 = table;
             _format12Or13 = null;
+            _isSymbol = isSymbol;
         }
 
         /// <summary>
@@ -43,6 +55,7 @@ namespace Avalonia.Media.Fonts.Tables.Cmap
             Format = table.Format;
             _format12Or13 = table;
             _format4 = null;
+            _isSymbol = false;
         }
 
         /// <summary>
@@ -65,12 +78,19 @@ namespace Avalonia.Media.Fonts.Tables.Cmap
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public ushort GetGlyph(int codePoint)
         {
-            return Format switch
+            var glyphId = Format switch
             {
                 CmapFormat.Format4 => _format4!.GetGlyph(codePoint),
                 CmapFormat.Format12 or CmapFormat.Format13 => _format12Or13!.GetGlyph(codePoint),
-                _ => 0
+                _ => (ushort)0
             };
+
+            if (glyphId == 0 && _isSymbol)
+            {
+                TryGetSymbolAliasGlyph(codePoint, out glyphId);
+            }
+
+            return glyphId;
         }
 
         /// <summary>
@@ -81,13 +101,33 @@ namespace Avalonia.Media.Fonts.Tables.Cmap
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool ContainsGlyph(int codePoint)
         {
-            return Format switch
+            var contains = Format switch
             {
                 CmapFormat.Format4 => _format4!.ContainsGlyph(codePoint),
                 CmapFormat.Format12 or CmapFormat.Format13 => _format12Or13!.ContainsGlyph(codePoint),
                 _ => false
             };
+
+            return contains || _isSymbol && TryGetSymbolAliasGlyph(codePoint, out _);
         }
+
+        /// <summary>
+        /// Determines whether the code point has a glyph only because a Windows Symbol subtable encodes one at
+        /// U+F000 plus the code point.
+        /// </summary>
+        /// <remarks>Such a glyph is a pictograph and not the character itself: 'B' is a hand in Wingdings. It is
+        /// what text set in that font asks for, but it makes the font unsuitable as a substitute for another one.</remarks>
+        internal bool IsSymbolAlias(int codePoint)
+            => _isSymbol && !_format4!.ContainsGlyph(codePoint) && TryGetSymbolAliasGlyph(codePoint, out _);
+
+        /// <summary>
+        /// Determines whether the font covers the code point, optionally leaving out symbol aliases.
+        /// </summary>
+        /// <param name="codePoint">The Unicode code point to check.</param>
+        /// <param name="allowSymbolAlias">Whether a glyph found through <see cref="IsSymbolAlias"/> counts. Only a font
+        /// the text asks for may use one.</param>
+        internal bool ContainsGlyph(int codePoint, bool allowSymbolAlias)
+            => TryGetGlyph(codePoint, out _) && (allowSymbolAlias || !IsSymbolAlias(codePoint));
 
         /// <summary>
         /// Maps a sequence of Unicode code points to their corresponding glyph IDs using the current character mapping
@@ -106,6 +146,12 @@ namespace Avalonia.Media.Fonts.Tables.Cmap
             {
                 case CmapFormat.Format4:
                     _format4!.GetGlyphs(codePoints, glyphIds);
+
+                    if (_isSymbol)
+                    {
+                        ResolveSymbolAliases(codePoints, glyphIds);
+                    }
+
                     return;
                 case CmapFormat.Format12:
                 case CmapFormat.Format13:
@@ -129,10 +175,37 @@ namespace Avalonia.Media.Fonts.Tables.Cmap
         { 
             switch (Format)
             { 
-                case CmapFormat.Format4: return _format4!.TryGetGlyph(codePoint, out glyphId); 
+                case CmapFormat.Format4:
+                    return _format4!.TryGetGlyph(codePoint, out glyphId)
+                        || _isSymbol && TryGetSymbolAliasGlyph(codePoint, out glyphId);
                 case CmapFormat.Format12 or CmapFormat.Format13: return _format12Or13!.TryGetGlyph(codePoint, out glyphId);
                 default: glyphId = 0; return false; 
             } 
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private bool TryGetSymbolAliasGlyph(int codePoint, out ushort glyphId)
+        {
+            if ((uint)codePoint > LastSymbolAlias)
+            {
+                glyphId = 0;
+
+                return false;
+            }
+
+            return _format4!.TryGetGlyph(SymbolPageBase + codePoint, out glyphId);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void ResolveSymbolAliases(ReadOnlySpan<int> codePoints, Span<ushort> glyphIds)
+        {
+            for (var i = 0; i < codePoints.Length; i++)
+            {
+                if (glyphIds[i] == 0 && TryGetSymbolAliasGlyph(codePoints[i], out var glyphId))
+                {
+                    glyphIds[i] = glyphId;
+                }
+            }
         }
 
         /// <summary>

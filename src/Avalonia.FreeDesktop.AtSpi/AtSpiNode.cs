@@ -12,6 +12,7 @@ using Avalonia.DBus;
 using Avalonia.FreeDesktop.AtSpi.DBusXml;
 using Avalonia.FreeDesktop.AtSpi.Handlers;
 using Avalonia.Logging;
+using Avalonia.Threading;
 using static Avalonia.FreeDesktop.AtSpi.AtSpiConstants;
 
 namespace Avalonia.FreeDesktop.AtSpi
@@ -25,6 +26,8 @@ namespace Avalonia.FreeDesktop.AtSpi
         private bool _attached;
         private bool _childrenDirty = true;
         private List<AtSpiNode> _attachedChildren = [];
+        private bool _childrenUpdatePosted;
+        private HashSet<AutomationPeer>? _itemHosts;
 
         private readonly string _path;
 
@@ -89,7 +92,8 @@ namespace Avalonia.FreeDesktop.AtSpi
                 Peer.GetProvider<IToggleProvider>() is not null ||
                 Peer.GetProvider<IExpandCollapseProvider>() is not null ||
                 Peer.GetProvider<IScrollProvider>() is not null ||
-                Peer.GetProvider<ISelectionItemProvider>() is not null)
+                Peer.GetProvider<ISelectionItemProvider>() is not null ||
+                Peer is ControlAutomationPeer { HasContextMenu: true })
             {
                 targets.Add(ActionHandler = new AtSpiActionHandler(Server, this));
             }
@@ -143,6 +147,23 @@ namespace Avalonia.FreeDesktop.AtSpi
         }
 
         /// <summary>
+        /// Gets what a live region announces when its name changes.
+        /// </summary>
+        /// <returns>False when the peer is not a live region or has no name to announce.</returns>
+        internal static bool TryGetLiveAnnouncement(AutomationPeer peer, out string text, out AtSpiLive politeness)
+        {
+            text = peer.GetName();
+            politeness = peer.GetLiveSetting() switch
+            {
+                AutomationLiveSetting.Polite => AtSpiLive.Polite,
+                AutomationLiveSetting.Assertive => AtSpiLive.Assertive,
+                _ => AtSpiLive.None,
+            };
+
+            return politeness != AtSpiLive.None && !string.IsNullOrWhiteSpace(text);
+        }
+
+        /// <summary>
         /// Builds the AT-SPI object attributes reported for this node.
         /// </summary>
         /// <returns>The attributes shared by Accessible.GetAttributes and Collection matching.</returns>
@@ -171,16 +192,13 @@ namespace Avalonia.FreeDesktop.AtSpi
             if (headingLevel > 0)
                 attrs["level"] = headingLevel.ToString(CultureInfo.InvariantCulture);
 
-            if (peer is ControlAutomationPeer controlPeer)
-            {
-                var position = AutomationProperties.GetPositionInSet(controlPeer.Owner);
-                if (position > 0)
-                    attrs["posinset"] = position.ToString(CultureInfo.InvariantCulture);
+            var position = peer.GetPositionInSet();
+            if (position > 0)
+                attrs["posinset"] = position.ToString(CultureInfo.InvariantCulture);
 
-                var size = AutomationProperties.GetSizeOfSet(controlPeer.Owner);
-                if (size > 0)
-                    attrs["setsize"] = size.ToString(CultureInfo.InvariantCulture);
-            }
+            var size = peer.GetSizeOfSet();
+            if (size > 0)
+                attrs["setsize"] = size.ToString(CultureInfo.InvariantCulture);
 
             if (this is RootAtSpiNode { WindowImpl.Handle: { HandleDescriptor: "XID" } handle })
                 attrs["avalonia-window-handle"] = handle.Handle.ToInt64().ToString(CultureInfo.InvariantCulture);
@@ -221,12 +239,14 @@ namespace Avalonia.FreeDesktop.AtSpi
                 return Peer.GetChildren();
 
             var items = new List<AutomationPeer>();
-            CollectSelectionItemPeers(Peer.GetChildren(), items);
+            var hosts = new HashSet<AutomationPeer>();
+            CollectSelectionItemPeers(Peer.GetChildren(), items, hosts);
+            WatchItemHosts(hosts);
             return items.Count > 0 ? items : Peer.GetChildren();
         }
 
         private static void CollectSelectionItemPeers(
-            IReadOnlyList<AutomationPeer> peers, List<AutomationPeer> result)
+            IReadOnlyList<AutomationPeer> peers, List<AutomationPeer> result, HashSet<AutomationPeer>? hosts)
         {
             foreach (var peer in peers)
             {
@@ -234,10 +254,36 @@ namespace Avalonia.FreeDesktop.AtSpi
                     continue;
 
                 if (peer.GetProvider<ISelectionItemProvider>() is not null)
+                {
                     result.Add(peer);
+                }
                 else
-                    CollectSelectionItemPeers(peer.GetChildren(), result);
+                {
+                    // A popup is its own window, whose node already follows the peers inside it.
+                    var hostsToWatch = peer.GetProvider<IRootProvider>() is null ? hosts : null;
+                    hostsToWatch?.Add(peer);
+                    CollectSelectionItemPeers(peer.GetChildren(), result, hostsToWatch);
+                }
             }
+        }
+
+        // The peers between a selection container and its items, such as its items panel, have no node of their
+        // own, so a change to their children is a change to this node's.
+        private void WatchItemHosts(HashSet<AutomationPeer> hosts)
+        {
+            foreach (var host in _itemHosts ?? [])
+            {
+                if (!hosts.Contains(host))
+                    host.ChildrenChanged -= OnPeerChildrenChanged;
+            }
+
+            foreach (var host in hosts)
+            {
+                if (_itemHosts?.Contains(host) != true)
+                    host.ChildrenChanged += OnPeerChildrenChanged;
+            }
+
+            _itemHosts = hosts;
         }
 
         internal IReadOnlyList<AtSpiNode> EnsureChildren()
@@ -395,6 +441,8 @@ namespace Avalonia.FreeDesktop.AtSpi
             Parent = null;
             Peer.ChildrenChanged -= OnPeerChildrenChanged;
             Peer.PropertyChanged -= OnPeerPropertyChanged;
+            if (_itemHosts is not null)
+                WatchItemHosts([]);
             DisposePathRegistration();
         }
 
@@ -457,10 +505,17 @@ namespace Avalonia.FreeDesktop.AtSpi
                 return;
 
             // No client has read these children, so there is nothing to report. The next read builds them.
-            if (_childrenDirty)
+            if (_childrenDirty || _childrenUpdatePosted)
                 return;
 
-            UpdateChildren(Server.HasEventListeners ? EventObjectHandler : null);
+            // Scrolling realizes and recycles many items at once; one update afterwards reports only the net change.
+            _childrenUpdatePosted = true;
+            Dispatcher.UIThread.Post(() =>
+            {
+                _childrenUpdatePosted = false;
+                if (IsAttached && !_childrenDirty)
+                    UpdateChildren(Server.HasEventListeners ? EventObjectHandler : null);
+            });
         }
 
         private void OnPeerPropertyChanged(object? sender, AutomationPropertyChangedEventArgs e)
@@ -476,6 +531,15 @@ namespace Avalonia.FreeDesktop.AtSpi
                 eventHandler.EmitPropertyChangeSignal(
                     "accessible-name",
                     new DBusVariant(GetAccessibleName(Peer)));
+
+                if (TryGetLiveAnnouncement(Peer, out var text, out var politeness))
+                    eventHandler.EmitAnnouncementSignal(text, politeness);
+            }
+            else if (e.Property == AutomationElementIdentifiers.IsPasswordProperty)
+            {
+                eventHandler.EmitPropertyChangeSignal(
+                    "accessible-role",
+                    new DBusVariant((uint)ToAtSpiRole(Peer.GetAutomationControlType(), Peer)));
             }
             else if (e.Property == AutomationElementIdentifiers.HelpTextProperty)
             {
