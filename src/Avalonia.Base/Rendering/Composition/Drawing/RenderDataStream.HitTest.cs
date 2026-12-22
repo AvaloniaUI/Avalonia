@@ -93,8 +93,9 @@ internal partial class RenderDataStream
                 _contentExtendsOutside = true;
         }
 
-        // Gets the geometry to test the next operation with, if there is one to test.
-        private readonly bool TryGetGeometry([NotNullWhen(true)] out Geometry? geometry)
+        // Gets the geometry to test the next operation with, unless the operation cannot change the
+        // result. The bounds of the operation can be larger than what it draws, or empty if unknown.
+        private readonly bool TryGetGeometry(Rect operationBounds, [NotNullWhen(true)] out Geometry? geometry)
         {
             geometry = CurrentGeometry;
             if (geometry == null || _invisible)
@@ -102,12 +103,31 @@ internal partial class RenderDataStream
 
             // Everything visible in a clip that the geometry misses is outside the geometry, which
             // changes nothing once other content is known to be outside.
-            return !_contentExtendsOutside || _clip is not { } clip || Overlaps(geometry.Bounds, clip.Bounds);
+            if (!_contentExtendsOutside)
+                return true;
+
+            var bounds = geometry.Bounds;
+            if (_clip is { } clip && !Overlaps(bounds, clip.Bounds))
+                return false;
+
+            if (IsFlat(operationBounds))
+                return true;
+
+            // Shapes are compared with a tolerance that grows with their size and position.
+            var tolerance = Math.Max(bounds.Width, bounds.Height) / 256 + 1e-5 * Math.Max(
+                Math.Max(Math.Abs(bounds.X), Math.Abs(bounds.Right)),
+                Math.Max(Math.Abs(bounds.Y), Math.Abs(bounds.Bottom)));
+            var reach = operationBounds.Inflate(tolerance);
+
+            // Once content lies both inside and outside the geometry, only an operation that contains
+            // all of the geometry changes the result.
+            return _intersectsContent ? reach.Contains(bounds) : Overlaps(bounds, reach);
         }
 
         // Compares the geometry with the part of a shape that the clips leave visible. The platform
-        // compares shapes at a limited resolution, so it can miss one that is very thin.
-        private void HitShape(Geometry geometry, IGeometryImpl? shape)
+        // compares shapes at a limited resolution, so it can miss one that is very thin. A shape that is
+        // only filled can also be missed because it has nothing to fill, like a line.
+        private void HitShape(Geometry geometry, IGeometryImpl? shape, bool onlyFilled = false)
         {
             if (shape == null || (_clip is { } clip && !clip.TryClip(ref shape)))
                 return;
@@ -119,6 +139,11 @@ internal partial class RenderDataStream
                 if (IsFlat(bounds))
                     return;
                 result = Encloses(geometry, bounds) ? IntersectionResult.FullyInside : IntersectionResult.Empty;
+
+                if (result == IntersectionResult.Empty && _contentExtendsOutside)
+                    return;
+                if (onlyFilled && !HasFill(shape, bounds))
+                    return;
             }
 
             Hit(result);
@@ -176,6 +201,14 @@ internal partial class RenderDataStream
             Hit(result);
         }
 
+        // Comparing a shape with its own bounds uses the full resolution for it.
+        private static bool HasFill(IGeometryImpl shape, Rect bounds) =>
+            new RectangleGeometry(bounds).PlatformImpl?.GetFillIntersectionResult(shape) > IntersectionResult.Empty;
+
+        // The area a pen can reach around the bounds of an outline, sharp corners included.
+        private static Rect InflateByPen(Rect bounds, IPen? pen) =>
+            pen == null ? bounds : bounds.Inflate(pen.Thickness / 2 * Math.Max(pen.MiterLimit, 2));
+
         private static bool Encloses(Geometry geometry, Rect bounds) =>
             new RectangleGeometry(bounds).PlatformImpl is { } impl &&
             geometry.PlatformImpl?.GetFillIntersectionResult(impl) == IntersectionResult.FullyInside;
@@ -190,7 +223,7 @@ internal partial class RenderDataStream
                 if (Live && HitTestLine(clientPen, p1, p2, point))
                     Hit();
             }
-            else if (TryGetGeometry(out var geometry))
+            else if (TryGetGeometry(InflateByPen(new Rect(p1, p2).Normalize(), clientPen), out var geometry))
                 HitShape(geometry, GetDrawnShape(null, clientPen, new LineGeometry(p1, p2).PlatformImpl));
         }
 
@@ -205,7 +238,7 @@ internal partial class RenderDataStream
                 if (Live && HitTestRectangle(brush, clientPen, rect, point))
                     Hit();
             }
-            else if (TryGetGeometry(out var geometry))
+            else if (TryGetGeometry(InflateByPen(rect.Rect, clientPen), out var geometry))
                 HitShape(geometry, GetDrawnShape(brush, clientPen, CreateRectangle(rect).PlatformImpl));
         }
 
@@ -219,7 +252,7 @@ internal partial class RenderDataStream
                 if (Live && HitTestEllipse(brush, clientPen, rect, point))
                     Hit();
             }
-            else if (TryGetGeometry(out var geometry))
+            else if (TryGetGeometry(InflateByPen(rect, clientPen), out var geometry))
                 HitShape(geometry, GetDrawnShape(brush, clientPen, new EllipseGeometry(rect).PlatformImpl));
         }
 
@@ -235,8 +268,9 @@ internal partial class RenderDataStream
                      (clientPen != null && geometry.StrokeContains(clientPen, point))))
                     Hit();
             }
-            else if (TryGetGeometry(out var currentGeometry))
-                HitShape(currentGeometry, GetDrawnShape(brush, clientPen, geometry));
+            else if (TryGetGeometry(InflateByPen(geometry.Bounds, clientPen), out var currentGeometry))
+                HitShape(currentGeometry, GetDrawnShape(brush, clientPen, geometry),
+                    onlyFilled: clientPen is not { Thickness: > 0 });
         }
 
         public void OnDrawGlyphRun(IBrush? brush, IRef<IGlyphRunImpl>? glyphRun)
@@ -249,7 +283,7 @@ internal partial class RenderDataStream
                 if (Live && glyphRun.Item.Bounds.ContainsExclusive(point))
                     Hit();
             }
-            else if (TryGetGeometry(out var geometry))
+            else if (TryGetGeometry(glyphRun.Item.Bounds, out var geometry))
                 HitBounds(geometry, glyphRun.Item.Bounds);
         }
 
@@ -260,7 +294,7 @@ internal partial class RenderDataStream
                 if (Live && destRect.Contains(point))
                     Hit();
             }
-            else if (TryGetGeometry(out var geometry))
+            else if (TryGetGeometry(destRect, out var geometry))
                 HitBounds(geometry, destRect);
         }
 
@@ -274,7 +308,7 @@ internal partial class RenderDataStream
                 if (Live && operation.HitTest(point))
                     Hit();
             }
-            else if (TryGetGeometry(out var geometry))
+            else if (TryGetGeometry(operation.Bounds, out var geometry))
                 HitCustom(geometry, operation);
         }
 
@@ -330,7 +364,10 @@ internal partial class RenderDataStream
             if (CurrentPoint is { } point)
                 Live = clip.Rect.Contains(point);
             else if (CurrentGeometry != null)
-                SetClip(ref scope, _clip is { } outer ? outer.Intersect(clip.Rect) : new ClipArea(clip.Rect));
+            {
+                var rect = LimitClip(clip.Rect);
+                SetClip(ref scope, _clip is { } outer ? outer.Intersect(rect) : new ClipArea(rect));
+            }
 
             return scope;
         }
@@ -515,6 +552,18 @@ internal partial class RenderDataStream
         private bool Contains(IGeometryImpl shape, Rect bounds) => Geometry == null
             ? Bounds.Contains(bounds)
             : Geometry.GetFillIntersectionResult(shape) == IntersectionResult.FullyInside;
+    }
+
+    // Transforming an infinite rectangle gives one without usable bounds, so a clip that is open on a
+    // side ends far outside any content instead.
+    private static Rect LimitClip(Rect rect)
+    {
+        const double limit = 1e9;
+        var left = double.IsNegativeInfinity(rect.X) ? -limit : rect.X;
+        var top = double.IsNegativeInfinity(rect.Y) ? -limit : rect.Y;
+        var right = double.IsPositiveInfinity(rect.Width) ? limit : rect.Right;
+        var bottom = double.IsPositiveInfinity(rect.Height) ? limit : rect.Bottom;
+        return new Rect(left, top, right - left, bottom - top);
     }
 
     private static bool IsFlat(Rect rect) => !(rect is { Width: > 0, Height: > 0 });
