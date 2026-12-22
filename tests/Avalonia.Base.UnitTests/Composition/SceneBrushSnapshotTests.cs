@@ -449,4 +449,33 @@ public class SceneBrushSnapshotTests : ScopedTestBase
 
         public void Draw(DrawingContext context, Rect sourceRect, Rect destRect) => context.Custom(operation);
     }
+
+    [Fact]
+    public void Snapshot_Disposed_While_It_Is_Drawn_Keeps_Its_Content_Until_The_End()
+    {
+        ISceneBrushContent? snapshot = null;
+        var first = new Mock<ICustomDrawOperation>();
+        var second = new Mock<ICustomDrawOperation>();
+        first.Setup(x => x.Bounds).Returns(s_rect);
+        second.Setup(x => x.Bounds).Returns(s_rect);
+        first.Setup(x => x.Render(It.IsAny<ImmediateDrawingContext>())).Callback(() => snapshot!.Dispose());
+        second.Setup(x => x.Render(It.IsAny<ImmediateDrawingContext>()))
+            .Callback(() => second.Verify(x => x.Dispose(), Times.Never));
+        var drawing = new DrawingGroup
+        {
+            Children =
+            {
+                new ImageDrawing { ImageSource = new CustomImage(first.Object), Rect = s_rect },
+                new ImageDrawing { ImageSource = new CustomImage(second.Object), Rect = s_rect }
+            }
+        };
+        snapshot = Assert.IsAssignableFrom<ISceneBrushContent>(new DrawingBrush(drawing).ToImmutable());
+        var impl = new Mock<IDrawingContextImpl>();
+        impl.SetupProperty(x => x.Transform, Matrix.Identity);
+
+        snapshot.Render(impl.Object, null);
+
+        second.Verify(x => x.Render(It.IsAny<ImmediateDrawingContext>()), Times.Once);
+        second.Verify(x => x.Dispose(), Times.Once);
+    }
 }

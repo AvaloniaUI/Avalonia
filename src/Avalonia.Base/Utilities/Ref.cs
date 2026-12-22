@@ -160,6 +160,8 @@ namespace Avalonia.Utilities
                 if (!counter.TryAddRef())
                     throw new ObjectDisposedException("Ref<" + typeof(T) + ">");
 
+                // Finalizing this reference earlier could release the last count before it is raised.
+                GC.KeepAlive(this);
                 return new Ref<T>(item, counter);
             }
 
@@ -177,6 +179,8 @@ namespace Avalonia.Utilities
                 if (!counter.TryAddRef())
                     throw new ObjectDisposedException("Ref<" + typeof(T) + ">");
 
+                // Finalizing this reference earlier could release the last count before it is raised.
+                GC.KeepAlive(this);
                 return new Ref<TResult>(item, counter);
             }
 

@@ -435,7 +435,6 @@ internal partial class RenderDataDrawingContext : DrawingContext
         else
         {
             Stream.DrawRecording(recording.StreamRef!, transform);
-            GC.KeepAlive(recording);
         }
     }
 

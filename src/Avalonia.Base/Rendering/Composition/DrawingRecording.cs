@@ -102,12 +102,14 @@ public sealed class DrawingRecording : IDisposable
         get
         {
             ThrowIfDisposed();
+            if (_immutableBounds is { } cached)
+                return cached;
+
+            using var content = AcquireContent();
+            var bounds = content.GetBounds(Matrix.Identity) ?? default;
             // An immutable stream never changes, so the walk result is cached.
-            var bounds = _renderData != null
-                ? _renderData.Bounds ?? default
-                : _immutableBounds ??= ServerCompositionRenderData.ApplyRenderBoundsRounding(
-                    ImmutableStream.CalculateBounds()) ?? default;
-            KeepContentAlive();
+            if (!IsCompositorBound)
+                _immutableBounds = bounds;
             return bounds;
         }
     }
@@ -126,12 +128,8 @@ public sealed class DrawingRecording : IDisposable
         ThrowIfDisposed();
         if (transform.IsIdentity)
             return Bounds;
-        var bounds = _renderData != null
-            ? _renderData.GetBounds(transform)
-            : ServerCompositionRenderData.ApplyRenderBoundsRounding(
-                ImmutableStream.CalculateBounds(useClientResources: false, transform));
-        KeepContentAlive();
-        return bounds ?? default;
+        using var content = AcquireContent();
+        return content.GetBounds(transform) ?? default;
     }
 
     /// <summary>
@@ -140,22 +138,19 @@ public sealed class DrawingRecording : IDisposable
     public bool IsDisposed => _disposed;
 
     /// <summary>
-    /// The recorded stream of an immutable recording; null for a compositor-bound one.
+    /// Takes a reference to the recorded content for reading it. The caller disposes it when done.
     /// </summary>
-    /// <remarks>
-    /// Null says which kind of recording this is, never whether it has been disposed.
-    /// Callers check <see cref="IsDisposed"/> first: once this recording has released its
-    /// handle, reading the stream through it throws.
-    /// </remarks>
-    internal RenderDataStream? Stream => _stream?.Item.Stream;
+    internal RecordingContent AcquireContent()
+    {
+        ThrowIfDisposed();
+        return _renderData != null ? new RecordingContent(_renderData) : new RecordingContent(_stream!);
+    }
 
     /// <summary>
     /// The handle an embedding stream clones to take its own reference to this recording's
     /// stream; null for a compositor-bound recording.
     /// </summary>
     internal IRef<RecordedStream>? StreamRef => _stream;
-
-    private RenderDataStream ImmutableStream => _stream!.Item.Stream;
 
     /// <summary>
     /// The composition render data of a compositor-bound recording; null for an immutable one.
@@ -208,8 +203,8 @@ public sealed class DrawingRecording : IDisposable
                 "Only immutable DrawingRecordings can render outside the compositor.");
         }
 
-        ImmutableStream.Replay(context);
-        KeepContentAlive();
+        using var content = AcquireContent();
+        content.Replay(context, catchCustomOperationErrors: false);
     }
 
     /// <summary>
@@ -217,10 +212,8 @@ public sealed class DrawingRecording : IDisposable
     /// </summary>
     public bool HitTest(Point point)
     {
-        ThrowIfDisposed();
-        var hit = _renderData?.HitTest(point) ?? ImmutableStream.HitTest(point);
-        KeepContentAlive();
-        return hit;
+        using var content = AcquireContent();
+        return content.HitTest(point);
     }
 
     /// <summary>
@@ -228,10 +221,8 @@ public sealed class DrawingRecording : IDisposable
     /// </summary>
     public IntersectionResult HitTest(Geometry geometry)
     {
-        ThrowIfDisposed();
-        var result = _renderData?.HitTest(geometry) ?? ImmutableStream.HitTest(geometry);
-        KeepContentAlive();
-        return result;
+        using var content = AcquireContent();
+        return content.HitTest(geometry);
     }
 
     /// <summary>
@@ -308,10 +299,6 @@ public sealed class DrawingRecording : IDisposable
             }
         }
     }
-
-    // Called after reading the content. The finalizers behind a collected recording release the
-    // bitmaps, glyph runs and custom operations, even while the last read is still running.
-    private void KeepContentAlive() => GC.KeepAlive(this);
 
     private void ThrowIfDisposed()
     {

@@ -1078,4 +1078,80 @@ public class CompositorBoundDrawingRecordingTests : ScopedTestBase
             It.IsAny<IBrush>(), It.IsAny<IPen>(),
             It.IsAny<RoundedRect>(), It.IsAny<BoxShadows>()), Times.Once);
     }
+
+    public enum Reading
+    {
+        Draw,
+        HitTestPoint,
+        HitTestGeometry,
+        Bounds,
+        TransformedBounds
+    }
+
+    public static MatrixTheoryData<bool, Reading> Readings => new([false, true], Enum.GetValues<Reading>());
+
+    [Theory]
+    [MemberData(nameof(Readings))]
+    public void Recording_Disposed_While_It_Is_Read_Keeps_Its_Content_Until_The_End(bool bound, Reading reading)
+    {
+        DrawingRecording? recording = null;
+        var first = new Mock<ICustomDrawOperation>();
+        var second = new Mock<ICustomDrawOperation>();
+        var secondDisposed = false;
+        var usesOfSecond = new List<bool>();
+        SetupUse(first, () => recording?.Dispose());
+        SetupUse(second, () => usesOfSecond.Add(secondDisposed));
+        second.Setup(x => x.Dispose()).Callback(() => secondDisposed = true);
+
+        void Record(DrawingContext ctx)
+        {
+            ctx.Custom(first.Object);
+            ctx.Custom(second.Object);
+        }
+
+        recording = bound
+            ? DrawingRecording.Create(_services.Compositor, Record)
+            : DrawingRecording.Create(Record);
+        usesOfSecond.Clear();
+
+        switch (reading)
+        {
+            case Reading.Draw:
+                using (var context = new PlatformDrawingContext(CreateImpl(), false))
+                    context.DrawRecording(recording);
+                break;
+            case Reading.HitTestPoint:
+                recording.HitTest(new Point(1, 1));
+                break;
+            case Reading.HitTestGeometry:
+                recording.HitTest(new RectangleGeometry(new Rect(0, 0, 5, 5)));
+                break;
+            case Reading.Bounds:
+                _ = recording.Bounds;
+                break;
+            case Reading.TransformedBounds:
+                recording.GetBounds(Matrix.CreateScale(2, 2));
+                break;
+        }
+
+        Assert.NotEmpty(usesOfSecond);
+        Assert.DoesNotContain(true, usesOfSecond);
+        first.Verify(x => x.Dispose(), Times.Once);
+        second.Verify(x => x.Dispose(), Times.Once);
+
+        static void SetupUse(Mock<ICustomDrawOperation> operation, Action use)
+        {
+            operation.Setup(x => x.Bounds).Callback(use).Returns(new Rect(0, 0, 10, 10));
+            operation.Setup(x => x.HitTest(It.IsAny<Point>())).Callback(use).Returns(false);
+            operation.Setup(x => x.HitTest(It.IsAny<Geometry>())).Callback(use).Returns(IntersectionResult.Empty);
+            operation.Setup(x => x.Render(It.IsAny<ImmediateDrawingContext>())).Callback(use);
+        }
+
+        static IDrawingContextImpl CreateImpl()
+        {
+            var impl = new Mock<IDrawingContextImpl>();
+            impl.SetupProperty(x => x.Transform, Matrix.Identity);
+            return impl.Object;
+        }
+    }
 }

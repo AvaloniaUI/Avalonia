@@ -57,13 +57,8 @@ internal sealed class PlatformDrawingContext : DrawingContext
 
     private void Replay(DrawingRecording recording)
     {
-        if (recording.IsCompositorBound)
-            recording.RenderData!.Render(_impl, catchCustomOperationErrors: true);
-        else
-            recording.Stream!.Replay(_impl, catchCustomOperationErrors: true);
-
-        // The replay reads the stream only, and a collected recording releases what the stream draws.
-        GC.KeepAlive(recording);
+        using var content = recording.AcquireContent();
+        content.Replay(_impl, catchCustomOperationErrors: true);
     }
 
     public override void Custom(ICustomDrawOperation custom) => RenderCustom(_impl, custom);

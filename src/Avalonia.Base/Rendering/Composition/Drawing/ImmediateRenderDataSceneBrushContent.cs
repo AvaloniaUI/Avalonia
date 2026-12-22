@@ -7,20 +7,20 @@ namespace Avalonia.Rendering.Composition.Drawing;
 
 internal class ImmediateRenderDataSceneBrushContent : ISceneBrushContent
 {
-    private RenderDataStream? _stream;
-    private IDisposable? _streamOwner;
+    private readonly RecordedStream _content;
+    private readonly IRef<RecordedStream>? _snapshot;
+    private bool _disposed;
     private readonly bool _catchCustomOperationErrors;
 
     public ImmediateRenderDataSceneBrushContent(ITileBrush brush, RenderDataStream stream, Rect? rect,
         bool useScalableRasterization, bool isSnapshot)
     {
         Brush = brush;
-        _stream = stream;
+        _content = new RecordedStream(stream);
         // A snapshot is handed out as a plain immutable brush, which nobody disposes, so a counted
         // reference releases its resources once it is collected. Live content is disposed by
         // whoever draws it, because it can hold render data that only the UI thread may release.
-        var owner = new RecordedStream(stream);
-        _streamOwner = isSnapshot ? RefCountable.Create(owner) : owner;
+        _snapshot = isSnapshot ? RefCountable.Create(_content) : null;
         _catchCustomOperationErrors = !isSnapshot;
         UseScalableRasterization = useScalableRasterization;
         Rect = rect ?? ServerCompositionRenderData.ApplyRenderBoundsRounding(
@@ -37,16 +37,24 @@ internal class ImmediateRenderDataSceneBrushContent : ISceneBrushContent
 
     public void Dispose()
     {
-        _stream = null;
-        _streamOwner?.Dispose();
-        _streamOwner = null;
+        if (_disposed)
+            return;
+        _disposed = true;
+        if (_snapshot != null)
+            _snapshot.Dispose();
+        else
+            _content.Dispose();
     }
 
     // This content is built and drawn outside the compositor, so it must not depend on a commit.
     private void Render(IDrawingContextImpl context)
     {
-        _stream?.Replay(context, useClientResources: true, _catchCustomOperationErrors);
-        GC.KeepAlive(this);
+        if (_disposed)
+            return;
+
+        // Nobody has to keep a snapshot while it is drawn, so the replay holds its own reference.
+        using var held = _snapshot?.Clone();
+        _content.Stream.Replay(context, useClientResources: true, _catchCustomOperationErrors);
     }
 
     public void Render(IDrawingContextImpl context, Matrix? transform)
