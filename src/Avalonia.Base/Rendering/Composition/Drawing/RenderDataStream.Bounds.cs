@@ -82,33 +82,21 @@ internal partial class RenderDataStream
         public void OnDrawRecording(ServerCompositionRenderData? server, CompositionRenderData? client,
             IRef<RecordedStream>? recorded, Matrix transform)
         {
-            Rect? bounds;
+            // Children report unrounded bounds, because a scale applied around them
+            // would enlarge the rounding as well. Only the outermost query rounds.
+            //
+            // Compositor-bound child: client-side queries answer from the
+            // client data, which is valid before any commit; the render
+            // thread answers from the server data, whose bounds follow
+            // resource changes without a re-record.
             if (client != null)
             {
-                // Compositor-bound child: client-side queries answer from the
-                // client data, which is valid before any commit; the render
-                // thread answers from the server data, whose bounds follow
-                // resource changes without a re-record.
-                bounds = _useClientResources
-                    ? client.GetBounds(transform)
-                    : TransformedServerBounds(server, transform);
-            }
-            else if (recorded != null)
-            {
-                bounds = ServerCompositionRenderData.ApplyRenderBoundsRounding(
-                    recorded.Item.Stream.CalculateBounds(_useClientResources, transform));
+                Union(_useClientResources
+                    ? client.CalculateBounds(transform)
+                    : server?.CalculateBounds(transform));
             }
             else
-                bounds = null;
-
-            Union(bounds);
-        }
-
-        private static Rect? TransformedServerBounds(ServerCompositionRenderData? server, Matrix transform)
-        {
-            if (server?.Bounds?.ToRect() is not { } bounds)
-                return null;
-            return transform.IsIdentity ? bounds : bounds.TransformToAABB(transform);
+                Union(recorded?.Item.Stream.CalculateBounds(_useClientResources, transform));
         }
 
         private BoundsScope EnterChildScope(bool isTransform = false, Matrix matrix = default,

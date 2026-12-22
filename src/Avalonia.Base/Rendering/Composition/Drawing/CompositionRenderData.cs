@@ -85,9 +85,7 @@ internal class CompositionRenderData : ICompositorSerializable, IDisposable
     /// client resources, so the result is valid synchronously after recording,
     /// before any commit populated the server resource shadows.
     /// </summary>
-    public Rect? Bounds
-        => ServerCompositionRenderData.ApplyRenderBoundsRounding(
-            _stream.CalculateBounds(useClientResources: true, Matrix.Identity));
+    public Rect? Bounds => GetBounds(Matrix.Identity);
 
     /// <summary>
     /// Bounds with <paramref name="transform"/> applied per recorded top-level
@@ -95,8 +93,13 @@ internal class CompositionRenderData : ICompositorSerializable, IDisposable
     /// transforming <see cref="Bounds"/> once.
     /// </summary>
     public Rect? GetBounds(Matrix transform)
-        => ServerCompositionRenderData.ApplyRenderBoundsRounding(
-            _stream.CalculateBounds(useClientResources: true, transform));
+        => ServerCompositionRenderData.ApplyRenderBoundsRounding(CalculateBounds(transform));
+
+    /// <summary>
+    /// The same as <see cref="GetBounds"/> without rounding, for content that embeds this data.
+    /// </summary>
+    public Rect? CalculateBounds(Matrix transform)
+        => _stream.CalculateBounds(useClientResources: true, transform);
 
     /// <summary>
     /// Draws the recorded content immediately on the UI thread, using the live client resources.
