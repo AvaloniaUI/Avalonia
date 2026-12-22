@@ -105,6 +105,20 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Fact]
+        public void Completing_An_Empty_Scope_Resolves_Pending_And_Future_Searches()
+        {
+            var scope = new NameScope();
+            var first = scope.FindAsync("first");
+            var second = scope.FindAsync("second");
+
+            scope.Complete();
+
+            Assert.Null(first.GetResult());
+            Assert.Null(second.GetResult());
+            Assert.Null(scope.FindAsync("third").GetResult());
+        }
+
+        [Fact]
         public void Child_Scope_Should_Not_Find_Control_In_Parent_Scope_Unless_Completed()
         {
             var scope = new NameScope();
