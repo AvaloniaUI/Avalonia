@@ -44,7 +44,7 @@ internal partial class RenderDataStream
 
         public HitTestVisitor(Geometry geometry) : this()
         {
-            HitResult = IntersectionResult.NotCalculated;
+            HitResult = IntersectionResult.Empty;
             CurrentGeometry = geometry;
             _savedGeometries = new Stack<Geometry>();
         }
@@ -63,6 +63,10 @@ internal partial class RenderDataStream
 
         private void Hit(IntersectionResult result)
         {
+            // A missed operation must not stop the walk: later ones can still intersect.
+            if (result <= IntersectionResult.Empty)
+                return;
+
             HitResult = result;
             StopVisiting = true;
         }
@@ -116,8 +120,7 @@ internal partial class RenderDataStream
 
             else if (_currentGeometry is { } currentGeometry &&
                 currentGeometry.PlatformImpl is { } currentGeometryImpl &&
-                HitTestGeometry(brush, clientPen, currentGeometryImpl, geometry) is { } intersectionResult &&
-                intersectionResult > IntersectionResult.Empty)
+                HitTestGeometry(brush, clientPen, currentGeometryImpl, geometry) is { } intersectionResult)
             {
                 Hit(intersectionResult);
             }
@@ -164,7 +167,7 @@ internal partial class RenderDataStream
             if (firstRect.Contains(secondRect))
                 return IntersectionResult.FullyContains;
 
-            if (secondRect.Contains(secondRect))
+            if (secondRect.Contains(firstRect))
                 return IntersectionResult.FullyInside;
 
             if (firstRect.Intersects(secondRect))
@@ -202,13 +205,9 @@ internal partial class RenderDataStream
                     geometry.Transform = new MatrixTransform((geometry.Transform?.Value ?? Matrix.Identity) * inverted);
                 }
 
-                // The child answers for all of its content, so its Empty must not
-                // stop the walk - later ops in this stream can still intersect.
-                var result = client != null
+                Hit(client != null
                     ? client.HitTest(geometry)
-                    : recorded?.Item.Stream.HitTest(geometry) ?? IntersectionResult.Empty;
-                if (result > IntersectionResult.Empty)
-                    Hit(result);
+                    : recorded?.Item.Stream.HitTest(geometry) ?? IntersectionResult.Empty);
             }
         }
 
@@ -219,7 +218,8 @@ internal partial class RenderDataStream
             if (Live)
             {
                 if ((CurrentPoint is { } point && !clip.Rect.Contains(point)) ||
-                    (_currentGeometry is { } geometry && !clip.Rect.Contains(geometry.Bounds)))
+                    (_currentGeometry is { } geometry &&
+                     GetIntersectionDetail(clip.Rect, geometry.Bounds) == IntersectionResult.Empty))
                     Live = false;
             }
 
