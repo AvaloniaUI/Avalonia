@@ -60,7 +60,9 @@ namespace Avalonia.LinuxFramebuffer
 
             var timer = opts.ShouldRenderOnUIThread
                 ? new UiThreadRenderTimer(opts.Fps)
-                : new DefaultRenderTimer(opts.Fps);
+                : opts.UseVBlankRenderTimer && _fb is DrmOutput drm
+                    ? drm.CreateVBlankRenderTimer(opts.Fps)
+                    : new DefaultRenderTimer(opts.Fps);
             
             Dispatcher.InitializeUIThreadDispatcher(new EpollDispatcherImpl(new ManualRawEventGrouperDispatchQueueDispatcherInputProvider(EventGrouperDispatchQueue)));
             AvaloniaLocator.CurrentMutable
