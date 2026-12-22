@@ -12,6 +12,12 @@ internal partial class RenderDataStream
 {
     private const int MaxStackScopeDepth = 64;
 
+    /// <summary>
+    /// How many levels of recordings can be nested. Each level is read by a recursive call, so
+    /// deeper nesting could overflow the stack, which ends the process.
+    /// </summary>
+    internal const int MaxNestingDepth = 100;
+
     /// <param name="visitor">The visitor to run over the recorded operations.</param>
     /// <param name="useClientResources">True to resolve resources to their live client-side objects,
     /// which only the UI thread may read; false to resolve them to their server-side counterparts,

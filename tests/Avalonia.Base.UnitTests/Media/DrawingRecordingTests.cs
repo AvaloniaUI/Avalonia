@@ -5,6 +5,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
+using Avalonia.Rendering.Composition.Drawing;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.UnitTests;
 using Avalonia.Utilities;
@@ -1099,5 +1100,44 @@ public class DrawingRecordingTests : ScopedTestBase
         other.Join();
 
         Assert.False(overlapped);
+    }
+
+    [Fact]
+    public void Deepest_Allowed_Nesting_Can_Be_Read_On_A_Small_Stack()
+    {
+        Exception? error = null;
+        // The stack of the main thread on Windows.
+        var thread = new Thread(() => error = Record.Exception(ReadNested), 1024 * 1024);
+        thread.Start();
+        thread.Join();
+        Assert.Null(error);
+
+        static void ReadNested()
+        {
+            var recording = DrawingRecording.Create(
+                ctx => ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 10, 10)));
+            for (var i = 0; i < RenderDataStream.MaxNestingDepth; i++)
+            {
+                var inner = recording;
+                recording = Nest(inner);
+                inner.Dispose();
+            }
+
+            Assert.Equal(new Rect(0, 0, 10, 10), recording.Bounds);
+            Assert.True(recording.HitTest(new Point(5, 5)));
+            var impl = new Mock<IDrawingContextImpl>();
+            impl.SetupProperty(x => x.Transform, Matrix.Identity);
+            recording.Render(impl.Object);
+            Assert.Throws<InvalidOperationException>(() => Nest(recording));
+            recording.Dispose();
+        }
+
+        static DrawingRecording Nest(DrawingRecording inner) => DrawingRecording.Create(ctx =>
+        {
+            // Scopes take stack space as well.
+            for (var i = 0; i < 64; i++)
+                ctx.PushOpacity(0.99);
+            ctx.DrawRecording(inner);
+        });
     }
 }

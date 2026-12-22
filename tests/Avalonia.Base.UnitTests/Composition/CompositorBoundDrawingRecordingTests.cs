@@ -1221,4 +1221,25 @@ public class CompositorBoundDrawingRecordingTests : ScopedTestBase
         _services.RunJobs();
         Assert.Equal(1, operation.DisposeCount);
     }
+
+    [Fact]
+    public void Nesting_Recordings_Too_Deeply_Throws()
+    {
+        var recording = DrawingRecording.Create(_services.Compositor,
+            ctx => ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 10, 10)));
+
+        DrawingRecording Nest(DrawingRecording inner) =>
+            DrawingRecording.Create(_services.Compositor, ctx => ctx.DrawRecording(inner));
+
+        for (var i = 0; i < RenderDataStream.MaxNestingDepth; i++)
+        {
+            var inner = recording;
+            recording = Nest(inner);
+            inner.Dispose();
+        }
+
+        Assert.Equal(new Rect(0, 0, 10, 10), recording.Bounds);
+        Assert.Throws<InvalidOperationException>(() => Nest(recording));
+        recording.Dispose();
+    }
 }
