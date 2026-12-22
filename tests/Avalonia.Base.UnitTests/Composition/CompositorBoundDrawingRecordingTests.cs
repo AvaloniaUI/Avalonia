@@ -1154,4 +1154,71 @@ public class CompositorBoundDrawingRecordingTests : ScopedTestBase
             return impl.Object;
         }
     }
+
+    private sealed class CountingOperation : ICustomDrawOperation
+    {
+        public int DisposeCount;
+
+        public Rect Bounds => new(0, 0, 10, 10);
+
+        public void Dispose() => Interlocked.Increment(ref DisposeCount);
+
+        public bool Equals(ICustomDrawOperation? other) => ReferenceEquals(this, other);
+
+        public bool HitTest(Point p) => true;
+
+        public void Render(ImmediateDrawingContext context)
+        {
+        }
+    }
+
+    [Fact]
+    public void Recording_Read_By_Two_Threads_Is_Released_Exactly_Once()
+    {
+        var operation = new CountingOperation();
+        var recording = DrawingRecording.Create(_services.Compositor, ctx => ctx.Custom(operation));
+        Exception? error = null;
+
+        void Read()
+        {
+            try
+            {
+                for (var i = 0; i < 200_000; i++)
+                    recording.HitTest(new Point(1, 1));
+            }
+            catch (Exception e)
+            {
+                error = e;
+            }
+        }
+
+        var other = new Thread(Read);
+        other.Start();
+        Read();
+        other.Join();
+
+        Assert.Null(error);
+        Assert.Equal(0, operation.DisposeCount);
+        recording.Dispose();
+        Assert.Equal(1, operation.DisposeCount);
+    }
+
+    [Fact]
+    public void Content_Released_By_Another_Thread_Is_Disposed_On_The_UI_Thread()
+    {
+        var operation = new CountingOperation();
+        var recording = DrawingRecording.Create(_services.Compositor, ctx => ctx.Custom(operation));
+        var content = recording.AcquireContent();
+        recording.Dispose();
+
+        Exception? error = null;
+        var other = new Thread(() => error = Record.Exception(content.Dispose));
+        other.Start();
+        other.Join();
+
+        Assert.Null(error);
+        Assert.Equal(0, operation.DisposeCount);
+        _services.RunJobs();
+        Assert.Equal(1, operation.DisposeCount);
+    }
 }
