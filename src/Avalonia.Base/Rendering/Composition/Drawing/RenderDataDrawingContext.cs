@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Platform;
@@ -18,6 +19,7 @@ internal partial class RenderDataDrawingContext : DrawingContext
     private RenderDataStream? _stream;
     private CompositionRenderData? _renderData;
     private HashSet<object>? _resourcesHashSet;
+    private Dictionary<object, object>? _retainedImages;
     private Stack<PushEntry>? _pushStack;
     private List<DrawingRecording>? _ownedRecordings;
     private HashSet<DrawingRecording>? _ownedRecordingsDedup;
@@ -78,6 +80,45 @@ internal partial class RenderDataDrawingContext : DrawingContext
     private bool IsBoundRecording => _compositor != null && _capture == RenderDataCapture.Recording;
 
     private T? ClientResource<T>(T? resource) where T : class => IsBoundRecording ? resource : null;
+
+    // A compositor-bound recording keeps immutable brushes and pens as they are, and an immutable image
+    // brush only points at the caller's bitmap. The recording has to outlive that bitmap, so it stores a
+    // copy with a reference of its own, one for each brush or pen however often it is used.
+    [return: NotNullIfNotNull(nameof(brush))]
+    private IBrush? RetainImage(IBrush? brush)
+    {
+        if (!IsBoundRecording || brush is not (IImmutableBrush and IImageBrush { Source.Bitmap: { } bitmap } image))
+            return brush;
+
+        if (_retainedImages?.TryGetValue(brush, out var existing) == true)
+            return (IBrush)existing;
+
+        var retained = new RetainedImageBrush(image, bitmap);
+        Stream.AddOwned(retained);
+        (_retainedImages ??= new(ReferenceEqualityComparer.Instance)).Add(brush, retained);
+        return retained;
+    }
+
+    [return: NotNullIfNotNull(nameof(pen))]
+    private IPen? RetainImage(IPen? pen)
+    {
+        if (!IsBoundRecording || pen is not ImmutablePen { Brush: { } brush } immutable)
+            return pen;
+
+        if (_retainedImages?.TryGetValue(pen, out var existing) == true)
+            return (IPen)existing;
+
+        var retainedBrush = RetainImage(brush);
+        if (ReferenceEquals(retainedBrush, brush))
+            return pen;
+
+        var retained = WithBrush(immutable, (IImmutableBrush)retainedBrush);
+        _retainedImages!.Add(pen, retained);
+        return retained;
+    }
+
+    private static ImmutablePen WithBrush(ImmutablePen pen, IImmutableBrush brush) =>
+        new(brush, pen.Thickness, (ImmutableDashStyle?)pen.DashStyle, pen.LineCap, pen.LineJoin, pen.MiterLimit);
 
     /// <summary>
     /// Captures a brush for the recorded stream. Compositor-bound contexts register the
@@ -201,8 +242,7 @@ internal partial class RenderDataDrawingContext : DrawingContext
                 var snapshot = CaptureBrushSnapshot(immutableBrush);
                 return ReferenceEquals(snapshot, immutableBrush)
                     ? immutable
-                    : new ImmutablePen(snapshot, immutable.Thickness, (ImmutableDashStyle?)immutable.DashStyle,
-                        immutable.LineCap, immutable.LineJoin, immutable.MiterLimit);
+                    : WithBrush(immutable, snapshot);
             case Pen:
                 return new ImmutablePen(pen.Brush is { } brush ? CaptureBrushSnapshot(brush) : null, pen.Thickness,
                     pen.DashStyle?.ToImmutable(), pen.LineCap, pen.LineJoin, pen.MiterLimit);
@@ -250,6 +290,7 @@ internal partial class RenderDataDrawingContext : DrawingContext
     {
         if (pen == null)
             return;
+        pen = RetainImage(pen);
         var (clientPen, serverPen) = CapturePen(pen);
         Stream.DrawLine(serverPen, clientPen, p1, p2);
     }
@@ -258,6 +299,8 @@ internal partial class RenderDataDrawingContext : DrawingContext
     {
         if (brush == null && pen == null)
             return;
+        brush = RetainImage(brush);
+        pen = RetainImage(pen);
         var serverBrush = CaptureBrush(brush);
         var (clientPen, serverPen) = CapturePen(pen);
         Stream.DrawGeometry(serverBrush, serverPen, clientPen, geometry,
@@ -269,6 +312,8 @@ internal partial class RenderDataDrawingContext : DrawingContext
         if (brush is null && pen is null)
             return;
 
+        brush = RetainImage(brush);
+        pen = RetainImage(pen);
         var serverBrush = CaptureBrush(brush);
         var (clientPen, serverPen) = CapturePen(pen);
         AddResource(geometry);
@@ -286,6 +331,8 @@ internal partial class RenderDataDrawingContext : DrawingContext
             return;
         if (brush == null && pen == null && boxShadows == default)
             return;
+        brush = RetainImage(brush);
+        pen = RetainImage(pen);
         var serverBrush = CaptureBrush(brush);
         var (clientPen, serverPen) = CapturePen(pen);
         Stream.DrawRectangle(serverBrush, serverPen, clientPen, rrect, boxShadows,
@@ -298,6 +345,8 @@ internal partial class RenderDataDrawingContext : DrawingContext
             return;
         if (brush == null && pen == null)
             return;
+        brush = RetainImage(brush);
+        pen = RetainImage(pen);
         var serverBrush = CaptureBrush(brush);
         var (clientPen, serverPen) = CapturePen(pen);
         Stream.DrawEllipse(serverBrush, serverPen, clientPen, rect, ClientResource(brush));
@@ -310,6 +359,7 @@ internal partial class RenderDataDrawingContext : DrawingContext
     {
         if (foreground == null || glyphRun == null)
             return;
+        foreground = RetainImage(foreground);
         Stream.DrawGlyphRun(CaptureBrush(foreground), glyphRun.PlatformImpl.Clone(),
             ClientResource(foreground));
     }
@@ -437,6 +487,7 @@ internal partial class RenderDataDrawingContext : DrawingContext
             return;
         }
 
+        mask = RetainImage(mask);
         var before = Stream.OpcodeLength;
         Stream.PushOpacityMask(CaptureBrush(mask), bounds, ClientResource(mask));
         PushedScope(before);
@@ -610,6 +661,7 @@ internal partial class RenderDataDrawingContext : DrawingContext
         _stream = null;
         _pushStack?.Clear();
         _resourcesHashSet?.Clear();
+        _retainedImages = null;
         ReleaseRecordingSnapshots();
     }
 

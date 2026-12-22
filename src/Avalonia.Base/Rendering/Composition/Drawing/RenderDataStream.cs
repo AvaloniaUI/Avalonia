@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition.Transport;
 using Avalonia.Rendering.SceneGraph;
@@ -60,6 +61,14 @@ internal partial class RenderDataStream : IDisposable
                     break;
                 case IRef<RecordedStream> recorded:
                     recorded.Dispose();
+                    break;
+                // Made for this stream alone. Released from the table, because that is
+                // the part of the stream the server receives.
+                case RetainedImageBrush brush:
+                    brush.Dispose();
+                    break;
+                case ImmutablePen { Brush: RetainedImageBrush penBrush }:
+                    penBrush.Dispose();
                     break;
             }
         }
