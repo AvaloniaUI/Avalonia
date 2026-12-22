@@ -52,6 +52,11 @@ internal class CompositionRenderData : ICompositorSerializable, IDisposable
 
     public ServerCompositionRenderData Server { get; }
 
+    /// <summary>
+    /// How many levels of recordings are nested in this data.
+    /// </summary>
+    public int NestingDepth => _stream.NestingDepth;
+
     public void AddResource(ICompositionRenderResource resource) => _resources.Add(resource);
 
     /// <summary>

@@ -10,7 +10,8 @@ namespace Avalonia.Rendering.Composition.Drawing;
 
 internal partial class RenderDataStream
 {
-    private const int MaxStackScopeDepth = 64;
+    // Every level of nested recordings takes this space on the stack again.
+    private const int MaxStackScopeDepth = 16;
 
     /// <summary>
     /// How many levels of recordings can be nested. Each level is read by a recursive call, so

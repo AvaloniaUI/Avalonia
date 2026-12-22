@@ -400,6 +400,11 @@ internal partial class RenderDataDrawingContext : DrawingContext
 
     internal override void DrawRecordingCore(DrawingRecording recording, Matrix transform)
     {
+        if (_capture == RenderDataCapture.Recording && recording.NestingDepth >= RenderDataStream.MaxNestingDepth)
+            throw new InvalidOperationException(
+                $"DrawingRecordings cannot be nested more than {RenderDataStream.MaxNestingDepth} levels deep. " +
+                "To add to a drawing step by step, keep a list of recordings and draw them one after another.");
+
         if (recording.IsCompositorBound)
         {
             var renderData = recording.RenderData!;

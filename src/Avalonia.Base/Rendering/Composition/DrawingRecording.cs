@@ -164,6 +164,11 @@ public sealed class DrawingRecording : IDisposable
     internal CompositionRenderData? RenderData => _renderData;
 
     /// <summary>
+    /// How many levels of recordings are nested in this one.
+    /// </summary>
+    internal int NestingDepth => _renderData?.NestingDepth ?? _stream!.Item.Stream.NestingDepth;
+
+    /// <summary>
     /// The server-side render data for compositor-bound recordings.
     /// </summary>
     internal ServerCompositionRenderData? ServerRenderData

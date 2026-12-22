@@ -44,6 +44,11 @@ internal partial class RenderDataStream : IDisposable
     // taken while recording, so it is released together with the stream's other resources.
     public void AddOwned(IDisposable owned) => (_owned ??= new List<IDisposable>()).Add(owned);
 
+    /// <summary>
+    /// How many levels of recordings are nested in this stream.
+    /// </summary>
+    public int NestingDepth { get; private set; }
+
     public void DisposeResources()
     {
         for (var i = 0; i < _resources.Count; i++)
@@ -178,6 +183,7 @@ internal partial class RenderDataStream : IDisposable
             Stream = RenderDataResources.NullHandle,
             Transform = transform
         });
+        NestingDepth = Math.Max(NestingDepth, client.NestingDepth + 1);
     }
 
     public void DrawRecording(IRef<RecordedStream> recorded, Matrix transform)
@@ -189,6 +195,7 @@ internal partial class RenderDataStream : IDisposable
             Stream = _resources.InternShared(recorded),
             Transform = transform
         });
+        NestingDepth = Math.Max(NestingDepth, recorded.Item.Stream.NestingDepth + 1);
     }
 
     public void PushClip(RoundedRect clip)

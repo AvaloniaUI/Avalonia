@@ -76,6 +76,9 @@ namespace Avalonia.Media
         /// disposed independently by its owner.
         /// </summary>
         /// <param name="recording">The drawing recording to replay.</param>
+        /// <exception cref="InvalidOperationException">This context builds a
+        /// <see cref="DrawingRecording"/> and <paramref name="recording"/> already contains
+        /// 100 levels of nested recordings.</exception>
         public void DrawRecording(DrawingRecording recording)
         {
             ValidateRecording(recording);
@@ -90,6 +93,9 @@ namespace Avalonia.Media
         /// </summary>
         /// <param name="recording">The drawing recording to replay.</param>
         /// <param name="transform">The transform to apply around the draw call.</param>
+        /// <exception cref="InvalidOperationException">This context builds a
+        /// <see cref="DrawingRecording"/> and <paramref name="recording"/> already contains
+        /// 100 levels of nested recordings.</exception>
         public void DrawRecording(DrawingRecording recording, Matrix transform)
         {
             ValidateRecording(recording);
