@@ -228,7 +228,12 @@ internal partial class RenderDataDrawingContext : DrawingContext
 
     private void PopCore()
     {
-        var entry = _pushStack!.Pop();
+        // Finishing the content closes the scopes the caller left open, and disposing the
+        // context asks for the same scopes to be popped again.
+        if (_pushStack is not { Count: > 0 })
+            return;
+
+        var entry = _pushStack.Pop();
         if (!entry.Emitted)
             return;
 
