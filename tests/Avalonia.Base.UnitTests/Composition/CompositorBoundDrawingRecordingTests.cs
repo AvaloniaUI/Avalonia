@@ -928,4 +928,16 @@ public class CompositorBoundDrawingRecordingTests : ScopedTestBase
 
         Assert.Equal(0, fired);
     }
+
+    [Fact]
+    public void Create_Closes_Scopes_Left_Open_By_The_Record_Delegate()
+    {
+        using var recording = DrawingRecording.Create(_services.Compositor, ctx =>
+        {
+            ctx.PushOpacity(0.5);
+            ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 10, 10));
+        });
+
+        Assert.Equal(new Rect(0, 0, 10, 10), recording.Bounds);
+    }
 }

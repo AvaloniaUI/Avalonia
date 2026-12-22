@@ -938,6 +938,22 @@ public class DrawingRecordingTests : ScopedTestBase
     }
 
     [Fact]
+    public void Create_Closes_Scopes_Left_Open_By_The_Record_Delegate()
+    {
+        using var recording = DrawingRecording.Create(ctx =>
+        {
+            ctx.PushOpacity(0.5);
+            ctx.PushClip(new Rect(0, 0, 100, 100));
+            ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 10, 10));
+        });
+
+        var context = new Mock<IDrawingContextImpl>();
+        recording.Render(context.Object);
+        context.Verify(x => x.PopClip(), Times.Once);
+        context.Verify(x => x.PopOpacity(), Times.Once);
+    }
+
+    [Fact]
     public void Geometry_Hit_Test_Applies_The_Transforms_Of_Parent_And_Child()
     {
         using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
