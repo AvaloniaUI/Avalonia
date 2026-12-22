@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Threading;
 using Avalonia.Media;
 using Avalonia.Rendering.Composition.Drawing;
 using Avalonia.Rendering.Composition.Server;
@@ -19,7 +20,8 @@ public sealed class DrawingRecording : IDisposable
     private readonly IRef<RecordedStream>? _stream;
     private readonly CompositionRenderData? _renderData;
     private readonly IReadOnlyList<DrawingRecording>? _ownedChildren;
-    private Rect? _immutableBounds;
+    // A boxed Rect, because a reference is published to other threads as a whole.
+    private object? _immutableBounds;
     private bool _registeredForSerialization;
     private bool _disposed;
     private EventHandler<Rect>? _boundsChanged;
@@ -102,14 +104,14 @@ public sealed class DrawingRecording : IDisposable
         get
         {
             ThrowIfDisposed();
-            if (_immutableBounds is { } cached)
+            if (Volatile.Read(ref _immutableBounds) is Rect cached)
                 return cached;
 
             using var content = AcquireContent();
             var bounds = content.GetBounds(Matrix.Identity) ?? default;
             // An immutable stream never changes, so the walk result is cached.
             if (!IsCompositorBound)
-                _immutableBounds = bounds;
+                Volatile.Write(ref _immutableBounds, bounds);
             return bounds;
         }
     }
