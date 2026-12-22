@@ -140,7 +140,10 @@ namespace Avalonia.Controls
                     {
                         LogicalChildren.InsertRange(e.NewStartingIndex, e.NewItems!.OfType<Control>().ToList());
                     }
-                    VisualChildren.InsertRange(e.NewStartingIndex, e.NewItems!.OfType<Visual>());
+                    if (e.NewItems!.Count == 1)
+                        VisualChildren.Insert(e.NewStartingIndex, (Visual)e.NewItems[0]!);
+                    else
+                        VisualChildren.InsertRange(e.NewStartingIndex, e.NewItems.OfType<Visual>());
                     break;
 
                 case NotifyCollectionChangedAction.Move:
@@ -156,7 +159,13 @@ namespace Avalonia.Controls
                     {
                         LogicalChildren.RemoveAll(e.OldItems!.OfType<Control>().ToList());
                     }
-                    VisualChildren.RemoveAll(e.OldItems!.OfType<Visual>());
+                    // Virtualizing panels remove one row at a time. Avoid building
+                    // a set and scanning the entire visual collection for each row.
+                    if (e.OldItems!.Count == 1 && (uint)e.OldStartingIndex < (uint)VisualChildren.Count &&
+                        ReferenceEquals(VisualChildren[e.OldStartingIndex], e.OldItems[0]))
+                        VisualChildren.RemoveAt(e.OldStartingIndex);
+                    else
+                        VisualChildren.RemoveAll(e.OldItems.OfType<Visual>());
                     break;
 
                 case NotifyCollectionChangedAction.Replace:
