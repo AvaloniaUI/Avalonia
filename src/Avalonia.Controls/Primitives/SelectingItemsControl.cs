@@ -147,11 +147,15 @@ namespace Avalonia.Controls.Primitives
         private WeakReference<IList?> _oldSelectedItems = new(null);
         private readonly List<object?> _selectedItemsSnapshot = new();
         private object?[]? _selectedItemsBeforeReset;
+        private object?[]? _itemsRemovedOnReset;
+        private object?[]? _selectedItemsBeforeRestore;
         private bool _ignoreContainerSelectionChanged;
         private UpdateState? _updateState;
         private bool _hasScrolledToSelectedItem;
         private BindingEvaluator<object?>? _selectedValueBindingEvaluator;
         private bool _isSelectionChangeActive;
+        private bool _deferSelectionChanged;
+        private Queue<(IReadOnlyList<object?> RemovedItems, IReadOnlyList<object?> AddedItems)>? _deferredSelectionChanges;
         private int _unverifiedSelectedIndex = -1;
 
         public SelectingItemsControl()
@@ -293,7 +297,11 @@ namespace Avalonia.Controls.Primitives
                 else if (Selection is InternalSelectionModel ism)
                 {
                     var result = ism.WritableSelectedItems;
-                    _oldSelectedItems.SetTarget(result);
+
+                    // A handler can read the new list before PropertyChanged reports the replacement.
+                    if (!ism.HasPendingSelectedItemsChange)
+                        _oldSelectedItems.SetTarget(result);
+
                     return result;
                 }
 
@@ -359,8 +367,8 @@ namespace Avalonia.Controls.Primitives
                     _oldSelectedItems.TryGetTarget(out var oldSelectedItems);
                     if (oldSelectedItems != selectedItems)
                     {
-                        RaisePropertyChanged(SelectedItemsProperty, oldSelectedItems, selectedItems);
                         _oldSelectedItems.SetTarget(selectedItems);
+                        RaisePropertyChanged(SelectedItemsProperty, oldSelectedItems, selectedItems);
                     }
                 }
             }
@@ -996,6 +1004,28 @@ namespace Avalonia.Controls.Primitives
         /// <param name="e">The event args.</param>
         private void OnSelectionModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
+            // Raising SelectionChanged inside CollectionChanged can cause a reentrant write to SelectedItems.
+            if (_deferSelectionChanged ||
+                e.PropertyName is not (nameof(ISelectionModel.SelectedIndex) or nameof(ISelectionModel.SelectedItem)))
+            {
+                UpdateSelectionProperty(e);
+                return;
+            }
+
+            try
+            {
+                _deferSelectionChanged = true;
+                UpdateSelectionProperty(e);
+                RaiseDeferredSelectionChanges();
+            }
+            finally
+            {
+                ClearDeferredSelectionChanges();
+            }
+        }
+
+        private void UpdateSelectionProperty(PropertyChangedEventArgs e)
+        {
             if (e.PropertyName == nameof(ISelectionModel.AnchorIndex))
             {
                 _hasScrolledToSelectedItem = false;
@@ -1010,8 +1040,8 @@ namespace Avalonia.Controls.Primitives
                 var oldSelectedIndex = _oldSelectedIndex;
                 if (_oldSelectedIndex != selectedIndex)
                 {
-                    RaisePropertyChanged(SelectedIndexProperty, oldSelectedIndex, selectedIndex);
                     _oldSelectedIndex = selectedIndex;
+                    RaisePropertyChanged(SelectedIndexProperty, oldSelectedIndex, selectedIndex);
                 }
             }
             else if (e.PropertyName == nameof(ISelectionModel.SelectedItem))
@@ -1020,8 +1050,8 @@ namespace Avalonia.Controls.Primitives
                 var oldSelectedItem = _oldSelectedItem.Target;
                 if (selectedItem != oldSelectedItem)
                 {
-                    RaisePropertyChanged(SelectedItemProperty, oldSelectedItem, selectedItem);
                     _oldSelectedItem.Target = selectedItem;
+                    RaisePropertyChanged(SelectedItemProperty, oldSelectedItem, selectedItem);
                 }
             }
             else if (e.PropertyName == nameof(InternalSelectionModel.WritableSelectedItems))
@@ -1030,13 +1060,22 @@ namespace Avalonia.Controls.Primitives
                 if (oldSelectedItems != (Selection as InternalSelectionModel)?.SelectedItems)
                 {
                     var selectedItems = SelectedItems;
-                    RaisePropertyChanged(SelectedItemsProperty, oldSelectedItems, selectedItems);
                     _oldSelectedItems.SetTarget(selectedItems);
+                    RaisePropertyChanged(SelectedItemsProperty, oldSelectedItems, selectedItems);
                 }
             }
             else if (e.PropertyName == nameof(ISelectionModel.Source))
             {
-                ClearValue(SelectedValueProperty);
+                // A reset of the new source must not report removals from the previous source.
+                _selectedItemsSnapshot.Clear();
+                _selectedItemsBeforeReset = null;
+
+                // Clearing SelectedValue can undo a selection made in the new source.
+                if (SelectedIndex == -1 || Selection.Source is null ||
+                    Selection is InternalSelectionModel { IsProcessingCollectionChange: true })
+                {
+                    ClearValue(SelectedValueProperty);
+                }
             }
         }
 
@@ -1048,38 +1087,122 @@ namespace Avalonia.Controls.Primitives
         /// <param name="e">The event args.</param>
         private void OnSelectionModelSelectionChanged(object? sender, SelectionModelSelectionChangedEventArgs e)
         {
-            void Mark(int index, bool selected)
+            RaiseSelectionChangedAfterReset();
+
+            if (sender is not ISelectionModelCommit)
+            {
+                SnapshotSelection(Selection);
+            }
+
+            // The event indexes can refer to different items after a collection change.
+            void Mark(int index)
             {
                 var container = ContainerFromIndex(index);
 
                 if (container != null)
                 {
-                    MarkContainerSelected(container, selected);
+                    MarkContainerSelected(container, Selection.IsSelected(index));
                 }
             }
 
-            foreach (var i in e.SelectedIndexes)
+            if (Presenter is not null)
             {
-                Mark(i, true);
+                foreach (var i in e.SelectedIndexes)
+                    Mark(i);
+
+                foreach (var i in e.DeselectedIndexes)
+                    Mark(i);
             }
 
-            foreach (var i in e.DeselectedIndexes)
-            {
-                Mark(i, false);
-            }
-
-            if (!_isSelectionChangeActive)
-            {
-                UpdateSelectedValueFromItem();
-            }
-
-            _selectedItemsSnapshot.Clear();
-            _selectedItemsSnapshot.AddRange(Selection.SelectedItems);
-            _selectedItemsBeforeReset = null;
-
-            RaiseSelectionChanged(e.DeselectedItems, e.SelectedItems);
-
+            NotifySelectionChanged(e);
             VerifySelectedIndex();
+        }
+
+        private void OnSelectionClearedOnReset()
+        {
+            if (_isSelectionChangeActive || _selectedItemsBeforeReset is not { Length: > 0 } removed)
+                return;
+
+            // A SelectedValue binding can replace ItemsSource only outside the LostSelection batch.
+            _selectedItemsBeforeReset = null;
+            _selectedItemsSnapshot.Clear();
+            _itemsRemovedOnReset = removed;
+            NotifySelectionChanged(null);
+        }
+
+        private void NotifySelectionChanged(SelectionModelSelectionChangedEventArgs? change)
+        {
+            var itemsBeforeReset = _selectedItemsBeforeRestore;
+            _selectedItemsBeforeRestore = null;
+            var isNested = _deferSelectionChanged;
+            try
+            {
+                // A SelectedValue handler can select another item before the control raises SelectionChanged.
+                _deferSelectionChanged = true;
+                if (isNested && change is not null)
+                    RaiseSelectionChanged(change.DeselectedItems, change.SelectedItems);
+
+                var selectedItem = SelectedItem;
+                UpdateSelectedValueFromItem();
+                if (change is { IsSourceChange: true } && Selection is ISelectionModelCommit model)
+                {
+                    model.CommitSelectionAfterRemoval();
+                }
+
+                if ((change is null || change.IsSourceChange || itemsBeforeReset is not null) &&
+                    !Equals(selectedItem, SelectedItem))
+                {
+                    UpdateSelectedValueFromItem();
+                }
+
+                if (!isNested)
+                {
+                    if (change is not null)
+                    {
+                        if (itemsBeforeReset is not null && _deferredSelectionChanges?.Count > 0)
+                            RaiseRestoredSelectionChanged(itemsBeforeReset, change.SelectedItems);
+                        else
+                            RaiseSelectionChangedCore(change.DeselectedItems, change.SelectedItems);
+                    }
+
+                    RaiseDeferredSelectionChanges();
+                }
+            }
+            catch
+            {
+                _itemsRemovedOnReset = null;
+                throw;
+            }
+            finally
+            {
+                if (!isNested)
+                    ClearDeferredSelectionChanges();
+            }
+        }
+
+        private void RaiseRestoredSelectionChanged(object?[] previous, IReadOnlyList<object?> restored)
+        {
+            // The model starts with an empty selection after Reset. Routed handlers still track the previous items.
+            var removed = new List<object?>(previous);
+            var added = new List<object?>();
+
+            foreach (var item in restored)
+            {
+                if (!removed.Remove(item))
+                    added.Add(item);
+            }
+
+            if (removed.Count > 0 || added.Count > 0)
+                RaiseSelectionChangedCore(removed, added);
+        }
+
+        private void RaiseSelectionChangedAfterReset()
+        {
+            if (_itemsRemovedOnReset is { } removed)
+            {
+                _itemsRemovedOnReset = null;
+                RaiseSelectionChanged(removed, Array.Empty<object?>());
+            }
         }
 
         /// <summary>
@@ -1090,8 +1213,11 @@ namespace Avalonia.Controls.Primitives
         /// <param name="e">The event args.</param>
         private void OnSelectionModelLostSelection(object? sender, EventArgs e)
         {
+            RaiseSelectionChangedAfterReset();
+
             if (_selectedItemsBeforeReset?.Length > 0)
             {
+                _selectedItemsSnapshot.Clear();
                 RaiseSelectionChanged(_selectedItemsBeforeReset, Array.Empty<object?>());
             }
 
@@ -1104,12 +1230,40 @@ namespace Avalonia.Controls.Primitives
         }
 
         /// <summary>
-        /// Raises the <see cref="SelectionChangedEvent"/> if there are registered handlers.
+        /// Raises <see cref="SelectionChanged"/> or defers it until the current notification completes.
         /// </summary>
         /// <param name="removedItems">The items removed from the selection.</param>
         /// <param name="addedItems">The items added to the selection.</param>
         private void RaiseSelectionChanged(IReadOnlyList<object?> removedItems, IReadOnlyList<object?> addedItems)
         {
+            if (_deferSelectionChanged)
+            {
+                (_deferredSelectionChanges ??= new()).Enqueue((removedItems, addedItems));
+            }
+            else
+            {
+                RaiseSelectionChangedCore(removedItems, addedItems);
+            }
+        }
+
+        private void RaiseDeferredSelectionChanges()
+        {
+            while (_deferredSelectionChanges?.Count > 0)
+            {
+                var change = _deferredSelectionChanges.Dequeue();
+                RaiseSelectionChangedCore(change.RemovedItems, change.AddedItems);
+            }
+        }
+
+        private void ClearDeferredSelectionChanges()
+        {
+            _deferSelectionChanged = false;
+            _deferredSelectionChanges = null;
+        }
+
+        private void RaiseSelectionChangedCore(IReadOnlyList<object?> removedItems, IReadOnlyList<object?> addedItems)
+        {
+            _deferSelectionChanged = _deferredSelectionChanges?.Count > 0;
             var route = BuildEventRoute(SelectionChangedEvent);
 
             if (route.HasHandlers)
@@ -1429,6 +1583,20 @@ namespace Avalonia.Controls.Primitives
             };
         }
 
+        private void SnapshotSelection(ISelectionModel model)
+        {
+            _selectedItemsSnapshot.Clear();
+            var items = model.SelectedItems;
+            var count = items.Count;
+            if (count == 1)
+                _selectedItemsSnapshot.Add(items[0]);
+            else if (count > 1)
+                _selectedItemsSnapshot.AddRange(items);
+
+            _selectedItemsBeforeRestore = _selectedItemsBeforeReset;
+            _selectedItemsBeforeReset = null;
+        }
+
         private void InitializeSelectionModel(ISelectionModel model)
         {
             if (_updateState is null)
@@ -1439,6 +1607,10 @@ namespace Avalonia.Controls.Primitives
             model.PropertyChanged += OnSelectionModelPropertyChanged;
             model.SelectionChanged += OnSelectionModelSelectionChanged;
             model.LostSelection += OnSelectionModelLostSelection;
+            if (model is InternalSelectionModel internalModel)
+            {
+                internalModel.SelectionClearedOnReset += OnSelectionClearedOnReset;
+            }
 
             if (model.SingleSelect)
             {
@@ -1451,8 +1623,13 @@ namespace Avalonia.Controls.Primitives
 
             _oldSelectedIndex = model.SelectedIndex;
             _oldSelectedItem.Target = model.SelectedItem;
-            _selectedItemsSnapshot.Clear();
-            _selectedItemsSnapshot.AddRange(model.SelectedItems);
+            _selectedItemsBeforeReset = null;
+            SnapshotSelection(model);
+
+            if (model is ISelectionModelCommit selectionModel)
+            {
+                selectionModel.SelectionCommitted += SnapshotSelection;
+            }
 
             if (_updateState is null && AlwaysSelected && model.Count == 0)
             {
@@ -1504,6 +1681,14 @@ namespace Avalonia.Controls.Primitives
             {
                 model.PropertyChanged -= OnSelectionModelPropertyChanged;
                 model.SelectionChanged -= OnSelectionModelSelectionChanged;
+                if (model is InternalSelectionModel internalModel)
+                {
+                    internalModel.SelectionClearedOnReset -= OnSelectionClearedOnReset;
+                }
+                if (model is ISelectionModelCommit selectionModel)
+                {
+                    selectionModel.SelectionCommitted -= SnapshotSelection;
+                }
             }
         }
 

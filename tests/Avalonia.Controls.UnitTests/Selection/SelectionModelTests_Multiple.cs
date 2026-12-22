@@ -1,6 +1,8 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Linq;
 using Avalonia.Collections;
 using Avalonia.Controls.Selection;
 using Avalonia.UnitTests;
@@ -209,6 +211,101 @@ namespace Avalonia.Controls.UnitTests.Selection
                 Assert.Equal(1, selectedItemRaised);
                 Assert.Equal(1, selectedItemsRaised);
             }
+
+            [Fact]
+            public void Changing_Source_In_SelectedItem_Change_Handler_Raises_SelectionChanged_For_Old_Source_First()
+            {
+                var target = CreateTarget();
+                var raised = 0;
+
+                target.Select(2);
+                target.Select(3);
+
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedItem) && target.SelectedItem == "foo")
+                    {
+                        target.Source = new[] { "quux" };
+                    }
+                };
+
+                target.SelectionChanged += (s, e) =>
+                {
+                    if (raised == 0)
+                    {
+                        Assert.Equal(new[] { 2, 3 }, e.DeselectedIndexes);
+                        Assert.Equal(new string?[] { "baz", "qux" }, e.DeselectedItems);
+                        Assert.Equal(new[] { 0 }, e.SelectedIndexes);
+                        Assert.Equal(new string?[] { "foo" }, e.SelectedItems);
+                    }
+                    else
+                    {
+                        Assert.Equal(new[] { 0 }, e.DeselectedIndexes);
+                        Assert.Equal(new string?[] { "foo" }, e.DeselectedItems);
+                        Assert.Empty(e.SelectedIndexes);
+                        Assert.Empty(e.SelectedItems);
+                    }
+
+                    ++raised;
+                };
+
+                target.SelectedIndex = 0;
+
+                Assert.Equal(2, raised);
+                Assert.Equal(-1, target.SelectedIndex);
+                Assert.Empty(target.SelectedIndexes);
+            }
+
+            [Fact]
+            public void SelectAll_With_PropertyChanged_And_SelectionChanged_Handlers_Does_Not_Throw()
+            {
+                var target = CreateTarget(false);
+                var raised = 0;
+
+                target.PropertyChanged += (s, e) => { };
+                target.SelectionChanged += (s, e) => ++raised;
+
+                target.SelectAll();
+
+                Assert.Equal(0, target.SelectedIndex);
+                Assert.Equal(1, raised);
+            }
+
+            [Fact]
+            public void Changing_Source_Without_Handlers_Does_Not_Read_Items()
+            {
+                var data = new ReadCountingList(Enumerable.Range(0, 100).Select(x => x.ToString()));
+                var target = new SelectionModel<string?> { SingleSelect = false, Source = data };
+
+                target.SelectAll();
+                target.Source = new[] { "foo" };
+
+                Assert.Equal(0, data.Reads);
+                Assert.Empty(target.SelectedIndexes);
+            }
+
+            [Fact]
+            public void Changing_Source_In_CollectionChanged_Handler_Of_Source_Clears_Selection()
+            {
+                var target = new SelectionModel<string> { SingleSelect = false };
+                var data = new AvaloniaList<string> { "foo", "bar", "baz" };
+                var deselectedIndexes = new List<int>();
+
+                data.CollectionChanged += (s, e) =>
+                {
+                    target.Source = new[] { "qux" };
+                };
+
+                target.Source = data;
+                target.SelectRange(1, 2);
+                target.SelectionChanged += (s, e) => deselectedIndexes.AddRange(e.DeselectedIndexes);
+
+                data.RemoveAt(0);
+
+                Assert.Equal(new[] { 1, 2 }, deselectedIndexes);
+                Assert.Empty(target.SelectedIndexes);
+                Assert.Empty(target.SelectedItems);
+            }
         }
 
         public class SelectedIndex : ScopedTestBase
@@ -304,6 +401,19 @@ namespace Avalonia.Controls.UnitTests.Selection
 
         public class SelectedIndexes : ScopedTestBase
         {
+            [Fact]
+            public void SelectAll_After_Reading_SelectedIndexes_Does_Not_Read_Items()
+            {
+                var data = new ReadCountingList(Enumerable.Range(0, 100).Select(x => x.ToString()));
+                var target = new SelectionModel<string?> { SingleSelect = false, Source = data };
+
+                _ = target.SelectedIndexes.Count;
+                target.SelectAll();
+
+                Assert.Equal(0, data.Reads);
+                Assert.Equal(100, target.SelectedIndexes.Count);
+            }
+
             [Fact]
             public void PropertyChanged_Is_Raised_When_SelectedIndex_Changes()
             {
@@ -516,6 +626,40 @@ namespace Avalonia.Controls.UnitTests.Selection
                 Assert.Equal(-1, target.AnchorIndex);
                 Assert.Equal(0, raised);
             }
+
+            [Fact]
+            public void SelectRange_In_SelectedIndex_Change_Handler_Throws_When_SelectionChanged_Handler_Sets_SingleSelect()
+            {
+                var target = CreateTarget();
+                var rangeSelectionAttempted = false;
+                var singleSelectEnabled = false;
+                Exception? exception = null;
+
+                target.PropertyChanged += (s, e) =>
+                {
+                    if (e.PropertyName == nameof(target.SelectedIndex) &&
+                        target.SelectedIndex == 0 &&
+                        !rangeSelectionAttempted)
+                    {
+                        rangeSelectionAttempted = true;
+                        exception = Record.Exception(() => target.SelectRange(1, 2));
+                    }
+                };
+
+                target.SelectionChanged += (s, e) =>
+                {
+                    if (!singleSelectEnabled)
+                    {
+                        singleSelectEnabled = true;
+                        target.SingleSelect = true;
+                    }
+                };
+
+                target.Select(0);
+
+                Assert.IsType<InvalidOperationException>(exception);
+                Assert.Equal(new[] { 0 }, target.SelectedIndexes);
+            }
         }
 
         public class Deselect : ScopedTestBase
@@ -611,6 +755,20 @@ namespace Avalonia.Controls.UnitTests.Selection
                 Assert.Equal("baz", target.SelectedItem);
                 Assert.Equal(new[] { "baz" }, target.SelectedItems);
                 Assert.Equal(1, raised);
+            }
+
+            [Fact]
+            public void DeselectRange_Selects_The_First_Index_Of_The_Next_Remaining_Range()
+            {
+                var target = CreateTarget();
+                target.SelectRange(0, 2);
+                target.SelectRange(4, 6);
+                target.SelectRange(8, 9);
+
+                target.DeselectRange(0, 5);
+
+                Assert.Equal(6, target.SelectedIndex);
+                Assert.Equal(new[] { 6, 8, 9 }, target.SelectedIndexes);
             }
 
             [Fact]
@@ -1706,6 +1864,40 @@ namespace Avalonia.Controls.UnitTests.Selection
             }
 
             return result;
+        }
+
+        private class ReadCountingList : IList
+        {
+            private readonly List<string> _items;
+
+            public ReadCountingList(IEnumerable<string> items) => _items = new List<string>(items);
+
+            public int Reads { get; private set; }
+            public int Count => _items.Count;
+            public bool IsFixedSize => true;
+            public bool IsReadOnly => true;
+            public bool IsSynchronized => false;
+            public object SyncRoot => this;
+
+            public object? this[int index]
+            {
+                get
+                {
+                    ++Reads;
+                    return _items[index];
+                }
+                set => throw new NotSupportedException();
+            }
+
+            public int Add(object? value) => throw new NotSupportedException();
+            public void Clear() => throw new NotSupportedException();
+            public bool Contains(object? value) => _items.Contains((string)value!);
+            public void CopyTo(Array array, int index) => throw new NotSupportedException();
+            public IEnumerator GetEnumerator() => _items.GetEnumerator();
+            public int IndexOf(object? value) => _items.IndexOf((string)value!);
+            public void Insert(int index, object? value) => throw new NotSupportedException();
+            public void Remove(object? value) => throw new NotSupportedException();
+            public void RemoveAt(int index) => throw new NotSupportedException();
         }
 
         private class ResettingList<T> : List<T>, INotifyCollectionChanged

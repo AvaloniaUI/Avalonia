@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -259,6 +260,29 @@ namespace Avalonia.Controls.UnitTests.Primitives
 
                 Assert.Equal(null, sic.SelectedValue);
             }
+        }
+
+        [Fact]
+        public void Resetting_Items_Should_Clear_SelectedValue()
+        {
+            var items = new ObservableCollection<TestClass>(TestClass.GetItems());
+            var sic = new SelectingItemsControl
+            {
+                ItemsSource = items,
+                Template = Template(),
+                SelectedValueBinding = new Binding("Name"),
+            };
+
+            sic.SelectedIndex = 2;
+            object? selectedValue = "Item2";
+
+            sic.SelectionChanged += (s, e) => selectedValue = sic.SelectedValue;
+
+            items.Clear();
+
+            Assert.Equal(-1, sic.SelectedIndex);
+            Assert.Null(sic.SelectedValue);
+            Assert.Null(selectedValue);
         }
 
         [Fact]
