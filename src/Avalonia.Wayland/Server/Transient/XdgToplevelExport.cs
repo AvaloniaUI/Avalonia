@@ -3,12 +3,13 @@ using System.Threading.Tasks;
 using Avalonia.Wayland.Server.Persistent;
 using NWayland;
 using NWayland.Protocols.Wayland;
+using NWayland.Protocols.XdgForeignUnstableV1;
 using NWayland.Protocols.XdgForeignUnstableV2;
 
 namespace Avalonia.Wayland.Server.Transient;
 
 /// <summary>
-/// Worker-thread handle to a single <c>zxdg_exported_v2</c> export of a wayland
+/// Worker-thread handle to a single xdg-foreign export of a Wayland
 /// toplevel. Implements the UI-facing <see cref="IWaylandXdgTopLevelExport"/>
 /// directly so it can be returned through the cross-thread proxy: <see cref="IWaylandXdgTopLevelExport.HandleTask"/>
 /// is just a TCS that the worker completes when the compositor delivers the handle event,
@@ -20,15 +21,16 @@ internal sealed class XdgToplevelExport : IDisposable
     private readonly WaylandWorker _worker;
     private readonly TaskCompletionSource<string?> _handleTcs =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private ZxdgExportedV2? _exported;
-    private bool _alive = true;
+    private Action? _destroy;
 
-    internal XdgToplevelExport(WXdgTopLevel owner, WaylandWorker worker, ZxdgExporterV2 exporter,
-        WlSurface surface, WlEventQueue queue)
+    internal XdgToplevelExport(WXdgTopLevel owner, WaylandGlobals globals, WlSurface surface)
     {
         _owner = owner;
-        _worker = worker;
-        _exported = exporter.ExportToplevel(surface, new ExportListener(this), queue);
+        _worker = globals.Worker;
+        var queue = globals.Connection.Queue;
+        _destroy = globals.XdgExporterV2 is { } v2
+            ? v2.ExportToplevel(surface, new ZxdgExportedV2.Listener.Relay { OnHandle = OnHandle }, queue).Destroy
+            : globals.XdgExporterV1!.Export(surface, new ZxdgExportedV1.Listener.Relay { OnHandle = OnHandle }, queue).Destroy;
     }
 
     public IWaylandXdgTopLevelExport GetUiThreadHandle() => new UiThreadHandle(this);
@@ -42,25 +44,14 @@ internal sealed class XdgToplevelExport : IDisposable
 
     public void Dispose()
     {
-        if (!_alive)
+        if (_destroy == null)
             return;
-        _alive = false;
-        _exported?.Destroy();
-        _exported = null;
+        _destroy();
+        _destroy = null;
         _owner.RemoveExport(this);
         // Unblock any awaiter that's still waiting on a handle event we'll never get.
         _handleTcs.TrySetResult(null);
     }
 
-    private void OnHandle(string handle)
-    {
-        if (!_alive)
-            return;
-        _handleTcs.TrySetResult(handle);
-    }
-
-    private sealed class ExportListener(XdgToplevelExport self) : ZxdgExportedV2.Listener
-    {
-        protected override void Handle(ZxdgExportedV2 eventSender, string handle) => self.OnHandle(handle);
-    }
+    private void OnHandle(WlProxy sender, string handle) => _handleTcs.TrySetResult(handle);
 }
