@@ -102,7 +102,10 @@ internal class CompositionRenderData : ICompositorSerializable, IDisposable
     /// Draws the recorded content immediately on the UI thread, using the live client resources.
     /// Values animated on the render thread are drawn as last set here.
     /// </summary>
-    public void Render(IDrawingContextImpl context) => _stream.Replay(context, useClientResources: true);
+    /// <param name="context">The context to draw into.</param>
+    /// <param name="catchCustomOperationErrors">See <see cref="RenderDataStream.Replay"/>.</param>
+    public void Render(IDrawingContextImpl context, bool catchCustomOperationErrors) =>
+        _stream.Replay(context, useClientResources: true, catchCustomOperationErrors);
 
     /// <summary>
     /// Walks the recorded operations on the UI thread with their live client resources.

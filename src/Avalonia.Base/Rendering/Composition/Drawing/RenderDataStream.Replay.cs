@@ -19,11 +19,13 @@ internal partial class RenderDataStream
     {
         private readonly IDrawingContextImpl _context;
         private readonly bool _useClientResources;
+        private readonly bool _catchCustomOperationErrors;
 
-        public ReplayVisitor(IDrawingContextImpl context, bool useClientResources)
+        public ReplayVisitor(IDrawingContextImpl context, bool useClientResources, bool catchCustomOperationErrors)
         {
             _context = context;
             _useClientResources = useClientResources;
+            _catchCustomOperationErrors = catchCustomOperationErrors;
         }
 
         private IPen? EffectivePen(IPen? serverPen, IPen? clientPen)
@@ -60,7 +62,15 @@ internal partial class RenderDataStream
         }
 
         public void OnDrawCustom(ICustomDrawOperation? operation)
-            => operation?.Render(new ImmediateDrawingContext(_context, false));
+        {
+            if (operation == null)
+                return;
+
+            if (_catchCustomOperationErrors)
+                PlatformDrawingContext.RenderCustom(_context, operation);
+            else
+                operation.Render(new ImmediateDrawingContext(_context, false));
+        }
 
         public void OnDrawRecording(ServerCompositionRenderData? server, CompositionRenderData? client,
             IRef<RecordedStream>? recorded, Matrix transform)
@@ -84,11 +94,11 @@ internal partial class RenderDataStream
             IRef<RecordedStream>? recorded)
         {
             if (_useClientResources && client != null)
-                client.Render(_context);
+                client.Render(_context, _catchCustomOperationErrors);
             else if (server != null)
                 server.Render(_context);
             else
-                recorded?.Item.Stream.Replay(_context);
+                recorded?.Item.Stream.Replay(_context, catchCustomOperationErrors: _catchCustomOperationErrors);
         }
 
         public ReplayScope OnPushClip(RoundedRect clip)
@@ -188,9 +198,13 @@ internal partial class RenderDataStream
     /// <param name="context">The context to draw into.</param>
     /// <param name="useClientResources">True for an immediate replay on the UI thread, which draws with
     /// the live client-side resources; false for the compositor's replay on the render thread.</param>
-    public void Replay(IDrawingContextImpl context, bool useClientResources = false)
+    /// <param name="catchCustomOperationErrors">True to log an exception thrown by a custom draw operation
+    /// and carry on with the next one, as drawing the operation directly does. The compositor passes false,
+    /// because it handles exceptions itself and has to see the loss of the graphics context.</param>
+    public void Replay(IDrawingContextImpl context, bool useClientResources = false,
+        bool catchCustomOperationErrors = false)
     {
-        var visitor = new ReplayVisitor(context, useClientResources);
+        var visitor = new ReplayVisitor(context, useClientResources, catchCustomOperationErrors);
         Visit<ReplayVisitor, ReplayScope>(ref visitor, useClientResources);
     }
 }

@@ -5,6 +5,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
+using Avalonia.Rendering.Composition.Drawing;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Threading;
 using Avalonia.Utilities;
@@ -57,14 +58,23 @@ internal sealed class PlatformDrawingContext : DrawingContext
     private void Replay(DrawingRecording recording)
     {
         if (recording.IsCompositorBound)
-            recording.RenderData!.Render(_impl);
+            recording.RenderData!.Render(_impl, catchCustomOperationErrors: true);
         else
-            recording.Stream!.Replay(_impl);
+            recording.Stream!.Replay(_impl, catchCustomOperationErrors: true);
     }
 
-    public override void Custom(ICustomDrawOperation custom)
+    public override void Custom(ICustomDrawOperation custom) => RenderCustom(_impl, custom);
+
+    /// <summary>
+    /// Renders a custom draw operation, logging any exception it throws. Whatever state the
+    /// operation left pushed is popped again.
+    /// </summary>
+    internal static void RenderCustom(IDrawingContextImpl impl, ICustomDrawOperation custom)
     {
-        using var immediateDrawingContext = new ImmediateDrawingContext(_impl, false);
+        if (custom is SharedDrawOperation shared)
+            custom = shared.Operation;
+
+        using var immediateDrawingContext = new ImmediateDrawingContext(impl, false);
         try
         {
             custom.Render(immediateDrawingContext);
