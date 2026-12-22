@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
 using Avalonia.Rendering.Composition.Drawing;
+using Avalonia.Rendering.SceneGraph;
 using Avalonia.UnitTests;
 using Moq;
 using Xunit;
@@ -419,6 +420,64 @@ public class CompositorBoundDrawingRecordingTests : ScopedTestBase
 
         var solid = Assert.IsAssignableFrom<ISolidColorBrush>(drawn);
         Assert.Equal(Colors.Red, solid.Color);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Immediate_Drawing_Continues_After_A_Throwing_Custom_Operation(bool bound, bool nested)
+    {
+        var operation = new Mock<ICustomDrawOperation>();
+        operation.Setup(x => x.Render(It.IsAny<ImmediateDrawingContext>()))
+            .Callback<ImmediateDrawingContext>(ctx =>
+            {
+                ctx.PushClip(new Rect(0, 0, 5, 5));
+                throw new InvalidOperationException("render failed");
+            });
+
+        void Record(DrawingContext ctx)
+        {
+            using (ctx.PushClip(new Rect(0, 0, 50, 50)))
+                ctx.Custom(operation.Object);
+            ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 10, 10));
+        }
+
+        // The child of a nested recording is immutable, so both ways of replaying a child are covered.
+        using var child = nested ? DrawingRecording.Create(Record) : null;
+        Action<DrawingContext> content = child != null
+            ? ctx => ctx.DrawRecording(child, Matrix.CreateTranslation(20, 0))
+            : Record;
+        using var recording = bound
+            ? DrawingRecording.Create(_services.Compositor, content)
+            : DrawingRecording.Create(content);
+
+        var transform = Matrix.Identity;
+        var impl = new Mock<IDrawingContextImpl>();
+        impl.SetupProperty(x => x.Transform, transform);
+        using (var platformCtx = new PlatformDrawingContext(impl.Object, false))
+            platformCtx.DrawRecording(recording, Matrix.CreateTranslation(5, 0));
+
+        Assert.Equal(transform, impl.Object.Transform);
+        operation.Verify(x => x.Render(It.IsAny<ImmediateDrawingContext>()), Times.Once);
+        impl.Verify(x => x.PopClip(), Times.Exactly(2));
+        impl.Verify(x => x.DrawRectangle(
+            It.IsAny<IBrush>(), It.IsAny<IPen>(),
+            It.IsAny<RoundedRect>(), It.IsAny<BoxShadows>()), Times.Once);
+    }
+
+    [Fact]
+    public void Compositor_Replay_Passes_On_Exceptions_Of_Custom_Operations()
+    {
+        // The compositor has to see these itself, since they include a lost graphics context.
+        var operation = new Mock<ICustomDrawOperation>();
+        operation.Setup(x => x.Render(It.IsAny<ImmediateDrawingContext>())).Throws<InvalidOperationException>();
+        using var recording = DrawingRecording.Create(ctx => ctx.Custom(operation.Object));
+        var impl = new Mock<IDrawingContextImpl>();
+        impl.SetupProperty(x => x.Transform, Matrix.Identity);
+
+        Assert.Throws<InvalidOperationException>(() => recording.Render(impl.Object));
     }
 
     private static List<(IBrush? Brush, IPen? Pen)> DrawImmediately(DrawingRecording recording) =>
