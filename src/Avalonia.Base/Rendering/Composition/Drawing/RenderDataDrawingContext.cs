@@ -570,7 +570,10 @@ internal partial class RenderDataDrawingContext : DrawingContext
 
         var stream = _stream;
         _stream = null;
-        return new ImmediateRenderDataSceneBrushContent(brush, stream, rect, useScalableRasterization);
+        // Live content is only ever drawn immediately. A snapshot can also be drawn by the
+        // compositor, which has to see the exceptions itself.
+        return new ImmediateRenderDataSceneBrushContent(brush, stream, rect, useScalableRasterization,
+            catchCustomOperationErrors: _capture == RenderDataCapture.Live);
     }
 
     // A stream this context never handed off is still solely its own, so the resources it took

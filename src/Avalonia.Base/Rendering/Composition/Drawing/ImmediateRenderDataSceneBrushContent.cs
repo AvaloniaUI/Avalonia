@@ -6,12 +6,14 @@ namespace Avalonia.Rendering.Composition.Drawing;
 internal class ImmediateRenderDataSceneBrushContent : ISceneBrushContent
 {
     private RenderDataStream? _stream;
+    private readonly bool _catchCustomOperationErrors;
 
     public ImmediateRenderDataSceneBrushContent(ITileBrush brush, RenderDataStream stream, Rect? rect,
-        bool useScalableRasterization)
+        bool useScalableRasterization, bool catchCustomOperationErrors)
     {
         Brush = brush;
         _stream = stream;
+        _catchCustomOperationErrors = catchCustomOperationErrors;
         UseScalableRasterization = useScalableRasterization;
         Rect = rect ?? ServerCompositionRenderData.ApplyRenderBoundsRounding(
             stream.CalculateBounds(useClientResources: true, Matrix.Identity)) ?? default;
@@ -35,7 +37,8 @@ internal class ImmediateRenderDataSceneBrushContent : ISceneBrushContent
     }
 
     // This content is built and drawn outside the compositor, so it must not depend on a commit.
-    private void Render(IDrawingContextImpl context) => _stream?.Replay(context, useClientResources: true);
+    private void Render(IDrawingContextImpl context) => _stream?.Replay(context, useClientResources: true,
+        _catchCustomOperationErrors);
 
     public void Render(IDrawingContextImpl context, Matrix? transform)
     {
