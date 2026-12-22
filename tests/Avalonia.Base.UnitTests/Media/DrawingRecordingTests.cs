@@ -936,4 +936,39 @@ public class DrawingRecordingTests : ScopedTestBase
 
         Assert.Equal(2, impl.RefCount);
     }
+
+    [Fact]
+    public void Geometry_Hit_Test_Applies_The_Transforms_Of_Parent_And_Child()
+    {
+        using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+
+        using var child = DrawingRecording.Create(ctx =>
+        {
+            using (ctx.PushTransform(Matrix.CreateTranslation(50, 0)))
+                ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 10, 10));
+        });
+        using var parent = DrawingRecording.Create(ctx =>
+            ctx.DrawRecording(child, Matrix.CreateTranslation(100, 0)));
+
+        Assert.Equal(IntersectionResult.FullyContains,
+            parent.HitTest(new RectangleGeometry(new Rect(152, 2, 2, 2))));
+        Assert.Equal(IntersectionResult.Empty,
+            parent.HitTest(new RectangleGeometry(new Rect(102, 2, 2, 2))));
+    }
+
+    [Fact]
+    public void Geometry_Hit_Test_Ignores_Empty_Children()
+    {
+        using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+
+        using var empty = DrawingRecording.Create(_ => { });
+        using var parent = DrawingRecording.Create(ctx =>
+        {
+            ctx.DrawRecording(empty);
+            ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 10, 10));
+        });
+
+        Assert.Equal(IntersectionResult.FullyInside,
+            parent.HitTest(new RectangleGeometry(new Rect(-5, -5, 30, 30))));
+    }
 }

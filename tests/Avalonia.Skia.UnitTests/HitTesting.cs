@@ -4,6 +4,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Rendering.Composition;
 using Avalonia.UnitTests;
 using Xunit;
 
@@ -282,6 +283,37 @@ namespace Avalonia.Skia.UnitTests
                 // Rectangle overlapping the diagonal line -> Intersects
                 services.AssertHitTest(new RectangleGeometry(new Rect(45, 45, 10, 10)), null,
                     new GeometryHitTestResult(line, IntersectionResult.Intersects));
+            }
+        }
+
+        [Fact]
+        public void Geometry_Hit_Test_Should_Combine_Nested_Transforms_And_Clips()
+        {
+            using (AvaloniaLocator.EnterScope())
+            {
+                SkiaPlatform.Initialize();
+
+                using var child = DrawingRecording.Create(ctx =>
+                {
+                    using (ctx.PushClip(new Rect(0, 0, 100, 100)))
+                    using (ctx.PushTransform(Matrix.CreateTranslation(50, 0)))
+                    {
+                        ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 20, 20));
+                        // Hidden by the clip.
+                        ctx.DrawRectangle(Brushes.Red, null, new Rect(70, 0, 50, 50));
+                    }
+                });
+                using var parent = DrawingRecording.Create(ctx =>
+                    ctx.DrawRecording(child, Matrix.CreateTranslation(200, 0)));
+
+                IntersectionResult HitTest(double x, double y, double width, double height) =>
+                    parent.HitTest(new RectangleGeometry(new Rect(x, y, width, height)));
+
+                Assert.Equal(IntersectionResult.FullyContains, HitTest(255, 5, 5, 5));
+                Assert.Equal(IntersectionResult.Intersects, HitTest(260, 5, 200, 5));
+                Assert.Equal(IntersectionResult.FullyInside, HitTest(190, -10, 300, 200));
+                Assert.Equal(IntersectionResult.Empty, HitTest(290, 0, 60, 10));
+                Assert.Equal(IntersectionResult.Empty, HitTest(55, 5, 5, 5));
             }
         }
     }

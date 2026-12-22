@@ -160,4 +160,113 @@ public class RenderDataStreamGeometryHitTestTests : ScopedTestBase
 
         Assert.Equal(IntersectionResult.Empty, stream.HitTest(Rectangle(500, 500, 5, 5)));
     }
+
+    [Fact]
+    public void Nested_Transforms_Are_All_Applied()
+    {
+        using var stream = new RenderDataStream();
+        stream.PushTransform(Matrix.CreateTranslation(100, 0));
+        stream.PushTransform(Matrix.CreateTranslation(50, 0));
+        Draw(stream, Shape.Rectangle, s_first);
+        stream.Pop();
+        stream.Pop();
+
+        Assert.Equal(IntersectionResult.FullyContains, stream.HitTest(Rectangle(152, 2, 2, 2)));
+        Assert.Equal(IntersectionResult.Empty, stream.HitTest(Rectangle(52, 2, 2, 2)));
+    }
+
+    [Fact]
+    public void Transform_Of_The_Tested_Geometry_Is_Kept()
+    {
+        using var stream = new RenderDataStream();
+        stream.PushTransform(Matrix.CreateTranslation(50, 0));
+        Draw(stream, Shape.Rectangle, s_first);
+        stream.Pop();
+
+        var geometry = Rectangle(2, 2, 2, 2);
+        geometry.Transform = new TranslateTransform(50, 0);
+
+        Assert.Equal(IntersectionResult.FullyContains, stream.HitTest(geometry));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Content_Hidden_By_A_Clip_Is_Missed(bool geometryClip)
+    {
+        using var stream = new RenderDataStream();
+        PushClip(stream, new Rect(0, 0, 100, 100), geometryClip);
+        stream.PushTransform(Matrix.CreateTranslation(20, 0));
+        Draw(stream, Shape.Rectangle, new Rect(100, 0, 50, 50));
+        stream.Pop();
+        stream.Pop();
+        Draw(stream, Shape.Rectangle, new Rect(300, 0, 10, 10));
+
+        Assert.Equal(IntersectionResult.Empty, stream.HitTest(Rectangle(90, 0, 60, 10)));
+        Assert.Equal(IntersectionResult.FullyContains, stream.HitTest(Rectangle(302, 2, 2, 2)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Geometry_Covering_A_Clip_Contains_The_Clipped_Content(bool geometryClip)
+    {
+        using var stream = new RenderDataStream();
+        PushClip(stream, new Rect(0, 0, 100, 100), geometryClip);
+        Draw(stream, Shape.Rectangle, new Rect(0, 0, 500, 500));
+        stream.Pop();
+
+        Assert.Equal(IntersectionResult.FullyInside, stream.HitTest(Rectangle(-10, -10, 200, 200)));
+        Assert.Equal(IntersectionResult.Intersects, stream.HitTest(Rectangle(50, 50, 100, 100)));
+        Assert.Equal(IntersectionResult.FullyContains, stream.HitTest(Rectangle(50, 50, 10, 10)));
+    }
+
+    private static void PushClip(RenderDataStream stream, Rect rect, bool geometryClip)
+    {
+        if (geometryClip)
+            stream.PushGeometryClip(new RectangleGeometry(rect).PlatformImpl);
+        else
+            stream.PushClip(new RoundedRect(rect));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Result_Describes_All_Shapes(bool reversed)
+    {
+        using var stream = new RenderDataStream();
+        Draw(stream, Shape.Rectangle, reversed ? s_second : s_first);
+        Draw(stream, Shape.Rectangle, reversed ? s_first : s_second);
+
+        Assert.Equal(IntersectionResult.Intersects, stream.HitTest(Rectangle(-5, -5, 30, 30)));
+        Assert.Equal(IntersectionResult.FullyInside, stream.HitTest(Rectangle(-5, -5, 200, 200)));
+        Assert.Equal(IntersectionResult.FullyContains, stream.HitTest(Rectangle(2, 2, 2, 2)));
+        Assert.Equal(IntersectionResult.Empty, stream.HitTest(Rectangle(50, 50, 5, 5)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Shape_Containing_The_Geometry_Decides_The_Result(bool reversed)
+    {
+        var small = new Rect(0, 0, 10, 10);
+        var large = new Rect(0, 0, 100, 100);
+        using var stream = new RenderDataStream();
+        Draw(stream, Shape.Rectangle, reversed ? large : small);
+        Draw(stream, Shape.Rectangle, reversed ? small : large);
+
+        Assert.Equal(IntersectionResult.FullyContains, stream.HitTest(Rectangle(5, 5, 20, 20)));
+    }
+
+    [Fact]
+    public void Shape_In_A_Missed_Clip_Lies_Outside_The_Geometry()
+    {
+        using var stream = new RenderDataStream();
+        Draw(stream, Shape.Rectangle, s_first);
+        stream.PushClip(new RoundedRect(s_second));
+        Draw(stream, Shape.Rectangle, s_second);
+        stream.Pop();
+
+        Assert.Equal(IntersectionResult.Intersects, stream.HitTest(Rectangle(-5, -5, 30, 30)));
+    }
 }
