@@ -1882,6 +1882,29 @@ namespace Avalonia.Controls.UnitTests
             }
         }
 
+        [Theory]
+        [InlineData("\nNext", 0)]
+        [InlineData("ab\u2028cd", 2)]
+        [InlineData("ab\u2029cd", 2)]
+        [InlineData("ab\r\ncd", 2)]
+        public void Shift_End_Excludes_The_Line_Break(string text, int expectedEnd)
+        {
+            using (UnitTestApplication.Start(Services))
+            {
+                var tb = new TextBox
+                {
+                    Template = CreateTemplate(),
+                    AcceptsReturn = true,
+                    Text = text
+                };
+
+                tb.Measure(Size.Infinity);
+                RaiseKeyEvent(tb, Key.End, KeyModifiers.Shift);
+
+                Assert.Equal(expectedEnd, tb.SelectionEnd);
+            }
+        }
+
         [Fact]
         public void Should_Move_Caret_To_EndOfLine()
         {

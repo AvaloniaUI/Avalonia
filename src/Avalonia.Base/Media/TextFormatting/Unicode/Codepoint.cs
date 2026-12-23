@@ -184,6 +184,8 @@ namespace Avalonia.Media.TextFormatting.Unicode
                 const ulong whiteSpaceMask =
                     (1UL << (int)GeneralCategory.Control) |
                     (1UL << (int)GeneralCategory.Format) |
+                    (1UL << (int)GeneralCategory.LineSeparator) |
+                    (1UL << (int)GeneralCategory.ParagraphSeparator) |
                     (1UL << (int)GeneralCategory.SpaceSeparator);
 
                 return ((1UL << (int)GeneralCategory) & whiteSpaceMask) != 0UL;
