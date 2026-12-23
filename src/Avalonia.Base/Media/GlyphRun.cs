@@ -763,123 +763,51 @@ namespace Avalonia.Media
 
         private int GetTrailingWhitespaceLength(bool isReversed, out int newLineLength, out int glyphCount)
         {
-            if (isReversed)
-            {
-                return GetTrailingWhitespaceLengthRightToLeft(out newLineLength, out glyphCount);
-            }
-
-            glyphCount = 0;
+            var text = _characters.Span;
+            var start = text.Length;
             newLineLength = 0;
-            var trailingWhitespaceLength = 0;
-            var charactersSpan = _characters.Span;
+            glyphCount = 0;
 
-            if (!charactersSpan.IsEmpty)
+            while (start > 0)
             {
-                var characterIndex = charactersSpan.Length - 1;
+                var codepoint = Codepoint.ReadAt(text, start - 1, out var length);
 
-                for (var i = _glyphInfos.Count - 1; i >= 0; i--)
+                if (!codepoint.IsWhiteSpace)
                 {
-                    var currentCluster = _glyphInfos[i].GlyphCluster;
-                    var codepoint = Codepoint.ReadAt(charactersSpan, characterIndex, out var characterLength);
+                    break;
+                }
 
-                    characterIndex -= characterLength;
+                start -= length;
 
-                    if (!codepoint.IsWhiteSpace)
-                    {
-                        break;
-                    }
-
-                    var clusterLength = 1;
-
-                    while (i - 1 >= 0)
-                    {
-                        var nextCluster = _glyphInfos[i - 1].GlyphCluster;
-
-                        if (currentCluster == nextCluster)
-                        {
-                            clusterLength++;
-                            i--;
-
-                            if (characterIndex >= 0)
-                            {
-                                codepoint = Codepoint.ReadAt(charactersSpan, characterIndex, out characterLength);
-
-                                characterIndex -= characterLength;
-                            }
-
-                            continue;
-                        }
-
-                        break;
-                    }
-
-                    if (codepoint.IsBreakChar)
-                    {
-                        newLineLength += clusterLength;
-                    }
-
-                    trailingWhitespaceLength += clusterLength;
-
-                    glyphCount++;
+                if (codepoint.IsBreakChar)
+                {
+                    newLineLength += length;
                 }
             }
 
-            return trailingWhitespaceLength;
-        }
+            var count = _glyphInfos.Count;
 
-        private int GetTrailingWhitespaceLengthRightToLeft(out int newLineLength, out int glyphCount)
-        {
-            glyphCount = 0;
-            newLineLength = 0;
-            var trailingWhitespaceLength = 0;
-            var charactersSpan = Characters.Span;
-
-            if (!charactersSpan.IsEmpty)
+            if (start == text.Length || count == 0)
             {
-                var characterIndex = charactersSpan.Length - 1;
-
-                for (var i = 0; i < _glyphInfos.Count; i++)
-                {
-                    var currentCluster = _glyphInfos[i].GlyphCluster;
-                    var codepoint = Codepoint.ReadAt(charactersSpan, characterIndex, out var characterLength);
-
-                    if (!codepoint.IsWhiteSpace)
-                    {
-                        break;
-                    }
-
-                    var clusterLength = 1;
-
-                    var j = i;
-
-                    while (j + 1 < _glyphInfos.Count)
-                    {
-                        var nextCluster = _glyphInfos[++j].GlyphCluster;
-
-                        if (currentCluster == nextCluster)
-                        {
-                            clusterLength++;
-
-                            continue;
-                        }
-
-                        break;
-                    }
-
-                    characterIndex -= clusterLength;
-
-                    if (codepoint.IsBreakChar)
-                    {
-                        newLineLength += clusterLength;
-                    }
-
-                    trailingWhitespaceLength += clusterLength;
-
-                    glyphCount += clusterLength;
-                }
+                return text.Length - start;
             }
 
-            return trailingWhitespaceLength;
+            // Only subtract whole whitespace clusters. A line break may share a cluster with a visible letter.
+            var firstCluster = _glyphInfos[isReversed ? count - 1 : 0].GlyphCluster;
+
+            while (glyphCount < count)
+            {
+                var index = isReversed ? glyphCount : count - 1 - glyphCount;
+
+                if (_glyphInfos[index].GlyphCluster - firstCluster < start)
+                {
+                    break;
+                }
+
+                glyphCount++;
+            }
+
+            return text.Length - start;
         }
 
         private void Set<T>(ref T field, T value)

@@ -523,15 +523,10 @@ namespace Avalonia.Media.TextFormatting
             var isTrailing = lastTrailingIndex == textPosition && characterHit.TrailingLength > 0 ||
                              y > textLine.Height;
 
-            if (textPosition == textLine.FirstTextSourceIndex + textLine.Length)
+            if (textLine.NewLineLength > 0 && textPosition == textLine.FirstTextSourceIndex + textLine.Length)
             {
                 textPosition -= textLine.NewLineLength;
-            }
-
-            if (textLine.NewLineLength > 0 && textPosition + textLine.NewLineLength ==
-                characterHit.FirstCharacterIndex + characterHit.TrailingLength)
-            {
-                characterHit = new CharacterHit(characterHit.FirstCharacterIndex);
+                characterHit = new CharacterHit(textPosition);
             }
 
             return new TextHitTestResult(characterHit, textPosition, isInside, isTrailing);

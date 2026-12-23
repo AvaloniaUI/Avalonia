@@ -17,6 +17,36 @@ namespace Avalonia.Skia.UnitTests.Media.TextFormatting
         private const string s_multiLineText = "012345678\r\r0123456789";
 
         [Fact]
+        public void Rtl_Letter_Sharing_A_Cluster_With_Line_Feed_Remains_Visible_And_Selectable()
+        {
+            using (Start())
+            {
+                var properties = new GenericTextRunProperties(Typeface.Default, 12);
+                var paragraph = new GenericTextParagraphProperties(FlowDirection.RightToLeft,
+                    TextAlignment.Right, true, false, properties, TextWrapping.NoWrap, 0, 0, 0);
+
+                // Windows Arial can shape the final letter and the hidden line feed as one cluster.
+                var buffer = new ShapedBuffer("א\n".AsMemory(), 2, Typeface.Default.GlyphTypeface, 12, 1);
+                buffer[0] = new GlyphInfo(1, 0, 0);
+                buffer[1] = new GlyphInfo(2, 0, 10);
+                var source = new FixedRunsTextSource(new[] { new ShapedTextRun(buffer, properties) });
+                using var layout = new TextLayout(source, paragraph, maxWidth: 100);
+                var line = layout.TextLines[0];
+
+                Assert.Equal(1, line.NewLineLength);
+                Assert.Equal(10, line.Width);
+                var next = line.GetNextCaretCharacterHit(new CharacterHit(0));
+                var previous = line.GetPreviousCaretCharacterHit(new CharacterHit(2));
+                Assert.Equal(1, next.FirstCharacterIndex + next.TrailingLength);
+                Assert.Equal(1, previous.FirstCharacterIndex + previous.TrailingLength);
+
+                var hit = layout.HitTestPoint(new Point(line.Start + 1, line.Height / 2));
+                Assert.Equal(1, hit.TextPosition);
+                Assert.Equal(hit.TextPosition, hit.CharacterHit.FirstCharacterIndex + hit.CharacterHit.TrailingLength);
+            }
+        }
+
+        [Fact]
         public void Should_Get_First_CharacterHit()
         {
             using (Start())
