@@ -385,11 +385,13 @@ namespace Avalonia.X11
             var restrictGeometry = !IsEnabled &&
                                    _lastWindowState is not (WindowState.Maximized or WindowState.FullScreen);
 
-            if (!_canResize || restrictGeometry)
-            {
+            var fixedSize = IsFixedSize;
+
+            if (fixedSize || restrictGeometry)
                 functions &= ~MotifFunctions.Resize;
+
+            if (!_canResize || restrictGeometry)
                 decorations &= ~MotifDecorations.ResizeH;
-            }
 
             if (!_canMinimize || restrictGeometry)
             {
@@ -397,11 +399,12 @@ namespace Avalonia.X11
                 decorations &= ~MotifDecorations.Minimize;
             }
 
-            if (!_canMaximize || restrictGeometry)
-            {
+            // CanMaximize is always false when CanResize is false
+            if ((!_canMaximize && (_canResize || fixedSize)) || restrictGeometry)
                 functions &= ~MotifFunctions.Maximize;
+
+            if (!_canMaximize || restrictGeometry)
                 decorations &= ~MotifDecorations.Maximize;
-            }
 
             UpdateSizeHints(null, restrictGeometry);
 
@@ -461,6 +464,13 @@ namespace Avalonia.X11
             return pid;
         }
 
+        // Window managers refuse to maximize a window with a fixed size, or don't resize it when they do.
+        // Don't restrict a non-resizable window while it's maximized or fullscreen, or about to be.
+        private bool IsFixedSize =>
+            !_canResize &&
+            !_expandRequested &&
+            _lastWindowState is not (WindowState.Maximized or WindowState.FullScreen);
+
         private void UpdateSizeHints(PixelSize? preResize, bool forceDisableResize = false)
         {
             if (_overrideRedirect)
@@ -468,16 +478,9 @@ namespace Avalonia.X11
             var min = _minMaxSize.minSize;
             var max = _minMaxSize.maxSize;
 
-            if (!_canResize || forceDisableResize)
+            if (IsFixedSize || forceDisableResize)
             {
-                if (preResize.HasValue)
-                {
-                    max = min = preResize.Value;
-                }
-                else
-                {
-                    max = min = _realSize;
-                }
+                max = min = preResize ?? _fixedSizeToRestore ?? _realSize;
             }
             else
             {
@@ -884,6 +887,10 @@ namespace Avalonia.X11
         public bool WindowStateGetterIsUsable => true;
 
         private WindowState _lastWindowState;
+        // Set from the moment we ask for a maximized or fullscreen state until the window manager applies it.
+        private bool _expandRequested;
+        // Normal size of a non-resizable window: _realSize might still be the expanded one when the state is restored.
+        private PixelSize? _fixedSizeToRestore;
         public WindowState WindowState
         {
             get => _lastWindowState;
@@ -902,6 +909,14 @@ namespace Avalonia.X11
                 // When going from Minimized to any other state programatically, we might need to re-map the window.
                 // Not doing that will leave the window invisible.
                 var needsRemap = _shown && previousState == WindowState.Minimized && !_mapped;
+
+                _expandRequested = value is WindowState.Maximized or WindowState.FullScreen;
+                if (_expandRequested && !_canResize)
+                {
+                    if (previousState == WindowState.Normal)
+                        _fixedSizeToRestore ??= _realSize;
+                    UpdateMotifHints();
+                }
 
                 if (value == WindowState.Maximized)
                 {
@@ -972,6 +987,8 @@ namespace Avalonia.X11
                 if (_lastWindowState != state)
                 {
                     _lastWindowState = state;
+                    if (state is WindowState.Maximized or WindowState.FullScreen)
+                        _expandRequested = false;
                     WindowStateChanged?.Invoke(state);
 
                     XGetGeometry(_x11.Display, _handle, out var _, out var _, out var _, out var width, out var height,
@@ -983,9 +1000,9 @@ namespace Avalonia.X11
                         Resized?.Invoke(ClientSize, WindowResizeReason.Unspecified);
                     }
 
-                    // The restrictions of a disabled window depend on the window state (see UpdateMotifHints):
-                    // apply them again when the state changes while the window is disabled
-                    if (!IsEnabled && state != WindowState.Minimized)
+                    // The restrictions of a disabled or non-resizable window depend on the window state
+                    // (see UpdateMotifHints): apply them again when the state changes
+                    if ((!IsEnabled || !_canResize) && state != WindowState.Minimized)
                         UpdateMotifHints();
                 }
 
@@ -1412,6 +1429,9 @@ namespace Avalonia.X11
             var needImmediatePopupResize = clientSize != ClientSize;
 
             var pixelSize = ToPixelSize(clientSize);
+            // The window manager ignores the new size if the window is currently expanded
+            if (IsFixedSize || !_wasMappedAtLeastOnce)
+                _fixedSizeToRestore = _canResize ? null : pixelSize;
             UpdateSizeHints(pixelSize);
             var resizeRequestSerial = (ulong)XNextRequest(_x11.Display).ToInt64();
             XConfigureResizeWindow(_x11.Display, _handle, pixelSize);
@@ -1430,6 +1450,7 @@ namespace Avalonia.X11
         public void CanResize(bool value)
         {
             _canResize = value;
+            _fixedSizeToRestore = null;
             UpdateMotifHints();
             UpdateSizeHints(null);
         }
