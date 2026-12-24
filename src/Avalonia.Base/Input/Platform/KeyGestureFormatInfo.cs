@@ -18,11 +18,13 @@ namespace Avalonia.Input.Platform
     /// <param name="ctrl">The string to use for the Ctrl modifier, defaults to "Ctrl"</param>
     /// <param name="alt">The string to use for the Alt modifier, defaults to "Alt"</param>
     /// <param name="shift">The string to use for the Shift modifier, defaults to "Shift"</param>
+    /// <param name="plus">The character to use to join multiple keys when they should be pressed simultaneously, defaults to "+"</param>
     public sealed class KeyGestureFormatInfo(IReadOnlyDictionary<Key, string>? platformKeyOverrides = null,
                                              string meta = "Cmd",
                                              string ctrl = "Ctrl",
                                              string alt = "Alt",
-                                             string shift = "Shift") : IFormatProvider
+                                             string shift = "Shift",
+                                             char plus = '+') : IFormatProvider
     {
         [PrivateApi]
         public static KeyGestureFormatInfo Apple => new(
@@ -41,7 +43,7 @@ namespace Avalonia.Input.Platform
                 { Key.Space, "␣" },
                 { Key.Tab, "⇥" },
                 { Key.Up, "↑" }
-            }, ctrl: "⌃", meta: "⌘", shift: "⇧", alt: "⌥"); 
+            }, ctrl: "⌃", meta: "⌘", shift: "⇧", alt: "⌥", plus: ' ');
 
         /// <summary>
         /// The Invariant format.  Only uses strings straight from the appropriate Enums.
@@ -67,6 +69,11 @@ namespace Avalonia.Input.Platform
         /// The string used to represent Shift on the appropriate platform.  Defaults to "Shift".
         /// </summary>
         public string Shift { get; } = shift;
+
+        /// <summary>
+        /// The character used to join multiple keys when they should be pressed simultaneously.  Defaults to "+".
+        /// </summary>
+        public char Plus { get; } = plus;
 
         public object? GetFormat(Type? formatType) => formatType == typeof(KeyGestureFormatInfo) ? this : null;
         
