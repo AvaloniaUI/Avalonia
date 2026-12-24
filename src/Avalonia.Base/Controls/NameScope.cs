@@ -20,10 +20,9 @@ namespace Avalonia.Controls
         /// <inheritdoc/>
         public bool IsCompleted { get; private set; }
         
-        private readonly Dictionary<string, object> _inner = new Dictionary<string, object>();
+        private Dictionary<string, object>? _inner;
 
-        private readonly Dictionary<string, SynchronousCompletionAsyncResultSource<object?>> _pendingSearches =
-            new Dictionary<string, SynchronousCompletionAsyncResultSource<object?>>();
+        private Dictionary<string, SynchronousCompletionAsyncResultSource<object?>>? _pendingSearches;
         
         /// <summary>
         /// Gets the value of the attached <see cref="NameScopeProperty"/> on a styled element.
@@ -58,6 +57,8 @@ namespace Avalonia.Controls
             _ = name ?? throw new ArgumentNullException(nameof(name));
             _ = element ?? throw new ArgumentNullException(nameof(element));
 
+            _inner ??= new();
+
             if (_inner.TryGetValue(name, out var existing))
             {
                 if (existing != element)
@@ -68,7 +69,7 @@ namespace Avalonia.Controls
             else
             {
                 _inner.Add(name, element);
-                if (_pendingSearches.Remove(name, out var tcs))
+                if (_pendingSearches != null && _pendingSearches.Remove(name, out var tcs))
                 {
                     tcs.SetResult(element);
                 }
@@ -82,6 +83,9 @@ namespace Avalonia.Controls
                 return new SynchronousCompletionAsyncResult<object?>(found);
             if (IsCompleted)
                 return new SynchronousCompletionAsyncResult<object?>((object?)null);
+
+            _pendingSearches ??= new();
+
             if (!_pendingSearches.TryGetValue(name, out var tcs))
                 // We are intentionally running continuations synchronously here
                 _pendingSearches[name] = tcs = new SynchronousCompletionAsyncResultSource<object?>();
@@ -94,16 +98,19 @@ namespace Avalonia.Controls
         {
             _ = name ?? throw new ArgumentNullException(nameof(name));
 
-            _inner.TryGetValue(name, out var result);
-            return result;
+            return _inner != null && _inner.TryGetValue(name, out var result) ? result : null;
         }
 
         public void Complete()
         {
             IsCompleted = true;
-            foreach (var kp in _pendingSearches)
-                kp.Value.TrySetResult(null);
-            _pendingSearches.Clear();
+
+            if (_pendingSearches is { } searches)
+            {
+                _pendingSearches = null;
+                foreach (var search in searches)
+                    search.Value.TrySetResult(null);
+            }
         }
 
         

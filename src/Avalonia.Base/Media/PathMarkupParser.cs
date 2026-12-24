@@ -32,6 +32,7 @@ namespace Avalonia.Media
         private Point _currentPoint;
         private Point? _beginFigurePoint;
         private Point? _previousControlPoint;
+        private bool _previousControlPointIsCubic;
         private bool _isOpen;
         private bool _isDisposed;
 
@@ -245,6 +246,7 @@ namespace Avalonia.Media
                                 : ReadPoint(ref span);
 
             _currentPoint = currentPoint;
+            _previousControlPoint = null;
 
             CreateFigure();
 
@@ -258,6 +260,8 @@ namespace Avalonia.Media
         private void AddLine(ref ReadOnlySpan<char> span, bool relative)
         {
             ThrowIfDisposed();
+
+            _previousControlPoint = null;
 
             var next = relative
                                 ? ReadRelativePoint(ref span, _currentPoint)
@@ -276,6 +280,8 @@ namespace Avalonia.Media
         {
             ThrowIfDisposed();
 
+            _previousControlPoint = null;
+
             var next = relative
                                 ? new Point(_currentPoint.X + ReadDouble(ref span), _currentPoint.Y)
                                 : _currentPoint.WithX(ReadDouble(ref span));
@@ -292,6 +298,8 @@ namespace Avalonia.Media
         private void AddVerticalLine(ref ReadOnlySpan<char> span, bool relative)
         {
             ThrowIfDisposed();
+
+            _previousControlPoint = null;
 
             var next = relative
                                 ? new Point(_currentPoint.X, _currentPoint.Y + ReadDouble(ref span))
@@ -320,8 +328,6 @@ namespace Avalonia.Media
                     ? ReadRelativePoint(ref span, _currentPoint)
                     : ReadPoint(ref span);
 
-            _previousControlPoint = point2;
-
             span = ReadSeparator(span);
 
             var point3 = relative
@@ -336,6 +342,8 @@ namespace Avalonia.Media
             _geometryContext.CubicBezierTo(point1, point2, point3);
 
             _currentPoint = point3;
+            _previousControlPoint = point2;
+            _previousControlPointIsCubic = true;
         }
 
         private void AddQuadraticBezierCurve(ref ReadOnlySpan<char> span, bool relative)
@@ -345,8 +353,6 @@ namespace Avalonia.Media
             var start = relative
                     ? ReadRelativePoint(ref span, _currentPoint)
                     : ReadPoint(ref span);
-
-            _previousControlPoint = start;
 
             span = ReadSeparator(span);
 
@@ -362,6 +368,8 @@ namespace Avalonia.Media
             _geometryContext.QuadraticBezierTo(start, end);
 
             _currentPoint = end;
+            _previousControlPoint = start;
+            _previousControlPointIsCubic = false;
         }
 
         private void AddSmoothCubicBezierCurve(ref ReadOnlySpan<char> span, bool relative)
@@ -378,19 +386,21 @@ namespace Avalonia.Media
                     ? ReadRelativePoint(ref span, _currentPoint)
                     : ReadPoint(ref span);
 
-            if (_previousControlPoint != null)
-            {
-                _previousControlPoint = MirrorControlPoint((Point)_previousControlPoint, _currentPoint);
-            }
+            // The first control point is the reflection of the previous cubic control point,
+            // but only if the previous command was a cubic curve (C or S).
+            var point1 = _previousControlPoint != null && _previousControlPointIsCubic
+                ? MirrorControlPoint(_previousControlPoint.Value, _currentPoint)
+                : _currentPoint;
 
             if (!_isOpen)
             {
                 CreateFigure();
             }
 
-            _geometryContext.CubicBezierTo(_previousControlPoint ?? _currentPoint, point2, end);
+            _geometryContext.CubicBezierTo(point1, point2, end);
 
             _previousControlPoint = point2;
+            _previousControlPointIsCubic = true;
 
             _currentPoint = end;
         }
@@ -403,17 +413,21 @@ namespace Avalonia.Media
                     ? ReadRelativePoint(ref span, _currentPoint)
                     : ReadPoint(ref span);
 
-            if (_previousControlPoint != null)
-            {
-                _previousControlPoint = MirrorControlPoint((Point)_previousControlPoint, _currentPoint);
-            }
+            // The control point is the reflection of the previous quadratic control point,
+            // but only if the previous command was a quadratic curve (Q or T).
+            var control = _previousControlPoint != null && !_previousControlPointIsCubic
+                ? MirrorControlPoint(_previousControlPoint.Value, _currentPoint)
+                : _currentPoint;
 
             if (!_isOpen)
             {
                 CreateFigure();
             }
 
-            _geometryContext.QuadraticBezierTo(_previousControlPoint ?? _currentPoint, end);
+            _geometryContext.QuadraticBezierTo(control, end);
+
+            _previousControlPoint = control;
+            _previousControlPointIsCubic = false;
 
             _currentPoint = end;
         }

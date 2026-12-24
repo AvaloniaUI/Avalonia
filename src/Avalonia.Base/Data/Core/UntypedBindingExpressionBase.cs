@@ -404,18 +404,15 @@ public abstract class UntypedBindingExpressionBase : BindingExpressionBase,
             return;
 
         if (Dispatcher.UIThread.CheckAccess())
-        {
             NotifySink(_sink, hasValueChanged, hasErrorChanged);
-        }
         else
-        {
-            // To avoid allocating closure in the outer scope we need to capture variables
-            // locally. This allows us to skip most of the allocations when on UI thread.
-            var sink = _sink;
-            var vc = hasValueChanged;
-            var ec = hasErrorChanged;
-            Dispatcher.UIThread.Post(() => NotifySink(sink, vc, ec));
-        }
+            PostNotifySink(_sink, hasValueChanged, hasErrorChanged);
+    }
+
+    // A separate method, so the closure is allocated only when posting, not on every call.
+    private void PostNotifySink(IBindingExpressionSink sink, bool hasValueChanged, bool hasErrorChanged)
+    {
+        Dispatcher.UIThread.Post(() => NotifySink(sink, hasValueChanged, hasErrorChanged));
     }
 
     private void NotifySink(IBindingExpressionSink sink, bool hasValueChanged, bool hasErrorChanged)
