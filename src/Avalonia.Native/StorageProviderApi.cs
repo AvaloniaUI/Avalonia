@@ -14,7 +14,7 @@ using MicroCom.Runtime;
 
 namespace Avalonia.Native;
 
-internal class StorageProviderApi(IAvnStorageProvider native, bool sandboxEnabled) : IStorageProviderFactory, IDisposable
+internal class StorageProviderApi(IAvnStorageProvider native, bool sandboxEnabled, bool showEditMenu) : IStorageProviderFactory, IDisposable
 {
     private readonly Dictionary<string, int> _openScopes = new();
     private readonly IAvnStorageProvider _native = native;
@@ -161,6 +161,7 @@ internal class StorageProviderApi(IAvnStorageProvider native, bool sandboxEnable
             _native.OpenFileDialog(GetDialogParent(topLevel)?.Native,
                 events,
                 options.AllowMultiple.AsComBool(),
+                showEditMenu.AsComBool(),
                 options.Title ?? string.Empty,
                 suggestedDirectory,
                 options.SuggestedFileName ?? string.Empty,
@@ -182,6 +183,7 @@ internal class StorageProviderApi(IAvnStorageProvider native, bool sandboxEnable
         {
             _native.SaveFileDialog(GetDialogParent(topLevel)?.Native,
                 events,
+                showEditMenu.AsComBool(),
                 options.Title ?? string.Empty,
                 suggestedDirectory,
                 options.SuggestedFileName ?? string.Empty,
@@ -203,6 +205,7 @@ internal class StorageProviderApi(IAvnStorageProvider native, bool sandboxEnable
             _native.SelectFolderDialog(GetDialogParent(topLevel)?.Native,
                 events,
                 options.AllowMultiple.AsComBool(),
+                showEditMenu.AsComBool(),
                 options.Title ?? "",
                 suggestedDirectory);
         }).ConfigureAwait(false);

@@ -166,9 +166,28 @@ public:
         return -1;
     }
 
+    static void ShowFilePanel(NSSavePanel* panel, NSWindow* parentWindow, bool showEditMenu, void (^handler)(NSModalResponse))
+    {
+        auto completion = handler;
+        if (showEditMenu)
+        {
+            auto stopObservingPanelFocus = ObservePanelFocusChangesForEditMenu(panel);
+            completion = ^(NSModalResponse result) {
+                stopObservingPanelFocus();
+                handler(result);
+            };
+        }
+
+        if (parentWindow != nullptr)
+            [panel beginSheetModalForWindow:parentWindow completionHandler:completion];
+        else
+            [panel beginWithCompletionHandler:completion];
+    }
+
     virtual void SelectFolderDialog (const ComPtr<IAvnTopLevel>& parentTopLevel,
                                      const ComPtr<IAvnSystemDialogEvents>& events,
                                      bool allowMultiple,
+                                     bool showEditMenu,
                                      const char* title,
                                      const char* initialDirectory) override
     {
@@ -222,20 +241,14 @@ public:
                 
             };
             
-            if (parentWindow != nullptr)
-            {
-                [panel beginSheetModalForWindow:parentWindow completionHandler:handler];
-            }
-            else
-            {
-                [panel beginWithCompletionHandler: handler];
-            }
+            ShowFilePanel(panel, parentWindow, showEditMenu, handler);
         }
     }
     
     virtual void OpenFileDialog (const ComPtr<IAvnTopLevel>& parentTopLevel,
                                  const ComPtr<IAvnSystemDialogEvents>& events,
                                  bool allowMultiple,
+                                 bool showEditMenu,
                                  const char* title,
                                  const char* initialDirectory,
                                  const char* initialFile,
@@ -297,19 +310,13 @@ public:
 
             };
 
-            if (parentWindow != nullptr)
-            {
-                [panel beginSheetModalForWindow:parentWindow completionHandler:handler];
-            }
-            else
-            {
-                [panel beginWithCompletionHandler: handler];
-            }
+            ShowFilePanel(panel, parentWindow, showEditMenu, handler);
         }
     }
 
     virtual void SaveFileDialog (const ComPtr<IAvnTopLevel>& parentTopLevel,
                                  const ComPtr<IAvnSystemDialogEvents>& events,
+                                 bool showEditMenu,
                                  const char* title,
                                  const char* initialDirectory,
                                  const char* initialFile,
@@ -366,14 +373,7 @@ public:
                 
             };
             
-            if (parentWindow != nullptr)
-            {
-                [panel beginSheetModalForWindow:parentWindow completionHandler:handler];
-            }
-            else
-            {
-                [panel beginWithCompletionHandler: handler];
-            }
+            ShowFilePanel(panel, parentWindow, showEditMenu, handler);
         }
     }
     

@@ -36,6 +36,7 @@ extern ComPtr<IAvnPlatformRenderTimer> CreatePlatformRenderTimer();
 extern ComPtr<IAvnNativeObjectsMemoryManagement> CreateMemoryManagementHelper();
 extern void SetAppMenu(const ComPtr<IAvnMenu>& menu);
 extern void SetServicesMenu(const ComPtr<IAvnMenu>& menu);
+extern dispatch_block_t ObservePanelFocusChangesForEditMenu(NSSavePanel* panel);
 class AvnAppMenu;
 extern ComPtr<AvnAppMenu> GetAppMenu();
 extern NSMenuItem* GetAppMenuItem ();
