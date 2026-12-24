@@ -67,12 +67,14 @@ static class ServerResourceHelperExtensions
         return new ImmutableTransform(transform.Value);
     }
 
-    public static IRenderDataGeometry? GetServer(this Geometry? geometry, Compositor? compositor)
+    public static IRenderDataGeometry? GetServer(this IGeometry? geometry, Compositor? compositor)
     {
         if (geometry == null)
             return null;
+        if (geometry is IRenderDataGeometry renderDataGeometry)
+            return renderDataGeometry;
         if (compositor == null)
-            return geometry.PlatformImpl;
+            return (geometry as Geometry)?.PlatformImpl;
         if (geometry is ICompositionRenderResource<ServerCompositionSimpleGeometry> resource)
             return resource.GetForCompositor(compositor);
         ThrowNotCompatible(geometry);

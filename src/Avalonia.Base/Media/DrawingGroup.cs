@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using Avalonia.Metadata;
 using Avalonia.Platform;
+using Avalonia.Rendering.Composition.Drawing;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Utilities;
 
@@ -257,12 +258,21 @@ namespace Avalonia.Media
                 drawingGroup.ClipGeometry = new RectangleGeometry(rect);
             }
 
-            protected override void PushGeometryClipCore(Geometry clip)
+            protected override void PushGeometryClipCore(IGeometry clip)
             {
                 var drawingGroup = PushNewDrawingGroup();
 
-                drawingGroup.ClipGeometry = clip;
+                drawingGroup.ClipGeometry = clip switch
+                {
+                    Geometry geometry => geometry,
+                    IGeometryImpl geometryImpl => new PlatformGeometry(geometryImpl),
+                    IRenderDataGeometry { GeometryImpl: { } renderGeometryImpl } => new PlatformGeometry(renderGeometryImpl),
+                    _ => null
+                };
             }
+
+            protected override void PushGeometryClipCore(Geometry clip)
+                => PushGeometryClipCore((IGeometry)clip);
 
             protected override void PushOpacityCore(double opacity)
             {

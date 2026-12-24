@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Avalonia.Platform;
+using Avalonia.Rendering.Composition.Drawing;
 using Avalonia.Threading;
 using Avalonia.Utilities;
 using Avalonia.Media.Imaging;
@@ -101,6 +102,36 @@ namespace Avalonia.Media
             if (PenIsVisible(pen))
             {
                 PlatformImpl.DrawLine(pen, p1, p2);
+            }
+        }
+
+        /// <summary>
+        /// Draws a geometry.
+        /// </summary>
+        /// <param name="brush">The fill brush.</param>
+        /// <param name="pen">The stroke pen.</param>
+        /// <param name="geometry">The geometry.</param>
+        public void DrawGeometry(IImmutableBrush? brush, ImmutablePen? pen, IImmutableGeometry geometry)
+        {
+            _ = geometry ?? throw new ArgumentNullException(nameof(geometry));
+
+            if (brush == null && !PenIsVisible(pen))
+            {
+                return;
+            }
+
+            if (geometry is IGeometryImpl geometryImpl)
+            {
+                PlatformImpl.DrawGeometry(brush, pen, geometryImpl);
+            }
+            else if (geometry is IRenderDataGeometry renderDataGeometry)
+            {
+                if (renderDataGeometry.GeometryImpl is { } impl)
+                    PlatformImpl.DrawGeometry(brush, pen, impl);
+            }
+            else
+            {
+                throw new NotSupportedException($"Geometry of type '{geometry.GetType()}' is not supported.");
             }
         }
 
@@ -278,6 +309,36 @@ namespace Avalonia.Media
         {
             PlatformImpl.PushClip(clip);
             return new PushedState(this, PushedState.PushedStateType.Clip);
+        }
+
+        /// <summary>
+        /// Pushes a clip geometry.
+        /// </summary>
+        /// <param name="clip">The clip geometry.</param>
+        /// <returns>A disposable used to undo the clip geometry.</returns>
+        public PushedState PushGeometryClip(IImmutableGeometry clip)
+        {
+            _ = clip ?? throw new ArgumentNullException(nameof(clip));
+
+            if (clip is IGeometryImpl geometryImpl)
+            {
+                PlatformImpl.PushGeometryClip(geometryImpl);
+                return new PushedState(this, PushedState.PushedStateType.GeometryClip);
+            }
+            else if (clip is IRenderDataGeometry renderDataGeometry)
+            {
+                if (renderDataGeometry.GeometryImpl is { } impl)
+                {
+                    PlatformImpl.PushGeometryClip(impl);
+                    return new PushedState(this, PushedState.PushedStateType.GeometryClip);
+                }
+
+                return PushClip(default(Rect));
+            }
+            else
+            {
+                throw new NotSupportedException($"Geometry of type '{clip.GetType()}' is not supported.");
+            }
         }
 
         /// <summary>

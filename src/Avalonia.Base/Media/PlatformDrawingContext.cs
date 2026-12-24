@@ -4,6 +4,7 @@ using Avalonia.Logging;
 using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
 using Avalonia.Platform;
+using Avalonia.Rendering.Composition.Drawing;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Threading;
 using Avalonia.Utilities;
@@ -67,8 +68,21 @@ internal sealed class PlatformDrawingContext : DrawingContext
 
     protected override void PushClipCore(Rect rect) => _impl.PushClip(rect);
 
+    protected override void PushGeometryClipCore(IGeometry clip)
+    {
+        var impl = clip switch
+        {
+            Geometry geometry => geometry.PlatformImpl,
+            IGeometryImpl geometryImpl => geometryImpl,
+            IRenderDataGeometry renderGeometry => renderGeometry.GeometryImpl,
+            _ => null
+        };
+
+        _impl.PushGeometryClip(impl ?? throw new ArgumentException("Geometry has no platform implementation.", nameof(clip)));
+    }
+
     protected override void PushGeometryClipCore(Geometry clip) =>
-        _impl.PushGeometryClip(clip.PlatformImpl ?? throw new ArgumentException());
+        PushGeometryClipCore((IGeometry)clip);
 
     protected override void PushOpacityCore(double opacity) => 
         _impl.PushOpacity(opacity, null);

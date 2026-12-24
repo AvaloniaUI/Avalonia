@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using Avalonia.Platform;
+using Avalonia.Rendering.Composition.Drawing;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Threading;
 using Avalonia.Utilities;
@@ -88,35 +89,67 @@ namespace Avalonia.Media
         /// <param name="brush">The fill brush.</param>
         /// <param name="pen">The stroke pen.</param>
         /// <param name="geometry">The geometry.</param>
-        public void DrawGeometry(IBrush? brush, IPen? pen, Geometry geometry)
+        public void DrawGeometry(IBrush? brush, IPen? pen, IGeometry geometry)
         {
             if (brush != null || PenIsVisible(pen))
                 DrawGeometryCore(brush, pen, geometry);
         }
 
         /// <summary>
-        /// Draws a mutable geometry. Implementations that support compositor-aware resources can keep a reference to
-        /// the <see cref="Geometry"/> so that subsequent changes to it are propagated without re-recording.
-        /// The default implementation simply forwards the geometry's current <see cref="Geometry.PlatformImpl"/>.
+        /// Draws a geometry.
         /// </summary>
-        protected virtual void DrawGeometryCore(IBrush? brush, IPen? pen, Geometry geometry)
+        /// <param name="brush">The fill brush.</param>
+        /// <param name="pen">The stroke pen.</param>
+        /// <param name="geometry">The geometry.</param>
+        protected virtual void DrawGeometryCore(IBrush? brush, IPen? pen, IGeometry geometry)
         {
-            if (geometry.PlatformImpl is { } geometryImpl)
-                DrawGeometryCore(brush, pen, geometryImpl);
+            switch (geometry)
+            {
+                case Geometry mutableGeometry:
+                    DrawGeometryCore(brush, pen, mutableGeometry);
+                    break;
+                case IGeometryImpl geometryImpl:
+                    DrawGeometryCore(brush, pen, geometryImpl);
+                    break;
+                case IRenderDataGeometry { GeometryImpl: { } renderGeometryImpl }:
+                    DrawGeometryCore(brush, pen, renderGeometryImpl);
+                    break;
+            }
         }
-        
+
         /// <summary>
         /// Draws a geometry.
         /// </summary>
         /// <param name="brush">The fill brush.</param>
         /// <param name="pen">The stroke pen.</param>
         /// <param name="geometry">The geometry.</param>
-        public void DrawGeometry(IBrush? brush, IPen? pen, IGeometryImpl geometry)
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public void DrawGeometry(IBrush? brush, IPen? pen, Geometry geometry)
+            => DrawGeometry(brush, pen, (IGeometry)geometry);
+
+        /// <summary>
+        /// Draws a mutable geometry. Implementations that support compositor-aware resources can keep a reference to
+        /// the <see cref="Geometry"/> so that subsequent changes to it are propagated without re-recording.
+        /// The default implementation simply forwards the geometry's current <see cref="Geometry.PlatformImpl"/>.
+        /// </summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        protected virtual void DrawGeometryCore(IBrush? brush, IPen? pen, Geometry geometry)
         {
-            if ((brush != null || PenIsVisible(pen)))
-                DrawGeometryCore(brush, pen, geometry);
+            if (geometry.PlatformImpl is { } geometryImpl)
+                DrawGeometryCore(brush, pen, geometryImpl);
         }
 
+        /// <summary>
+        /// Draws a geometry.
+        /// </summary>
+        /// <param name="brush">The fill brush.</param>
+        /// <param name="pen">The stroke pen.</param>
+        /// <param name="geometry">The geometry.</param>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public void DrawGeometry(IBrush? brush, IPen? pen, IGeometryImpl geometry)
+            => DrawGeometry(brush, pen, (IGeometry)geometry);
+
+        [EditorBrowsable(EditorBrowsableState.Never)]
         protected abstract void DrawGeometryCore(IBrush? brush, IPen? pen, IGeometryImpl geometry);
 
         /// <summary>
@@ -366,14 +399,47 @@ namespace Avalonia.Media
         /// </summary>
         /// <param name="clip">The clip geometry.</param>
         /// <returns>A disposable used to undo the clip geometry.</returns>
-        public PushedState PushGeometryClip(Geometry clip)
+        public PushedState PushGeometryClip(IGeometry clip)
         {
             PushGeometryClipCore(clip);
             _states ??= StateStackPool.Get();
             _states.Push(new RestoreState(this, RestoreState.PushedStateType.GeometryClip));
             return new PushedState(this);
         }
-        
+
+        /// <summary>
+        /// Pushes a clip geometry.
+        /// </summary>
+        /// <param name="clip">The clip geometry.</param>
+        protected virtual void PushGeometryClipCore(IGeometry clip)
+        {
+            switch (clip)
+            {
+                case Geometry geometry:
+                    PushGeometryClipCore(geometry);
+                    break;
+                case IGeometryImpl geometryImpl:
+                    PushGeometryClipCore(new PlatformGeometry(geometryImpl));
+                    break;
+                case IRenderDataGeometry { GeometryImpl: { } renderGeometryImpl }:
+                    PushGeometryClipCore(new PlatformGeometry(renderGeometryImpl));
+                    break;
+                default:
+                    PushGeometryClipCore((Geometry)null!);
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Pushes a clip geometry.
+        /// </summary>
+        /// <param name="clip">The clip geometry.</param>
+        /// <returns>A disposable used to undo the clip geometry.</returns>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public PushedState PushGeometryClip(Geometry clip)
+            => PushGeometryClip((IGeometry)clip);
+
+        [EditorBrowsable(EditorBrowsableState.Never)]
         protected abstract void PushGeometryClipCore(Geometry clip);
 
         /// <summary>
