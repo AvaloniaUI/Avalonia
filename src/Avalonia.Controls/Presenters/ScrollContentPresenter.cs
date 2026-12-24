@@ -803,6 +803,8 @@ namespace Avalonia.Controls.Presenters
             {
                 if (!_arranging)
                 {
+                    // CurrentAnchor may have been queried for the previous offset before layout.
+                    _isAnchorElementDirty = true;
                     InvalidateArrange();
                 }
 

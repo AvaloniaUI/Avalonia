@@ -1386,6 +1386,82 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Theory]
+        [InlineData(Orientation.Vertical, true, 0d, 0)]
+        [InlineData(Orientation.Vertical, false, 0.5d, 3)]
+        [InlineData(Orientation.Horizontal, false, 0d, 0)]
+        public void Removing_And_Appending_Before_Layout_Preserves_First_Visible_Item(
+            Orientation orientation, bool appendFirst, double bufferFactor, int removedIndex)
+        {
+            using var app = App();
+            var template = new FuncDataTemplate<object>((_, _) => new Canvas { Width = 10, Height = 10 });
+            var (target, scroll, itemsControl) = CreateTarget(
+                itemTemplate: template, orientation: orientation, bufferFactor: bufferFactor);
+            var items = (IList)itemsControl.ItemsSource!;
+            var step = orientation == Orientation.Horizontal ? new Vector(10, 0) : new Vector(0, 10);
+
+            // Item 4 is first in the viewport. With a cache, the removed item is still realized.
+            scroll.Offset = step * 4;
+            Layout(target);
+
+            if (appendFirst)
+                items.Add("Item 100");
+            items.RemoveAt(removedIndex);
+            if (!appendFirst)
+                items.Add("Item 100");
+            Layout(target);
+
+            Assert.Equal(step * 3, scroll.Offset);
+            var firstVisible = itemsControl.GetRealizedContainers()
+                .Single(x => x.TranslatePoint(default, scroll) == default(Point));
+            Assert.Equal("Item 4", firstVisible.DataContext);
+        }
+
+        [Fact]
+        public void Removing_And_Appending_Then_Scrolling_Before_Layout_Uses_New_Viewport()
+        {
+            using var app = App();
+            var (target, scroll, itemsControl) = CreateTarget();
+            var items = (IList)itemsControl.ItemsSource!;
+            scroll.Offset = new Vector(0, 40);
+            Layout(target);
+
+            items.RemoveAt(6);
+            items.Add("Item 100");
+            // The removal is below the old anchor (item 4) but above the new one (item 8).
+            scroll.Offset = new Vector(0, 80);
+            Layout(target);
+
+            Assert.Equal(new Vector(0, 70), scroll.Offset);
+            var firstVisible = itemsControl.GetRealizedContainers()
+                .Single(x => x.TranslatePoint(default, scroll)?.Y == 0);
+            Assert.Equal("Item 8", firstVisible.DataContext);
+        }
+
+        [Fact]
+        public void Removing_Cached_Item_And_Appending_Preserves_Anchor_Inside_Container()
+        {
+            using var app = App();
+            var (target, scroll, itemsControl) = CreateTarget(bufferFactor: 0.5);
+            var items = (IList)itemsControl.ItemsSource!;
+            scroll.Offset = new Vector(0, 40);
+            Layout(target);
+
+            IScrollAnchorProvider provider = scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().Single();
+            var container = target.ContainerFromIndex(4)!;
+            var child = container.GetVisualDescendants().OfType<Canvas>().Single();
+            provider.UnregisterAnchorCandidate(container);
+            provider.RegisterAnchorCandidate(child);
+            Assert.Same(child, provider.CurrentAnchor);
+
+            items.RemoveAt(3);
+            items.Add("Item 100");
+            Layout(target);
+
+            Assert.Equal(new Vector(0, 30), scroll.Offset);
+            Assert.Equal(0, child.TranslatePoint(default, scroll)?.Y);
+        }
+
+        [Theory]
         [InlineData(0d, 20)]
         [InlineData(0.5d, 15)]
         public void Inserting_Item_Before_Viewport_Preserves_FirstRealizedIndex(double bufferFactor, int firstIndex)
