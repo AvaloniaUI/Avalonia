@@ -6,6 +6,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Rendering.Composition;
 using Avalonia.UnitTests;
 using SkiaSharp;
 using Xunit;
@@ -295,6 +296,37 @@ namespace Avalonia.Skia.UnitTests
             }
         }
 
+        [Fact]
+        public void Geometry_Hit_Test_Should_Combine_Nested_Transforms_And_Clips()
+        {
+            using (AvaloniaLocator.EnterScope())
+            {
+                SkiaPlatform.Initialize();
+
+                using var child = DrawingRecording.Create(ctx =>
+                {
+                    using (ctx.PushClip(new Rect(0, 0, 100, 100)))
+                    using (ctx.PushTransform(Matrix.CreateTranslation(50, 0)))
+                    {
+                        ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, 20, 20));
+                        // Hidden by the clip.
+                        ctx.DrawRectangle(Brushes.Red, null, new Rect(70, 0, 50, 50));
+                    }
+                });
+                using var parent = DrawingRecording.Create(ctx =>
+                    ctx.DrawRecording(child, Matrix.CreateTranslation(200, 0)));
+
+                IntersectionResult HitTest(double x, double y, double width, double height) =>
+                    parent.HitTest(new RectangleGeometry(new Rect(x, y, width, height)));
+
+                Assert.Equal(IntersectionResult.FullyContains, HitTest(255, 5, 5, 5));
+                Assert.Equal(IntersectionResult.Intersects, HitTest(260, 5, 200, 5));
+                Assert.Equal(IntersectionResult.FullyInside, HitTest(190, -10, 300, 200));
+                Assert.Equal(IntersectionResult.Empty, HitTest(290, 0, 60, 10));
+                Assert.Equal(IntersectionResult.Empty, HitTest(55, 5, 5, 5));
+            }
+        }
+
         internal static void AssertGeometryCanBeShared(IGeometryImpl? geometry, Point inside)
         {
             var impl = Assert.IsAssignableFrom<GeometryImpl>(geometry);
@@ -321,6 +353,210 @@ namespace Avalonia.Skia.UnitTests
                 () => canvas.DrawPath(fill, paint));
 
             Assert.Equal(SKColors.Black, bitmap.GetPixel((int)inside.X, (int)inside.Y));
+        }
+
+        private static IntersectionResult HitTestRecording(Action<DrawingContext> record, Geometry geometry)
+        {
+            using var recording = DrawingRecording.Create(record);
+            return recording.HitTest(geometry);
+        }
+
+        [Theory]
+        [InlineData(1, 100, 10, 10, 20, 20, IntersectionResult.FullyContains)]
+        [InlineData(1, 100, 80, 10, 60, 20, IntersectionResult.Intersects)]
+        [InlineData(1, 100, 110, 10, 20, 20, IntersectionResult.Empty)]
+        [InlineData(1, 100, -10, -10, 200, 200, IntersectionResult.FullyInside)]
+        [InlineData(10, 10, 12, 12, 2, 2, IntersectionResult.FullyContains)]
+        public void Geometry_Hit_Test_Should_Find_Enlarged_Recordings(double size, double scale,
+            double x, double y, double width, double height, IntersectionResult expected)
+        {
+            using (AvaloniaLocator.EnterScope())
+            {
+                SkiaPlatform.Initialize();
+                using var child = DrawingRecording.Create(ctx =>
+                    ctx.DrawRectangle(Brushes.Red, null, new Rect(0, 0, size, size)));
+
+                Assert.Equal(expected, HitTestRecording(
+                    ctx => ctx.DrawRecording(child, Matrix.CreateScale(scale, scale)),
+                    new RectangleGeometry(new Rect(x, y, width, height))));
+            }
+        }
+
+        public enum ThinShape { Rectangle, Line, Outline, WideRectangle, EmptyGeometry }
+
+        [Theory]
+        [InlineData(ThinShape.Rectangle)]
+        [InlineData(ThinShape.Line)]
+        [InlineData(ThinShape.Outline)]
+        [InlineData(ThinShape.WideRectangle)]
+        [InlineData(ThinShape.EmptyGeometry)]
+        public void Geometry_Hit_Test_Should_Enclose_Thin_Shapes(ThinShape shape)
+        {
+            using (AvaloniaLocator.EnterScope())
+            {
+                SkiaPlatform.Initialize();
+                var pen = new Pen(Brushes.Black, 0.4);
+                var width = shape == ThinShape.WideRectangle ? 5000 : 50;
+
+                Assert.Equal(IntersectionResult.FullyInside, HitTestRecording(ctx =>
+                {
+                    ctx.DrawRectangle(Brushes.Red, null, new Rect(20, 20, 50, 50));
+                    switch (shape)
+                    {
+                        case ThinShape.Rectangle:
+                        case ThinShape.WideRectangle:
+                            ctx.DrawRectangle(Brushes.Black, null, new Rect(20, 80, width, 0.4));
+                            break;
+                        case ThinShape.Line:
+                            ctx.DrawLine(pen, new Point(25, 40), new Point(60, 40));
+                            break;
+                        case ThinShape.Outline:
+                            ctx.DrawRectangle(null, pen, new Rect(25, 25, 30, 30));
+                            break;
+                        case ThinShape.EmptyGeometry:
+                            ctx.DrawGeometry(Brushes.Black, null, new StreamGeometry());
+                            break;
+                    }
+                }, new RectangleGeometry(new Rect(0, 0, width + 50, 100))));
+            }
+        }
+
+        [Fact]
+        public void Geometry_Hit_Test_Should_Ignore_Content_Hidden_By_A_Clip()
+        {
+            using (AvaloniaLocator.EnterScope())
+            {
+                SkiaPlatform.Initialize();
+                var clip = new Rect(0, 0, 100, 100);
+
+                Assert.Equal(IntersectionResult.FullyInside, HitTestRecording(ctx =>
+                {
+                    using (ctx.PushClip(clip))
+                    {
+                        ctx.DrawRectangle(Brushes.Red, null, new Rect(20, 20, 10, 10));
+                        ctx.DrawRectangle(Brushes.Red, null, new Rect(200, 200, 10, 10));
+                    }
+                }, new RectangleGeometry(new Rect(10, 10, 50, 50))));
+
+                Assert.Equal(IntersectionResult.FullyInside, HitTestRecording(ctx =>
+                {
+                    using (ctx.PushClip(clip))
+                        ctx.DrawRectangle(Brushes.Red, null, new Rect(80, 10, 50, 50));
+                }, new RectangleGeometry(new Rect(70, 5, 200, 80))));
+
+                Assert.Equal(IntersectionResult.FullyInside, HitTestRecording(ctx =>
+                {
+                    ctx.DrawRectangle(Brushes.Red, null, new Rect(20, 20, 10, 10));
+                    using (ctx.PushClip(new Rect(200, 200, 10, 10)))
+                        ctx.DrawRectangle(Brushes.Red, null, new Rect(300, 20, 10, 10));
+                }, new RectangleGeometry(new Rect(10, 10, 50, 50))));
+            }
+        }
+
+        [Theory]
+        [InlineData(0.01)]
+        [InlineData(1)]
+        [InlineData(100)]
+        public void Geometry_Comparison_Should_Not_Depend_On_The_Scale(double scale)
+        {
+            using (AvaloniaLocator.EnterScope())
+            {
+                SkiaPlatform.Initialize();
+                var circle = new EllipseGeometry(new Rect(0, 0, 100 * scale, 100 * scale));
+
+                IntersectionResult? Compare(double x, double y, double size) =>
+                    new RectangleGeometry(new Rect(x * scale, y * scale, size * scale, size * scale))
+                        .GetFillIntersectionResult(circle);
+
+                Assert.Equal(IntersectionResult.FullyInside, Compare(-10, -10, 120));
+                Assert.Equal(IntersectionResult.FullyInside, Compare(0, 0, 100));
+                Assert.Equal(IntersectionResult.FullyContains, Compare(40, 40, 20));
+                Assert.Equal(IntersectionResult.Intersects, Compare(50, 50, 100));
+                // Inside the bounds of the circle, but outside its curve.
+                Assert.Equal(IntersectionResult.Empty, Compare(2, 2, 8));
+            }
+        }
+
+        [Fact]
+        public void Geometry_Hit_Test_Should_Apply_A_Clip_To_Rotated_Content()
+        {
+            using (AvaloniaLocator.EnterScope())
+            {
+                SkiaPlatform.Initialize();
+
+                IntersectionResult HitTest(Rect hidden, Rect geometry) => HitTestRecording(ctx =>
+                {
+                    using (ctx.PushClip(new Rect(0, 0, 100, 100)))
+                    using (ctx.PushTransform(Matrix.CreateRotation(Math.PI / 4)))
+                    {
+                        // Appears around the vertical line at x = 0 that the clip cuts it at.
+                        ctx.DrawRectangle(Brushes.Red, null, new Rect(20, 20, 20, 20));
+                        ctx.DrawRectangle(Brushes.Red, null, hidden);
+                    }
+                }, new RectangleGeometry(geometry));
+
+                var hidden = new Rect(200, 20, 20, 20);
+                Assert.Equal(IntersectionResult.FullyInside, HitTest(hidden, new Rect(-1, 20, 40, 50)));
+                Assert.Equal(IntersectionResult.Intersects, HitTest(hidden, new Rect(5, 20, 40, 50)));
+                Assert.Equal(IntersectionResult.Empty, HitTest(hidden, new Rect(-20, 20, 15, 50)));
+                Assert.Equal(IntersectionResult.Intersects,
+                    HitTest(new Rect(80, 20, 10, 10), new Rect(-1, 20, 40, 50)));
+            }
+        }
+
+        [Theory]
+        [InlineData(0, 0)]
+        [InlineData(double.NegativeInfinity, double.NegativeInfinity)]
+        public void Geometry_Hit_Test_Should_Find_Rotated_Content_In_An_Unbounded_Clip(double x, double y)
+        {
+            using (AvaloniaLocator.EnterScope())
+            {
+                SkiaPlatform.Initialize();
+
+                Assert.Equal(IntersectionResult.FullyInside, HitTestRecording(ctx =>
+                {
+                    using (ctx.PushClip(new Rect(x, y, double.PositiveInfinity, double.PositiveInfinity)))
+                    using (ctx.PushTransform(Matrix.CreateRotation(0.1)))
+                        ctx.DrawRectangle(Brushes.Red, null, new Rect(20, 20, 10, 10));
+                }, new RectangleGeometry(new Rect(0, 0, 60, 60))));
+            }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Geometry_Hit_Test_Should_Ignore_Shapes_That_Paint_Nothing(bool figure)
+        {
+            using (AvaloniaLocator.EnterScope())
+            {
+                SkiaPlatform.Initialize();
+                var geometry = figure
+                    ? new PathGeometry
+                    {
+                        Figures =
+                        [
+                            new PathFigure
+                            {
+                                StartPoint = new Point(100, 10), IsFilled = false, IsClosed = true,
+                                Segments =
+                                [
+                                    new LineSegment { Point = new Point(180, 10) },
+                                    new LineSegment { Point = new Point(180, 80) }
+                                ]
+                            }
+                        ]
+                    }
+                    : (Geometry)new LineGeometry(new Point(100, 10), new Point(180, 80));
+
+                Assert.Equal(IntersectionResult.Empty, HitTestRecording(
+                    ctx => ctx.DrawGeometry(Brushes.Red, null, geometry),
+                    new RectangleGeometry(new Rect(90, 0, 100, 100))));
+                Assert.Equal(IntersectionResult.FullyInside, HitTestRecording(ctx =>
+                {
+                    ctx.DrawRectangle(Brushes.Red, null, new Rect(10, 10, 20, 20));
+                    ctx.DrawGeometry(Brushes.Red, null, geometry);
+                }, new RectangleGeometry(new Rect(0, 0, 50, 50))));
+            }
         }
     }
 }

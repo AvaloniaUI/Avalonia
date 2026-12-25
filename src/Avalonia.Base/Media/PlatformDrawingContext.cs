@@ -1,9 +1,11 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Avalonia.Logging;
 using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
 using Avalonia.Platform;
+using Avalonia.Rendering.Composition;
+using Avalonia.Rendering.Composition.Drawing;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Threading;
 using Avalonia.Utilities;
@@ -41,15 +43,41 @@ internal sealed class PlatformDrawingContext : DrawingContext
     internal override void DrawBitmap(IRef<IBitmapImpl> source, double opacity, Rect sourceRect, Rect destRect) =>
         _impl.DrawBitmap(source.Item, opacity, sourceRect, destRect);
 
-    public override void Custom(ICustomDrawOperation custom)
+    internal override void DrawRecordingCore(DrawingRecording recording, Matrix transform)
     {
-        using var immediateDrawingContext = new ImmediateDrawingContext(_impl, false);
+        if (transform.IsIdentity)
+        {
+            Replay(recording);
+            return;
+        }
+
+        using (PushTransform(transform))
+            Replay(recording);
+    }
+
+    private void Replay(DrawingRecording recording)
+    {
+        using var content = recording.AcquireContent();
+        content.Replay(_impl, catchCustomOperationErrors: true);
+    }
+
+    public override void Custom(ICustomDrawOperation custom) => RenderCustom(_impl, custom);
+
+    /// <summary>
+    /// Renders a custom draw operation, logging any exception it throws. Whatever state the
+    /// operation left pushed is popped again.
+    /// </summary>
+    internal static void RenderCustom(IDrawingContextImpl impl, ICustomDrawOperation custom)
+    {
+        using var immediateDrawingContext = new ImmediateDrawingContext(impl, false);
         try
         {
             custom.Render(immediateDrawingContext);
         }
         catch (Exception e)
         {
+            if (custom is SharedDrawOperation shared)
+                custom = shared.Operation;
             Logger.TryGet(LogEventLevel.Error, LogArea.Visual)
                 ?.Log(custom, $"Exception in {custom.GetType().Name}.{nameof(ICustomDrawOperation.Render)} {{0}}", e);
         }
@@ -72,6 +100,7 @@ internal sealed class PlatformDrawingContext : DrawingContext
 
     protected override void PushOpacityCore(double opacity) => 
         _impl.PushOpacity(opacity, null);
+
 
     protected override void PushOpacityMaskCore(IBrush mask, Rect bounds) =>
         _impl.PushOpacityMask(mask, bounds);
@@ -110,7 +139,7 @@ internal sealed class PlatformDrawingContext : DrawingContext
             (_transforms ?? throw new ObjectDisposedException(nameof(PlatformDrawingContext))).Pop();
 
     protected override void PopRenderOptionsCore() => _impl.PopRenderOptions();
-    
+
     protected override void PopTextOptionsCore() => _impl.PopTextOptions();
 
     /// <inheritdoc />

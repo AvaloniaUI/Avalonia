@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Buffers;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -10,9 +10,20 @@ namespace Avalonia.Rendering.Composition.Drawing;
 
 internal partial class RenderDataStream
 {
-    private const int MaxStackScopeDepth = 64;
+    // Every level of nested recordings takes this space on the stack again.
+    private const int MaxStackScopeDepth = 16;
 
-    public void Visit<TVisitor, TScope>(ref TVisitor visitor)
+    /// <summary>
+    /// How many levels of recordings can be nested. Each level is read by a recursive call, so
+    /// deeper nesting could overflow the stack, which ends the process.
+    /// </summary>
+    internal const int MaxNestingDepth = 100;
+
+    /// <param name="visitor">The visitor to run over the recorded operations.</param>
+    /// <param name="useClientResources">True to resolve resources to their live client-side objects,
+    /// which only the UI thread may read; false to resolve them to their server-side counterparts,
+    /// which only the render thread may read.</param>
+    public void Visit<TVisitor, TScope>(ref TVisitor visitor, bool useClientResources)
         where TVisitor : struct, IRenderDataVisitor<TScope>
         where TScope : unmanaged
     {
@@ -46,7 +57,7 @@ internal partial class RenderDataStream
                         var p = reader.ReadPayload<DrawRectanglePayload>();
                         var shadows = ReadBoxShadows(ref reader, p.BoxShadowCount);
                         visitor.OnDrawRectangle(
-                            (IBrush?)_resources[p.ServerBrush],
+                            GetBrush(p.ServerBrush, useClientResources),
                             (IPen?)_resources[p.ServerPen],
                             (IPen?)_resources[p.ClientPen],
                             p.Rect, shadows);
@@ -56,7 +67,7 @@ internal partial class RenderDataStream
                     {
                         var p = reader.ReadPayload<DrawEllipsePayload>();
                         visitor.OnDrawEllipse(
-                            (IBrush?)_resources[p.ServerBrush],
+                            GetBrush(p.ServerBrush, useClientResources),
                             (IPen?)_resources[p.ServerPen],
                             (IPen?)_resources[p.ClientPen],
                             p.Rect);
@@ -66,17 +77,17 @@ internal partial class RenderDataStream
                     {
                         var p = reader.ReadPayload<DrawGeometryPayload>();
                         visitor.OnDrawGeometry(
-                            (IBrush?)_resources[p.ServerBrush],
+                            GetBrush(p.ServerBrush, useClientResources),
                             (IPen?)_resources[p.ServerPen],
                             (IPen?)_resources[p.ClientPen],
-                            GetGeometryImpl(_resources[p.Geometry]));
+                            GetGeometryImpl(p.Geometry, useClientResources));
                         break;
                     }
                     case RenderDataOpcode.DrawGlyphRun:
                     {
                         var p = reader.ReadPayload<DrawGlyphRunPayload>();
                         visitor.OnDrawGlyphRun(
-                            (IBrush?)_resources[p.ServerBrush],
+                            GetBrush(p.ServerBrush, useClientResources),
                             (IRef<IGlyphRunImpl>?)_resources[p.GlyphRun]);
                         break;
                     }
@@ -94,6 +105,16 @@ internal partial class RenderDataStream
                         visitor.OnDrawCustom((ICustomDrawOperation?)_resources[p.Operation]);
                         break;
                     }
+                    case RenderDataOpcode.DrawRecording:
+                    {
+                        var p = reader.ReadPayload<DrawRecordingPayload>();
+                        visitor.OnDrawRecording(
+                            (ServerCompositionRenderData?)_resources[p.ServerRenderData],
+                            (CompositionRenderData?)_resources[p.ClientRenderData],
+                            _resources[p.Stream] as IRef<RecordedStream>,
+                            p.Transform);
+                        break;
+                    }
                     case RenderDataOpcode.PushClip:
                     {
                         var p = reader.ReadPayload<PushClipPayload>();
@@ -103,7 +124,8 @@ internal partial class RenderDataStream
                     case RenderDataOpcode.PushGeometryClip:
                     {
                         var p = reader.ReadPayload<PushGeometryClipPayload>();
-                        scopes[depth++] = visitor.OnPushGeometryClip(GetGeometryImpl(_resources[p.Geometry]));
+                        scopes[depth++] = visitor.OnPushGeometryClip(
+                            GetGeometryImpl(p.Geometry, useClientResources));
                         break;
                     }
                     case RenderDataOpcode.PushOpacity:
@@ -116,7 +138,7 @@ internal partial class RenderDataStream
                     {
                         var p = reader.ReadPayload<PushOpacityMaskPayload>();
                         scopes[depth++] = visitor.OnPushOpacityMask(
-                            (IBrush?)_resources[p.Brush], p.Bounds);
+                            GetBrush(p.Brush, useClientResources), p.Bounds);
                         break;
                     }
                     case RenderDataOpcode.PushTransform:
@@ -175,6 +197,12 @@ internal partial class RenderDataStream
         return new BoxShadows(first, rest);
     }
 
-    private static IGeometryImpl? GetGeometryImpl(object? resource)
-        => ((IRenderDataGeometry?)resource)?.GeometryImpl;
+    private IBrush? GetBrush(int handle, bool useClientResources)
+        => (IBrush?)(useClientResources ? _resources.GetClient(handle) : _resources[handle]);
+
+    private IGeometryImpl? GetGeometryImpl(int handle, bool useClientResources)
+    {
+        var resource = useClientResources ? _resources.GetClient(handle) : _resources[handle];
+        return resource is Geometry geometry ? geometry.PlatformImpl : ((IRenderDataGeometry?)resource)?.GeometryImpl;
+    }
 }
