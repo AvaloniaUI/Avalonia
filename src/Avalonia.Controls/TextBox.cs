@@ -1003,15 +1003,29 @@ namespace Avalonia.Controls
 
         protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
         {
+            if (_presenter != null)
+            {
+                _presenter.PropertyChanged -= PresenterPropertyChanged;
+            }
+
             _presenter = e.NameScope.Get<TextPresenter>("PART_TextPresenter");
 
             _scrollViewer = e.NameScope.Find<ScrollViewer>("PART_ScrollViewer");
 
             _imClient.SetPresenter(_presenter, this);
 
-            if (IsFocused)
+            if (_presenter != null)
             {
-                _presenter?.ShowCaret();
+                _presenter.PropertyChanged += PresenterPropertyChanged;
+
+                if (IsFocused)
+                {
+                    _presenter.ShowCaret();
+                }
+                else if (IsInactiveSelectionHighlightEnabled)
+                {
+                    _presenter.ShowSelectionHighlight = true;
+                }
             }
         }
 
@@ -1033,6 +1047,7 @@ namespace Avalonia.Controls
                     }
                 }
 
+                _presenter.PropertyChanged -= PresenterPropertyChanged;
                 _presenter.PropertyChanged += PresenterPropertyChanged;
             }
         }
@@ -1055,12 +1070,7 @@ namespace Avalonia.Controls
         {
             if (e.Property == TextPresenter.PreeditTextProperty)
             {
-                if (string.IsNullOrEmpty(e.OldValue as string) && !string.IsNullOrEmpty(e.NewValue as string))
-                {
-                    PseudoClasses.Set(":empty", false);
-
-                    DeleteSelection();
-                }
+                UpdatePseudoclasses();
             }
         }
 
@@ -2638,7 +2648,7 @@ namespace Avalonia.Controls
 
         private void UpdatePseudoclasses()
         {
-            PseudoClasses.Set(":empty", string.IsNullOrEmpty(Text));
+            PseudoClasses.Set(":empty", string.IsNullOrEmpty(Text) && string.IsNullOrEmpty(_presenter?.PreeditText));
             PseudoClasses.Set(":touch-mode", _isInTouchMode);
         }
 

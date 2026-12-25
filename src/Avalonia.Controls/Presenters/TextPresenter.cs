@@ -447,8 +447,9 @@ namespace Avalonia.Controls.Presenters
             var selectionStart = SelectionStart;
             var selectionEnd = SelectionEnd;
             var selectionBrush = SelectionBrush;
+            var hasPreedit = !string.IsNullOrEmpty(PreeditText);
 
-            if (ShowSelectionHighlight && selectionStart != selectionEnd && selectionBrush != null)
+            if (!hasPreedit && ShowSelectionHighlight && selectionStart != selectionEnd && selectionBrush != null)
             {
                 var start = Math.Min(selectionStart, selectionEnd);
                 var length = Math.Max(selectionStart, selectionEnd) - start;
@@ -473,7 +474,7 @@ namespace Avalonia.Controls.Presenters
 
             RenderInternal(context);
 
-            if ((selectionStart != selectionEnd || !_caretBlink))
+            if ((!hasPreedit && selectionStart != selectionEnd) || !_caretBlink)
             {
                 return;
             }
@@ -588,12 +589,12 @@ namespace Avalonia.Controls.Presenters
 
             var caretIndex = CaretIndex;
             var preeditText = PreeditText;
-            var text = GetCombinedText(Text, caretIndex, preeditText);
-            var typeface = new Typeface(FontFamily, FontStyle, FontWeight, FontStretch, FontVariations);
             var selectionStart = SelectionStart;
             var selectionEnd = SelectionEnd;
             var start = Math.Min(selectionStart, selectionEnd);
             var length = Math.Max(selectionStart, selectionEnd) - start;
+            var text = GetCombinedText(Text, caretIndex, selectionStart, selectionEnd, preeditText);
+            var typeface = new Typeface(FontFamily, FontStyle, FontWeight, FontStretch, FontVariations);
 
             IReadOnlyList<ValueSpan<TextRunProperties>>? textStyleOverrides = null;
 
@@ -601,7 +602,8 @@ namespace Avalonia.Controls.Presenters
 
             if (!string.IsNullOrEmpty(preeditText))
             {
-                var preeditHighlight = new ValueSpan<TextRunProperties>(caretIndex, preeditText.Length,
+                var preeditStart = length > 0 ? start : caretIndex;
+                var preeditHighlight = new ValueSpan<TextRunProperties>(preeditStart, preeditText.Length,
                         new GenericTextRunProperties(
                             typeface,
                             FontSize,
@@ -643,7 +645,7 @@ namespace Avalonia.Controls.Presenters
             return result;
         }
 
-        private static string? GetCombinedText(string? text, int caretIndex, string? preeditText)
+        private static string? GetCombinedText(string? text, int caretIndex, int selectionStart, int selectionEnd, string? preeditText)
         {
             if (string.IsNullOrEmpty(preeditText))
             {
@@ -655,11 +657,17 @@ namespace Avalonia.Controls.Presenters
                 return preeditText;
             }
 
-            var sb = StringBuilderCache.Acquire(text.Length + preeditText.Length);
+            var replaceStart = selectionStart != selectionEnd ? Math.Min(selectionStart, selectionEnd) : caretIndex;
+            var replaceEnd = selectionStart != selectionEnd ? Math.Max(selectionStart, selectionEnd) : caretIndex;
 
-            sb.Append(text.Substring(0, caretIndex));
-            sb.Insert(caretIndex, preeditText);
-            sb.Append(text.Substring(caretIndex));
+            replaceStart = Math.Clamp(replaceStart, 0, text.Length);
+            replaceEnd = Math.Clamp(replaceEnd, replaceStart, text.Length);
+
+            var sb = StringBuilderCache.Acquire(text.Length - (replaceEnd - replaceStart) + preeditText.Length);
+
+            sb.Append(text, 0, replaceStart);
+            sb.Append(preeditText);
+            sb.Append(text, replaceEnd, text.Length - replaceEnd);
 
             return StringBuilderCache.GetStringAndRelease(sb);
         }
@@ -1091,7 +1099,13 @@ namespace Avalonia.Controls.Presenters
                     ? cursorPosition.Value
                     : preeditText.Length;
 
-                _pendingCaretTextPosition = CaretIndex + cursorPos;
+                var selectionStart = SelectionStart;
+                var selectionEnd = SelectionEnd;
+                var preeditStart = selectionStart != selectionEnd
+                    ? Math.Min(selectionStart, selectionEnd)
+                    : CaretIndex;
+
+                _pendingCaretTextPosition = preeditStart + cursorPos;
                 _caretBoundsDirty = true;
 
                 InvalidateMeasure();
@@ -1154,7 +1168,7 @@ namespace Avalonia.Controls.Presenters
                 case nameof(SelectionStart):
                 case nameof(SelectionEnd):
                     {
-                        if (SelectionForegroundBrush != null)
+                        if (SelectionForegroundBrush != null || !string.IsNullOrEmpty(PreeditText))
                         {
                             InvalidateTextLayout();
                         }
