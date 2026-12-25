@@ -39,7 +39,7 @@ namespace Avalonia.Media.Transformation
 
             if (string.IsNullOrEmpty(s))
             {
-                throw new ArgumentException(nameof(s));
+                ThrowInvalidFormat();
             }
 
             var span = s.AsSpan().Trim();
@@ -56,7 +56,7 @@ namespace Avalonia.Media.Transformation
                 var beginIndex = span.IndexOf('(');
                 var endIndex = span.IndexOf(')');
 
-                if (beginIndex == -1 || endIndex == -1)
+                if (beginIndex == -1 || endIndex < beginIndex)
                 {
                     ThrowInvalidFormat();
                 }
