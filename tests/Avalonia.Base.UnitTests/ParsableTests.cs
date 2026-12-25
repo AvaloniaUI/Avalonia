@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using Avalonia.Animation.Easings;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Transformation;
 using Avalonia.UnitTests;
@@ -62,3 +64,10 @@ public class SolidColorBrushParsingTests() : ParsableTestsBase<SolidColorBrush>(
 
 public class EffectParsingTests() : ParsableTestsBase<IEffect>(
     "blur(1.5)", x => x is IBlurEffect { Radius: 1.5 }, "", "blur", "blur(a)", "drop-shadow(1 2 3 unknown)");
+
+public class EasingParsingTests() : ParsableTestsBase<Easing>("CubicEaseIn", x => x is CubicEaseIn, "", "unknown", "1,2,3");
+
+public class SplineEasingParsingTests() : ParsableTestsBase<Easing>(
+    "0.25,0.5,0.75,1", x => x is SplineEasing { X1: 0.25, Y1: 0.5, X2: 0.75, Y2: 1 });
+
+public class CursorParsingTests() : PlatformParsingTestsBase<Cursor>("hand", x => x.ToString() == "Hand", "", "unknown");
