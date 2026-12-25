@@ -1,8 +1,10 @@
 ﻿using System;
+using System.Diagnostics.CodeAnalysis;
+using Avalonia.Utilities;
 
 namespace Avalonia.Media.Fonts
 {
-    public readonly record struct OpenTypeTag
+    public readonly record struct OpenTypeTag : IParsable<OpenTypeTag>, IFormattable
     {
         internal static readonly OpenTypeTag None = new OpenTypeTag(0, 0, 0, 0);
         internal static readonly OpenTypeTag Max = new OpenTypeTag(byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue);
@@ -40,6 +42,42 @@ namespace Avalonia.Media.Fonts
                 realTag[i] = ' ';
 
             return new OpenTypeTag(realTag[0], realTag[1], realTag[2], realTag[3]);
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses an <see cref="OpenTypeTag"/>. The provider is ignored.
+        /// </summary>
+        public static OpenTypeTag Parse(string s, IFormatProvider? provider)
+        {
+            ArgumentNullException.ThrowIfNull(s);
+            return Parse(s);
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse an <see cref="OpenTypeTag"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out OpenTypeTag result)
+        {
+            if (s is null)
+            {
+                result = default;
+                return false;
+            }
+
+            result = Parse(s);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the tag. Only the "G" format is supported. The provider is ignored.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            return ToString();
         }
 
         public override string ToString()

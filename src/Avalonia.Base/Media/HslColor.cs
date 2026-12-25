@@ -3,6 +3,7 @@
 //
 // Licensed to The Avalonia Project under MIT License, courtesy of The .NET Foundation.
 
+using System.Diagnostics.CodeAnalysis;
 using System;
 using System.Globalization;
 using System.Text;
@@ -18,6 +19,9 @@ namespace Avalonia.Media
     public
 #endif
     readonly struct HslColor : IEquatable<HslColor>, IFormattable
+#if !BUILDTASK
+        , IParsable<HslColor>
+#endif
     {
         /// <summary>
         /// Initializes a new instance of the <see cref="HslColor"/> struct.
@@ -319,13 +323,26 @@ namespace Avalonia.Media
             throw new FormatException($"Invalid HSL color string: '{s}'.");
         }
 
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses an <see cref="HslColor"/>. The provider is ignored.
+        /// </summary>
+        public static HslColor Parse(string s, IFormatProvider? provider) => Parse(s);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse an <see cref="HslColor"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out HslColor result) =>
+            TryParse(s, out result);
+
         /// <summary>
         /// Parses an HSL color string.
         /// </summary>
         /// <param name="s">The HSL color string to parse.</param>
         /// <param name="hslColor">The parsed <see cref="HslColor"/>.</param>
         /// <returns>True if parsing was successful; otherwise, false.</returns>
-        public static bool TryParse(string? s, out HslColor hslColor)
+        public static bool TryParse([NotNullWhen(true)] string? s, out HslColor hslColor)
         {
             bool prefixMatched = false;
 

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using Avalonia.Input.Platform;
@@ -10,7 +11,7 @@ namespace Avalonia.Input
     /// <summary>
     /// Defines a keyboard input combination.
     /// </summary>
-    public sealed class KeyGesture : IEquatable<KeyGesture>, IFormattable
+    public sealed class KeyGesture : IEquatable<KeyGesture>, IParsable<KeyGesture>, IFormattable
     {
         private static readonly Dictionary<string, Key> s_keySynonyms = new Dictionary<string, Key>
         {
@@ -61,8 +62,48 @@ namespace Avalonia.Input
         
         public KeyModifiers KeyModifiers { get; }
 
+        /// <summary>
+        /// Parses a <see cref="KeyGesture"/>.
+        /// </summary>
         public static KeyGesture Parse(string gesture)
         {
+            if (gesture is null)
+            {
+                throw new ArgumentNullException(nameof(gesture));
+            }
+
+            return TryParse(gesture, null, out var result) ?
+                result :
+                throw new ArgumentException($"Invalid KeyGesture: '{gesture}'.", nameof(gesture));
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="KeyGesture"/>. The provider is ignored.
+        /// </summary>
+        public static KeyGesture Parse(string s, IFormatProvider? provider)
+        {
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException($"Invalid KeyGesture: '{s}'.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="KeyGesture"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out KeyGesture result)
+        {
+            result = null;
+
+            if (s is null)
+            {
+                return false;
+            }
+
             // string.Split can't be used here because "Ctrl++" is a perfectly valid key gesture
 
             var key = Key.None;
@@ -70,25 +111,30 @@ namespace Avalonia.Input
 
             var cstart = 0;
 
-            for (var c = 0; c <= gesture.Length; c++)
+            for (var c = 0; c <= s.Length; c++)
             {
-                var ch = c == gesture.Length ? '\0' : gesture[c];
-                bool isLast = c == gesture.Length;
+                var ch = c == s.Length ? '\0' : s[c];
+                bool isLast = c == s.Length;
 
                 if (isLast || (ch == '+' && cstart != c))
                 {
-                    var partSpan = gesture.AsSpan(cstart, c - cstart).Trim();
+                    var partSpan = s.AsSpan(cstart, c - cstart).Trim();
 
                     if (!TryParseKey(partSpan.ToString(), out key))
                     {
-                        keyModifiers |= ParseModifier(partSpan);
+                        if (!TryParseModifier(partSpan, out var modifier))
+                        {
+                            return false;
+                        }
+
+                        keyModifiers |= modifier;
                     }
                     cstart = c + 1;
                 }
             }
 
-
-            return new KeyGesture(key, keyModifiers);
+            result = new KeyGesture(key, keyModifiers);
+            return true;
         }
 
         public override string ToString() => ToString(null, null);
@@ -173,21 +219,23 @@ namespace Avalonia.Input
             return false;
         }
 
-        private static KeyModifiers ParseModifier(ReadOnlySpan<char> modifier)
+        private static bool TryParseModifier(ReadOnlySpan<char> modifier, out KeyModifiers result)
         {
             if (modifier.Equals("ctrl".AsSpan(), StringComparison.OrdinalIgnoreCase))
             {
-                return KeyModifiers.Control;
+                result = KeyModifiers.Control;
+                return true;
             }
 
             if (modifier.Equals("cmd".AsSpan(), StringComparison.OrdinalIgnoreCase) ||
                 modifier.Equals("win".AsSpan(), StringComparison.OrdinalIgnoreCase) ||
                 modifier.Equals("⌘".AsSpan(), StringComparison.OrdinalIgnoreCase))
             {
-                return KeyModifiers.Meta;
+                result = KeyModifiers.Meta;
+                return true;
             }
 
-            return Enum.Parse<KeyModifiers>(modifier.ToString(), true);
+            return Enum.TryParse(modifier, true, out result);
         }
 
         private static Key ResolveNumPadOperationKey(Key key)

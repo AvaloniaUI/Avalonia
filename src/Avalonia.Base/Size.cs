@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 #if !BUILDTASK
@@ -15,6 +16,10 @@ namespace Avalonia
     public
 #endif
     readonly struct Size : IEquatable<Size>
+#if !BUILDTASK
+        , IParsable<Size>
+#endif
+        , IFormattable
     {
         /// <summary>
         /// A size representing infinity.
@@ -160,14 +165,46 @@ namespace Avalonia
         /// </summary>
         /// <param name="s">The string.</param>
         /// <returns>The <see cref="Size"/>.</returns>
-        public static Size Parse(string s)
+        public static Size Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="Size"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static Size Parse(string s, IFormatProvider? provider)
         {
-            using (var tokenizer = new SpanStringTokenizer(s, CultureInfo.InvariantCulture, exceptionMessage: "Invalid Size."))
+            if (s is null)
             {
-                return new Size(
-                    tokenizer.ReadDouble(),
-                    tokenizer.ReadDouble());
+                throw new ArgumentNullException(nameof(s));
             }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid Size.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="Size"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out Size result)
+        {
+            result = default;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            var tokenizer = new SpanStringTokenizer(s, provider ?? CultureInfo.InvariantCulture);
+
+            if (!tokenizer.TryReadNextDouble(out var v0) ||
+                !tokenizer.TryReadNextDouble(out var v1) ||
+                !tokenizer.IsCompleted)
+            {
+                return false;
+            }
+
+            result = new Size(v0, v1);
+            return true;
         }
 
         /// <summary>
@@ -287,9 +324,18 @@ namespace Avalonia
         /// Returns the string representation of the size.
         /// </summary>
         /// <returns>The string representation of the size.</returns>
-        public override string ToString()
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the size. Only the "G" format is supported. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            return string.Format(CultureInfo.InvariantCulture, "{0}, {1}", _width, _height);
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            formatProvider ??= CultureInfo.InvariantCulture;
+
+            return string.Concat(_width.ToString(formatProvider), PrimitiveFormatting.GetSpacedSeparator(formatProvider), _height.ToString(formatProvider));
         }
 
         /// <summary>

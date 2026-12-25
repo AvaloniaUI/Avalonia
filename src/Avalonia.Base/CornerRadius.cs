@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 #if !BUILDTASK
 using Avalonia.Animation.Animators;
@@ -14,6 +15,10 @@ namespace Avalonia
     public
 #endif
     readonly struct CornerRadius : IEquatable<CornerRadius>
+#if !BUILDTASK
+        , IParsable<CornerRadius>
+#endif
+        , IFormattable
     {
         public CornerRadius(double uniformRadius)
         {
@@ -85,34 +90,88 @@ namespace Avalonia
             return TopLeft.GetHashCode() ^ TopRight.GetHashCode() ^ BottomLeft.GetHashCode() ^ BottomRight.GetHashCode();
         }
 
-        public override string ToString()
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the corner radius. Only the "G" format is supported. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            return FormattableString.Invariant($"{TopLeft},{TopRight},{BottomRight},{BottomLeft}");
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            formatProvider ??= CultureInfo.InvariantCulture;
+
+            var separator = PrimitiveFormatting.GetSeparator(formatProvider);
+
+            return string.Concat(
+                TopLeft.ToString(formatProvider), separator,
+                TopRight.ToString(formatProvider), separator,
+                BottomRight.ToString(formatProvider), separator,
+                BottomLeft.ToString(formatProvider));
         }
 
-        public static CornerRadius Parse(string s)
+        public static CornerRadius Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="CornerRadius"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static CornerRadius Parse(string s, IFormatProvider? provider)
         {
-            const string exceptionMessage = "Invalid CornerRadius.";
-
-            using (var tokenizer = new SpanStringTokenizer(s, CultureInfo.InvariantCulture, exceptionMessage))
+            if (s is null)
             {
-                if (tokenizer.TryReadDouble(out var a))
-                {
-                    if (tokenizer.TryReadDouble(out var b))
-                    {
-                        if (tokenizer.TryReadDouble(out var c))
-                        {
-                            return new CornerRadius(a, b, c, tokenizer.ReadDouble());
-                        }
-
-                        return new CornerRadius(a, b);
-                    }
-
-                    return new CornerRadius(a);
-                }
-
-                throw new FormatException(exceptionMessage);
+                throw new ArgumentNullException(nameof(s));
             }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid CornerRadius.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="CornerRadius"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out CornerRadius result)
+        {
+            result = default;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            var tokenizer = new SpanStringTokenizer(s, provider ?? CultureInfo.InvariantCulture);
+
+            if (!tokenizer.TryReadNextDouble(out var v0))
+            {
+                return false;
+            }
+
+            if (tokenizer.IsCompleted)
+            {
+                result = new CornerRadius(v0);
+                return true;
+            }
+
+            if (!tokenizer.TryReadNextDouble(out var v1))
+            {
+                return false;
+            }
+
+            if (tokenizer.IsCompleted)
+            {
+                result = new CornerRadius(v0, v1);
+                return true;
+            }
+
+            if (!tokenizer.TryReadNextDouble(out var v2) ||
+                !tokenizer.TryReadNextDouble(out var v3) ||
+                !tokenizer.IsCompleted)
+            {
+                return false;
+            }
+
+            result = new CornerRadius(v0, v1, v2, v3);
+            return true;
         }
 
         public static bool operator ==(CornerRadius left, CornerRadius right)

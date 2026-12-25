@@ -8,7 +8,7 @@ namespace Avalonia
     /// <summary>
     /// Represents a size in device pixels.
     /// </summary>
-    public readonly struct PixelSize : IEquatable<PixelSize>
+    public readonly struct PixelSize : IEquatable<PixelSize>, IParsable<PixelSize>, IFormattable
     {
         /// <summary>
         /// A size representing zero
@@ -69,13 +69,20 @@ namespace Avalonia
         /// <param name="s">The string.</param>
         /// <returns>The <see cref="PixelSize"/>.</returns>
         /// <exception cref="FormatException"/>
-        public static PixelSize Parse(string s)
+        public static PixelSize Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="PixelSize"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static PixelSize Parse(string s, IFormatProvider? provider)
         {
-            if (TryParse(s, out var result))
+            if (s is null)
             {
-                return result;
+                throw new ArgumentNullException(nameof(s));
             }
-            throw new FormatException("Invalid PixelSize.");
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid PixelSize.");
         }
 
         /// <summary>
@@ -85,22 +92,32 @@ namespace Avalonia
         /// <param name="result">The result of parsing. if <paramref name="source"/> is not valid <paramref name="result"/> is <see cref="PixelSize.Empty"/> </param>
         /// <returns><c>true</c> if <paramref name="source"/> is valid <see cref="PixelSize"/>, otherwise <c>false</c>.</returns>
         public static bool TryParse([NotNullWhen(true)] string? source,
-            out PixelSize result)
+            out PixelSize result) => TryParse(source, null, out result);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="PixelSize"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out PixelSize result)
         {
-            result = Empty;
-            if(string.IsNullOrEmpty(source))
+            result = default;
+
+            if (s is null)
             {
                 return false;
             }
-            using (var tokenizer = new SpanStringTokenizer(source, exceptionMessage: "Invalid PixelSize."))
+
+            var tokenizer = new SpanStringTokenizer(s, provider ?? CultureInfo.InvariantCulture);
+
+            if (!tokenizer.TryReadNextInt32(out var v0) ||
+                !tokenizer.TryReadNextInt32(out var v1) ||
+                !tokenizer.IsCompleted)
             {
-                if (tokenizer.TryReadInt32(out var w) && tokenizer.TryReadInt32(out var h))
-                {
-                    result = new(w, h);
-                    return true;
-                }
                 return false;
             }
+
+            result = new PixelSize(v0, v1);
+            return true;
         }
 
         /// <summary>
@@ -245,9 +262,18 @@ namespace Avalonia
         /// Returns the string representation of the size.
         /// </summary>
         /// <returns>The string representation of the size.</returns>
-        public override string ToString()
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the size. Only the "G" format is supported. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            return string.Format(CultureInfo.InvariantCulture, "{0}, {1}", Width, Height);
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            formatProvider ??= CultureInfo.InvariantCulture;
+
+            return string.Concat(Width.ToString(formatProvider), PrimitiveFormatting.GetSpacedSeparator(formatProvider), Height.ToString(formatProvider));
         }
     }
 }

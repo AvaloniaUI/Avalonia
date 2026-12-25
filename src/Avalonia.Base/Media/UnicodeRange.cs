@@ -1,13 +1,17 @@
 ﻿using System;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Linq;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using Avalonia.Utilities;
 
 namespace Avalonia.Media
 {
     /// <summary>
     /// The <see cref="UnicodeRange"/> descripes a set of Unicode characters.
     /// </summary>
-    public readonly record struct UnicodeRange
+    public readonly record struct UnicodeRange : IParsable<UnicodeRange>, IFormattable
     {
         public readonly static UnicodeRange Default = Parse("0-10FFFD");
 
@@ -70,39 +74,80 @@ namespace Avalonia.Media
         /// <param name="s">The string to parse.</param>
         /// <returns>The parsed <see cref="UnicodeRange"/>.</returns>
         /// <exception cref="FormatException"></exception>
-        public static UnicodeRange Parse(string s)
+        public static UnicodeRange Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="UnicodeRange"/>. The provider is ignored.
+        /// </summary>
+        public static UnicodeRange Parse(string s, IFormatProvider? provider)
         {
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Could not parse specified Unicode range.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="UnicodeRange"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out UnicodeRange result)
+        {
+            result = default;
+
             if (string.IsNullOrEmpty(s))
             {
-                throw new FormatException("Could not parse specified Unicode range.");
+                return false;
             }
 
             var parts = s.Split(',');
 
-            var length = parts.Length;
-
-            if(length == 0)
+            if (parts.Length == 1)
             {
-                throw new FormatException("Could not parse specified Unicode range.");
+                if (!UnicodeRangeSegment.TryParse(parts[0], null, out var single))
+                {
+                    return false;
+                }
+
+                result = new UnicodeRange(single);
+                return true;
             }
 
-            if(length == 1)
+            var segments = new UnicodeRangeSegment[parts.Length];
+
+            for (int i = 0; i < parts.Length; i++)
             {
-                return new UnicodeRange(UnicodeRangeSegment.Parse(parts[0]));
+                if (!UnicodeRangeSegment.TryParse(parts[i].Trim(), null, out segments[i]))
+                {
+                    return false;
+                }
             }
 
-            var segments = new UnicodeRangeSegment[length];
+            result = new UnicodeRange(segments);
+            return true;
+        }
 
-            for (int i = 0; i < length; i++)
-            {
-                segments[i] = UnicodeRangeSegment.Parse(parts[i].Trim());
-            }
+        /// <inheritdoc/>
+        /// <summary>
+        /// Returns the string representation of the range, e.g. <c>U+0-FF, U+20AC</c>.
+        /// </summary>
+        public override string ToString() => _segments is null ? _single.ToString() : string.Join(", ", _segments.Select(x => x.ToString()));
 
-            return new UnicodeRange(segments);
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the range. Only the "G" format is supported. The provider is ignored.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            return ToString();
         }
     }
 
-    public readonly record struct UnicodeRangeSegment
+    public readonly record struct UnicodeRangeSegment : IParsable<UnicodeRangeSegment>, IFormattable
     {
         private static readonly Regex s_regex = new Regex(@"^(?:[uU]\+)?(?:([0-9a-fA-F](?:[0-9a-fA-F?]{1,5})?))$", RegexOptions.Compiled);
 
@@ -140,11 +185,33 @@ namespace Avalonia.Media
         /// <param name="s">The string to parse.</param>
         /// <returns>The parsed <see cref="UnicodeRangeSegment"/>.</returns>
         /// <exception cref="FormatException"></exception>
-        public static UnicodeRangeSegment Parse(string s)
+        public static UnicodeRangeSegment Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="UnicodeRangeSegment"/>. The provider is ignored.
+        /// </summary>
+        public static UnicodeRangeSegment Parse(string s, IFormatProvider? provider)
         {
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Could not parse specified Unicode range segment.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="UnicodeRangeSegment"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out UnicodeRangeSegment result)
+        {
+            result = default;
+
             if (string.IsNullOrEmpty(s))
             {
-                throw new FormatException("Could not parse specified Unicode range segment.");
+                return false;
             }
 
             var parts = s.Split('-');
@@ -160,18 +227,20 @@ namespace Avalonia.Media
 
                         if (!single.Success)
                         {
-                            throw new FormatException("Could not parse specified Unicode range segment.");
+                            return false;
                         }
 
-                        if (!single.Value.Contains('?'))
+                        var value = single.Groups[1].Value;
+
+                        if (!value.Contains('?'))
                         {
-                            start = int.Parse(single.Groups[1].Value, System.Globalization.NumberStyles.HexNumber);
+                            start = ParseHex(value);
                             end = start;
                         }
                         else
                         {
-                            start = int.Parse(single.Groups[1].Value.Replace('?', '0'), System.Globalization.NumberStyles.HexNumber);
-                            end = int.Parse(single.Groups[1].Value.Replace('?', 'F'), System.Globalization.NumberStyles.HexNumber);
+                            start = ParseHex(value.Replace('?', '0'));
+                            end = ParseHex(value.Replace('?', 'F'));
                         }
                         break;
                     }
@@ -180,20 +249,42 @@ namespace Avalonia.Media
                         var first = s_regex.Match(parts[0]);
                         var second = s_regex.Match(parts[1]);
 
-                        if (!first.Success || !second.Success)
+                        // The regex accepts wildcards, but they are only valid without an explicit end.
+                        if (!first.Success || !second.Success || s.Contains('?'))
                         {
-                            throw new FormatException("Could not parse specified Unicode range segment.");
+                            return false;
                         }
 
-                        start = int.Parse(first.Groups[1].Value, System.Globalization.NumberStyles.HexNumber);
-                        end = int.Parse(second.Groups[1].Value, System.Globalization.NumberStyles.HexNumber);
+                        start = ParseHex(first.Groups[1].Value);
+                        end = ParseHex(second.Groups[1].Value);
                         break;
                     }
                 default:
-                    throw new FormatException("Could not parse specified Unicode range segment.");
+                    return false;
             }
 
-            return new UnicodeRangeSegment(start, end);
+            result = new UnicodeRangeSegment(start, end);
+            return true;
+
+            static int ParseHex(string value) => int.Parse(value, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Returns the string representation of the segment, e.g. <c>U+0-10FFFD</c>.
+        /// </summary>
+        public override string ToString() => Start == End ?
+            string.Create(CultureInfo.InvariantCulture, $"U+{Start:X}") :
+            string.Create(CultureInfo.InvariantCulture, $"U+{Start:X}-{End:X}");
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the segment. Only the "G" format is supported. The provider is ignored.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            return ToString();
         }
     }
 }

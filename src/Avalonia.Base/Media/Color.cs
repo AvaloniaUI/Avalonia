@@ -5,6 +5,7 @@
 //
 // Licensed to The Avalonia Project under MIT License, courtesy of The .NET Foundation.
 
+using System.Diagnostics.CodeAnalysis;
 using System;
 using System.ComponentModel;
 using System.Globalization;
@@ -23,6 +24,9 @@ namespace Avalonia.Media
     public
 #endif
     readonly struct Color : IEquatable<Color>, IFormattable
+#if !BUILDTASK
+        , IParsable<Color>
+#endif
     {
         private const double byteToDouble = 1.0 / 255;
 
@@ -136,13 +140,26 @@ namespace Avalonia.Media
             throw new FormatException($"Invalid color string: '{s.ToString()}'.");
         }
 
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="Color"/>. The provider is ignored.
+        /// </summary>
+        public static Color Parse(string s, IFormatProvider? provider) => Parse(s);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="Color"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out Color result) =>
+            TryParse(s, out result);
+
         /// <summary>
         /// Parses a color string.
         /// </summary>
         /// <param name="s">The color string.</param>
         /// <param name="color">The parsed color</param>
         /// <returns>The status of the operation.</returns>
-        public static bool TryParse(string? s, out Color color)
+        public static bool TryParse([NotNullWhen(true)] string? s, out Color color)
         {
             color = default;
 

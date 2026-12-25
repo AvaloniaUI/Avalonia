@@ -1,13 +1,14 @@
 ﻿using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using Avalonia.Utilities;
 
 namespace Avalonia.Controls
 {
     /// <summary>
     /// Specifies the initial size of a flex item.
     /// </summary>
-    public readonly partial struct FlexBasis : IEquatable<FlexBasis>
+    public readonly partial struct FlexBasis : IEquatable<FlexBasis>, IParsable<FlexBasis>, IFormattable
     {
         /// <summary>
         /// Gets the value of the <see cref="FlexBasis"/>. The meaning of this value depends on the <see cref="FlexBasisKind"/>
@@ -78,13 +79,22 @@ namespace Avalonia.Controls
         public static bool operator !=(FlexBasis left, FlexBasis right) =>
             !left.Equals(right);
 
-        public override string ToString()
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the flex basis. Only the "G" format is supported. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
         {
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            formatProvider ??= CultureInfo.InvariantCulture;
+
             return Kind switch
             {
                 FlexBasisKind.Auto => "Auto",
-                FlexBasisKind.Absolute => FormattableString.Invariant($"{Value:G17}"),
-                FlexBasisKind.Relative => FormattableString.Invariant($"{Value * 100:G17}%"),
+                FlexBasisKind.Absolute => Value.ToString("G17", formatProvider),
+                FlexBasisKind.Relative => (Value * 100).ToString("G17", formatProvider) + "%",
                 _ => throw new InvalidOperationException(),
             };
         }
@@ -94,23 +104,66 @@ namespace Avalonia.Controls
         /// </summary>
         /// <param name="str">The value to parse.</param>
         /// <returns></returns>
-        public static FlexBasis Parse(string str)
+        public static FlexBasis Parse(string str) =>
+            TryParse(str, null, out var result) ? result : throw new ArgumentException(GetParseErrorMessage(str), nameof(str));
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="FlexBasis"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static FlexBasis Parse(string s, IFormatProvider? provider)
         {
-            var span = str.AsSpan().Trim();
-            if (string.Equals(str, "AUTO", StringComparison.OrdinalIgnoreCase))
+            if (s is null)
             {
-                return Auto;
-            }
-            else if (span.EndsWith("%") && double.TryParse(span[..^1], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var val))
-            {
-                return new FlexBasis(val / 100, FlexBasisKind.Relative);
-            }
-            else if (double.TryParse(str, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
-            {
-                return new FlexBasis(value, FlexBasisKind.Absolute);
+                throw new ArgumentNullException(nameof(s));
             }
 
-            throw new ArgumentException($"Value '{str}' is not a valid flex-basis value. Valid values are 'auto', a number (e.g., '100'), or a percentage (e.g., '50%').", nameof(str));
+            return TryParse(s, provider, out var result) ? result : throw new FormatException(GetParseErrorMessage(s));
         }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="FlexBasis"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out FlexBasis result)
+        {
+            result = default;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            if (string.Equals(s, "AUTO", StringComparison.OrdinalIgnoreCase))
+            {
+                result = Auto;
+                return true;
+            }
+
+            provider ??= CultureInfo.InvariantCulture;
+            var span = s.AsSpan().Trim();
+
+            if (span.EndsWith("%") && double.TryParse(span[..^1], NumberStyles.AllowDecimalPoint, provider, out var percentage))
+            {
+                if (!double.IsFinite(percentage))
+                {
+                    return false;
+                }
+
+                result = new FlexBasis(percentage / 100, FlexBasisKind.Relative);
+                return true;
+            }
+
+            if (double.TryParse(span, NumberStyles.Float, provider, out var value) && value >= 0 && double.IsFinite(value))
+            {
+                result = new FlexBasis(value, FlexBasisKind.Absolute);
+                return true;
+            }
+
+            return false;
+        }
+
+        private static string GetParseErrorMessage(string? s) =>
+            $"Value '{s}' is not a valid flex-basis value. Valid values are 'auto', a number (e.g., '100'), or a percentage (e.g., '50%').";
     }
 }

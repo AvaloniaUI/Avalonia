@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Avalonia.Utilities;
 
@@ -7,7 +8,7 @@ namespace Avalonia
     /// <summary>
     /// Represents a point in device pixels.
     /// </summary>
-    public readonly struct PixelPoint : IEquatable<PixelPoint>
+    public readonly struct PixelPoint : IEquatable<PixelPoint>, IParsable<PixelPoint>, IFormattable
     {
         /// <summary>
         /// A point representing 0,0.
@@ -115,14 +116,46 @@ namespace Avalonia
         /// </summary>
         /// <param name="s">The string.</param>
         /// <returns>The <see cref="PixelPoint"/>.</returns>
-        public static PixelPoint Parse(string s)
+        public static PixelPoint Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="PixelPoint"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static PixelPoint Parse(string s, IFormatProvider? provider)
         {
-            using (var tokenizer = new SpanStringTokenizer(s, CultureInfo.InvariantCulture, exceptionMessage: "Invalid PixelPoint."))
+            if (s is null)
             {
-                return new PixelPoint(
-                    tokenizer.ReadInt32(),
-                    tokenizer.ReadInt32());
+                throw new ArgumentNullException(nameof(s));
             }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid PixelPoint.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="PixelPoint"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out PixelPoint result)
+        {
+            result = default;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            var tokenizer = new SpanStringTokenizer(s, provider ?? CultureInfo.InvariantCulture);
+
+            if (!tokenizer.TryReadNextInt32(out var v0) ||
+                !tokenizer.TryReadNextInt32(out var v1) ||
+                !tokenizer.IsCompleted)
+            {
+                return false;
+            }
+
+            result = new PixelPoint(v0, v1);
+            return true;
         }
 
         /// <summary>
@@ -247,9 +280,18 @@ namespace Avalonia
         /// Returns the string representation of the point.
         /// </summary>
         /// <returns>The string representation of the point.</returns>
-        public override string ToString()
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the point. Only the "G" format is supported. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            return string.Format(CultureInfo.InvariantCulture, "{0}, {1}", X, Y);
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            formatProvider ??= CultureInfo.InvariantCulture;
+
+            return string.Concat(X.ToString(formatProvider), PrimitiveFormatting.GetSpacedSeparator(formatProvider), Y.ToString(formatProvider));
         }
     }
 }

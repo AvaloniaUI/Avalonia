@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq;
 using System.Numerics;
@@ -21,6 +22,10 @@ namespace Avalonia
     public
 #endif
     readonly struct Matrix : IEquatable<Matrix>
+#if !BUILDTASK
+        , IParsable<Matrix>
+#endif
+        , IFormattable
     {
         private readonly double _m11;
         private readonly double _m12;
@@ -422,9 +427,16 @@ namespace Avalonia
         /// Returns a String representing this matrix instance.
         /// </summary>
         /// <returns>The string representation.</returns>
-        public override string ToString()
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the matrix as descriptive text that cannot be parsed. Only the "G" format is supported. A null provider means the current culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            CultureInfo ci = CultureInfo.CurrentCulture;
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            formatProvider ??= CultureInfo.CurrentCulture;
 
             string msg;
             double[] values;
@@ -441,9 +453,9 @@ namespace Avalonia
             }
 
             return string.Format(
-                ci,
+                formatProvider,
                 msg,
-                values.Select((v) => v.ToString(ci)).ToArray());
+                values.Select((v) => v.ToString(formatProvider)).ToArray());
         }
 
         /// <summary>
@@ -498,29 +510,63 @@ namespace Avalonia
         /// </summary>
         /// <param name="s">Six or nine comma-delimited double values (m11, m12, m21, m22, offsetX, offsetY[, perspX, perspY, perspZ]) that describe the new <see cref="Matrix"/></param>
         /// <returns>The <see cref="Matrix"/>.</returns>
-        public static Matrix Parse(string s)
+        public static Matrix Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="Matrix"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static Matrix Parse(string s, IFormatProvider? provider)
         {
-            // initialize to satisfy compiler - only used when retrieved from string.
-            double v8 = 0;
-            double v9 = 0;
-
-            using (var tokenizer = new SpanStringTokenizer(s, CultureInfo.InvariantCulture, exceptionMessage: "Invalid Matrix."))
+            if (s is null)
             {
-                var v1 = tokenizer.ReadDouble();
-                var v2 = tokenizer.ReadDouble();
-                var v3 = tokenizer.ReadDouble();
-                var v4 = tokenizer.ReadDouble();
-                var v5 = tokenizer.ReadDouble();
-                var v6 = tokenizer.ReadDouble();
-                var persp = tokenizer.TryReadDouble(out var v7);
-                persp = persp && tokenizer.TryReadDouble(out v8);
-                persp = persp && tokenizer.TryReadDouble(out v9);
-
-                if (persp) 
-                    return new Matrix(v1, v2, v7, v3, v4, v8, v5, v6, v9);
-                else
-                    return new Matrix(v1, v2, v3, v4, v5, v6);
+                throw new ArgumentNullException(nameof(s));
             }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid Matrix.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="Matrix"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out Matrix result)
+        {
+            result = default;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            var tokenizer = new SpanStringTokenizer(s, provider ?? CultureInfo.InvariantCulture);
+
+            if (!tokenizer.TryReadNextDouble(out var v0) ||
+                !tokenizer.TryReadNextDouble(out var v1) ||
+                !tokenizer.TryReadNextDouble(out var v2) ||
+                !tokenizer.TryReadNextDouble(out var v3) ||
+                !tokenizer.TryReadNextDouble(out var v4) ||
+                !tokenizer.TryReadNextDouble(out var v5))
+            {
+                return false;
+            }
+
+            if (tokenizer.IsCompleted)
+            {
+                result = new Matrix(v0, v1, v2, v3, v4, v5);
+                return true;
+            }
+
+            if (!tokenizer.TryReadNextDouble(out var v6) ||
+                !tokenizer.TryReadNextDouble(out var v7) ||
+                !tokenizer.TryReadNextDouble(out var v8) ||
+                !tokenizer.IsCompleted)
+            {
+                return false;
+            }
+
+            result = new Matrix(v0, v1, v6, v2, v3, v7, v4, v5, v8);
+            return true;
         }
 
         /// <summary>

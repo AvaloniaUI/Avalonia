@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
 #if !BUILDTASK
@@ -15,6 +16,10 @@ namespace Avalonia
     public
 #endif
     readonly struct Point : IEquatable<Point>
+#if !BUILDTASK
+        , IParsable<Point>
+#endif
+        , IFormattable
     {
         /// <summary>
         /// The X position.
@@ -182,15 +187,46 @@ namespace Avalonia
         /// </summary>
         /// <param name="s">The string.</param>
         /// <returns>The <see cref="Point"/>.</returns>
-        public static Point Parse(string s)
+        public static Point Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="Point"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static Point Parse(string s, IFormatProvider? provider)
         {
-            using (var tokenizer = new SpanStringTokenizer(s, CultureInfo.InvariantCulture, exceptionMessage: "Invalid Point."))
+            if (s is null)
             {
-                return new Point(
-                    tokenizer.ReadDouble(),
-                    tokenizer.ReadDouble()
-                );
+                throw new ArgumentNullException(nameof(s));
             }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid Point.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="Point"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out Point result)
+        {
+            result = default;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            var tokenizer = new SpanStringTokenizer(s, provider ?? CultureInfo.InvariantCulture);
+
+            if (!tokenizer.TryReadNextDouble(out var v0) ||
+                !tokenizer.TryReadNextDouble(out var v1) ||
+                !tokenizer.IsCompleted)
+            {
+                return false;
+            }
+
+            result = new Point(v0, v1);
+            return true;
         }
 
         /// <summary>
@@ -246,9 +282,18 @@ namespace Avalonia
         /// Returns the string representation of the point.
         /// </summary>
         /// <returns>The string representation of the point.</returns>
-        public override string ToString()
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the point. Only the "G" format is supported. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            return string.Format(CultureInfo.InvariantCulture, "{0}, {1}", _x, _y);
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            formatProvider ??= CultureInfo.InvariantCulture;
+
+            return string.Concat(_x.ToString(formatProvider), PrimitiveFormatting.GetSpacedSeparator(formatProvider), _y.ToString(formatProvider));
         }
 
         /// <summary>

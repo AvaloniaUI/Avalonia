@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 #if !BUILDTASK
 using Avalonia.Animation.Animators;
@@ -14,6 +15,10 @@ namespace Avalonia
     public
 #endif
     readonly struct Thickness : IEquatable<Thickness>
+#if !BUILDTASK
+        , IParsable<Thickness>
+#endif
+        , IFormattable
     {
         /// <summary>
         /// The thickness on the left.
@@ -193,29 +198,68 @@ namespace Avalonia
         /// </summary>
         /// <param name="s">The string.</param>
         /// <returns>The <see cref="Thickness"/>.</returns>
-        public static Thickness Parse(string s)
+        public static Thickness Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="Thickness"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static Thickness Parse(string s, IFormatProvider? provider)
         {
-            const string exceptionMessage = "Invalid Thickness.";
-
-            using (var tokenizer = new SpanStringTokenizer(s, CultureInfo.InvariantCulture, exceptionMessage))
+            if (s is null)
             {
-                if (tokenizer.TryReadDouble(out var a))
-                {
-                    if (tokenizer.TryReadDouble(out var b))
-                    {
-                        if (tokenizer.TryReadDouble(out var c))
-                        {
-                            return new Thickness(a, b, c, tokenizer.ReadDouble());
-                        }
-
-                        return new Thickness(a, b);
-                    }
-
-                    return new Thickness(a);
-                }
-
-                throw new FormatException(exceptionMessage);
+                throw new ArgumentNullException(nameof(s));
             }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid Thickness.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="Thickness"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out Thickness result)
+        {
+            result = default;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            var tokenizer = new SpanStringTokenizer(s, provider ?? CultureInfo.InvariantCulture);
+
+            if (!tokenizer.TryReadNextDouble(out var v0))
+            {
+                return false;
+            }
+
+            if (tokenizer.IsCompleted)
+            {
+                result = new Thickness(v0);
+                return true;
+            }
+
+            if (!tokenizer.TryReadNextDouble(out var v1))
+            {
+                return false;
+            }
+
+            if (tokenizer.IsCompleted)
+            {
+                result = new Thickness(v0, v1);
+                return true;
+            }
+
+            if (!tokenizer.TryReadNextDouble(out var v2) ||
+                !tokenizer.TryReadNextDouble(out var v3) ||
+                !tokenizer.IsCompleted)
+            {
+                return false;
+            }
+
+            result = new Thickness(v0, v1, v2, v3);
+            return true;
         }
 
         /// <summary>
@@ -263,9 +307,24 @@ namespace Avalonia
         /// Returns the string representation of the thickness.
         /// </summary>
         /// <returns>The string representation of the thickness.</returns>
-        public override string ToString()
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the thickness. Only the "G" format is supported. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            return FormattableString.Invariant($"{_left},{_top},{_right},{_bottom}");
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            formatProvider ??= CultureInfo.InvariantCulture;
+
+            var separator = PrimitiveFormatting.GetSeparator(formatProvider);
+
+            return string.Concat(
+                _left.ToString(formatProvider), separator,
+                _top.ToString(formatProvider), separator,
+                _right.ToString(formatProvider), separator,
+                _bottom.ToString(formatProvider));
         }
 
         /// <summary>

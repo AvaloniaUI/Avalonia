@@ -17,6 +17,7 @@ namespace Avalonia.Utilities
         private int _index;
         private int _tokenIndex;
         private int _tokenLength;
+        private bool _isMalformed;
 
         public SpanStringTokenizer(string s, IFormatProvider formatProvider, string? exceptionMessage = null)
             : this(s.AsSpan(), GetSeparatorFromFormatProvider(formatProvider), exceptionMessage)
@@ -45,6 +46,7 @@ namespace Avalonia.Utilities
             _index = 0;
             _tokenIndex = -1;
             _tokenLength = 0;
+            _isMalformed = false;
 
             while (_index < _length && IsWhiteSpace(_s[_index]))
             {
@@ -57,6 +59,52 @@ namespace Avalonia.Utilities
         public string? CurrentToken => _tokenIndex < 0 ? null : _s.Slice(_tokenIndex, _tokenLength).ToString();
 
         public ReadOnlySpan<char> CurrentTokenSpan => _tokenIndex < 0 ? ReadOnlySpan<char>.Empty : _s.Slice(_tokenIndex, _tokenLength);
+
+        /// <summary>
+        /// Gets whether the whole string was read without malformed input.
+        /// </summary>
+        public bool IsCompleted => !_isMalformed && _index == _length;
+
+        /// <summary>
+        /// Reads the next token without throwing.
+        /// Returns false at the end or at malformed input; <see cref="IsCompleted"/> tells them apart.
+        /// </summary>
+        public bool TryReadNext(out ReadOnlySpan<char> token)
+        {
+            var success = TryReadTokenCore(_separator);
+            token = CurrentTokenSpan;
+            return success;
+        }
+
+        /// <summary>
+        /// Reads the next token as a double. A non-number counts as malformed input.
+        /// </summary>
+        public bool TryReadNextDouble(out double result)
+        {
+            if (!TryReadNext(out var token))
+            {
+                result = 0;
+                return false;
+            }
+
+            _isMalformed = !SpanHelpers.TryParseDouble(token, NumberStyles.Float, _formatProvider, out result);
+            return !_isMalformed;
+        }
+
+        /// <summary>
+        /// Reads the next token as an integer. A non-integer counts as malformed input.
+        /// </summary>
+        public bool TryReadNextInt32(out int result)
+        {
+            if (!TryReadNext(out var token))
+            {
+                result = 0;
+                return false;
+            }
+
+            _isMalformed = !SpanHelpers.TryParseInt(token, NumberStyles.Integer, _formatProvider, out result);
+            return !_isMalformed;
+        }
 
         public void Dispose()
         {
@@ -150,9 +198,19 @@ namespace Avalonia.Utilities
 
         private bool TryReadToken(char separator)
         {
+            if (TryReadTokenCore(separator))
+            {
+                return true;
+            }
+
+            return _isMalformed ? throw GetFormatException() : false;
+        }
+
+        private bool TryReadTokenCore(char separator)
+        {
             _tokenIndex = -1;
 
-            if (_index >= _length)
+            if (_isMalformed || _index >= _length)
             {
                 return false;
             }
@@ -175,20 +233,19 @@ namespace Avalonia.Utilities
                 length++;
             }
 
-            SkipToNextToken(separator);
+            if (!TrySkipToNextToken(separator) || length < 1)
+            {
+                _isMalformed = true;
+                return false;
+            }
 
             _tokenIndex = index;
             _tokenLength = length;
 
-            if (_tokenLength < 1)
-            {
-                throw GetFormatException();
-            }
-
             return true;
         }
 
-        private void SkipToNextToken(char separator)
+        private bool TrySkipToNextToken(char separator)
         {
             if (_index < _length)
             {
@@ -196,7 +253,7 @@ namespace Avalonia.Utilities
 
                 if (c != separator && !IsWhiteSpace(c))
                 {
-                    throw GetFormatException();
+                    return false;
                 }
 
                 var length = 0;
@@ -212,7 +269,7 @@ namespace Avalonia.Utilities
 
                         if (length > 1)
                         {
-                            throw GetFormatException();
+                            return false;
                         }
                     }
                     else
@@ -228,15 +285,17 @@ namespace Avalonia.Utilities
 
                 if (length > 0 && _index >= _length)
                 {
-                    throw GetFormatException();
+                    return false;
                 }
             }
+
+            return true;
         }
 
         private FormatException GetFormatException() =>
             _exceptionMessage != null ? new FormatException(_exceptionMessage) : new FormatException();
 
-        private static char GetSeparatorFromFormatProvider(IFormatProvider provider)
+        internal static char GetSeparatorFromFormatProvider(IFormatProvider provider)
         {
             var c = DefaultSeparatorChar;
 

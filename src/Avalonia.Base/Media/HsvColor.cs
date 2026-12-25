@@ -3,6 +3,7 @@
 //
 // Licensed to The Avalonia Project under MIT License, courtesy of The .NET Foundation.
 
+using System.Diagnostics.CodeAnalysis;
 using System;
 using System.Globalization;
 using System.Text;
@@ -18,6 +19,9 @@ namespace Avalonia.Media
     public
 #endif
     readonly struct HsvColor : IEquatable<HsvColor>, IFormattable
+#if !BUILDTASK
+        , IParsable<HsvColor>
+#endif
     {
         /// <summary>
         /// Initializes a new instance of the <see cref="HsvColor"/> struct.
@@ -349,13 +353,26 @@ namespace Avalonia.Media
             throw new FormatException($"Invalid HSV color string: '{s}'.");
         }
 
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses an <see cref="HsvColor"/>. The provider is ignored.
+        /// </summary>
+        public static HsvColor Parse(string s, IFormatProvider? provider) => Parse(s);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse an <see cref="HsvColor"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out HsvColor result) =>
+            TryParse(s, out result);
+
         /// <summary>
         /// Parses an HSV color string.
         /// </summary>
         /// <param name="s">The HSV color string to parse.</param>
         /// <param name="hsvColor">The parsed <see cref="HsvColor"/>.</param>
         /// <returns>True if parsing was successful; otherwise, false.</returns>
-        public static bool TryParse(string? s, out HsvColor hsvColor)
+        public static bool TryParse([NotNullWhen(true)] string? s, out HsvColor hsvColor)
         {
             bool prefixMatched = false;
 

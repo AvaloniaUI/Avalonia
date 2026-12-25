@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using Avalonia.Media.Fonts;
+using Avalonia.Utilities;
 
 namespace Avalonia.Media
 {
@@ -44,12 +46,13 @@ namespace Avalonia.Media
     /// <c>null</c> and <see cref="Empty"/> both mean "design defaults".
     /// </para>
     /// <para>
-    /// The string form accepted by <see cref="Parse"/> (and produced by
-    /// <see cref="ToString"/>) is a comma-separated list of <c>tag=value</c> pairs, e.g.
+    /// The string form accepted by <see cref="Parse(string)"/> (and produced by
+    /// <see cref="ToString()"/>) is a comma-separated list of <c>tag=value</c> pairs, e.g.
     /// <c>"wght=700, wdth=85"</c>, usable directly in XAML.
     /// </para>
     /// </remarks>
-    public sealed class FontVariationSettings : IEquatable<FontVariationSettings>
+    public sealed class FontVariationSettings :
+        IEquatable<FontVariationSettings>, IParsable<FontVariationSettings>, IFormattable
     {
         private readonly ImmutableArray<FontVariation> _variations;
         private readonly int _hashCode;
@@ -155,16 +158,49 @@ namespace Avalonia.Media
         /// a valid four-character OpenType tag, or a value is not an invariant number
         /// (<c>NaN</c> is rejected; infinite values are accepted and clamp to the axis
         /// range when applied).</exception>
-        public static FontVariationSettings Parse(string s)
+        public static FontVariationSettings Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="FontVariationSettings"/>. The provider is ignored.
+        /// </summary>
+        public static FontVariationSettings Parse(string s, IFormatProvider? provider)
         {
             if (s is null)
             {
                 throw new ArgumentNullException(nameof(s));
             }
 
+            return TryParseCore(s, out var result, out var error) ? result : throw new FormatException(error);
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="FontVariationSettings"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out FontVariationSettings result)
+        {
+            if (s is null)
+            {
+                result = null;
+                return false;
+            }
+
+            return TryParseCore(s, out result, out _);
+        }
+
+        private static bool TryParseCore(
+            string s,
+            [NotNullWhen(true)] out FontVariationSettings? result,
+            [NotNullWhen(false)] out string? error)
+        {
+            result = null;
+            error = null;
+
             if (string.IsNullOrWhiteSpace(s))
             {
-                return Empty;
+                result = Empty;
+                return true;
             }
 
             var variations = new List<FontVariation>();
@@ -182,8 +218,8 @@ namespace Avalonia.Media
 
                 if (separator <= 0 || separator == pair.Length - 1)
                 {
-                    throw new FormatException(
-                        $"Invalid font variation '{pair.ToString()}': expected tag=value.");
+                    error = $"Invalid font variation '{pair.ToString()}': expected tag=value.";
+                    return false;
                 }
 
                 var tagText = pair.Slice(0, separator).Trim();
@@ -191,8 +227,8 @@ namespace Avalonia.Media
 
                 if (tagText.IsEmpty || tagText.Length > 4)
                 {
-                    throw new FormatException(
-                        $"Invalid font variation axis tag '{tagText.ToString()}'.");
+                    error = $"Invalid font variation axis tag '{tagText.ToString()}'.";
+                    return false;
                 }
 
                 // The value text is already trimmed, so no whitespace styles — NumberStyles.Float
@@ -203,14 +239,15 @@ namespace Avalonia.Media
                 if (!double.TryParse(valueText, valueStyles, CultureInfo.InvariantCulture, out var value) ||
                     double.IsNaN(value))
                 {
-                    throw new FormatException(
-                        $"Invalid font variation value '{valueText.ToString()}' for axis '{tagText.ToString()}'.");
+                    error = $"Invalid font variation value '{valueText.ToString()}' for axis '{tagText.ToString()}'.";
+                    return false;
                 }
 
                 variations.Add(new FontVariation(OpenTypeTag.Parse(tagText.ToString()), value));
             }
 
-            return variations.Count == 0 ? Empty : new FontVariationSettings(variations);
+            result = variations.Count == 0 ? Empty : new FontVariationSettings(variations);
+            return true;
         }
 
         /// <summary>
@@ -292,6 +329,16 @@ namespace Avalonia.Media
             }
 
             return builder.ToString();
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the settings. Only the "G" format is supported. The provider is ignored.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            return ToString();
         }
 
         /// <inheritdoc/>

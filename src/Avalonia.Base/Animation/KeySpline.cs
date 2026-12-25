@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using Avalonia;
@@ -17,7 +18,7 @@ namespace Avalonia.Animation
     /// See https://docs.microsoft.com/en-us/dotnet/api/system.windows.media.animation.keyspline
     /// </summary>
     [TypeConverter(typeof(KeySplineTypeConverter))]
-    public sealed class KeySpline : AvaloniaObject
+    public sealed class KeySpline : AvaloniaObject, IParsable<KeySpline>, IFormattable
     {
         // Control points
         private double _controlPointX1;
@@ -79,12 +80,69 @@ namespace Avalonia.Animation
         /// <param name="culture">culture of the string</param>
         /// <exception cref="FormatException">Thrown if the string does not have 4 values</exception>
         /// <returns>A <see cref="KeySpline"/> with the appropriate values set</returns>
-        public static KeySpline Parse(string value, CultureInfo? culture)
-        {
-            culture ??= CultureInfo.InvariantCulture;
+        public static KeySpline Parse(string value, CultureInfo? culture) => Parse(value, (IFormatProvider?)culture);
 
-            using var tokenizer = new SpanStringTokenizer(value, culture, exceptionMessage: $"Invalid KeySpline string: \"{value}\".");
-            return new KeySpline(tokenizer.ReadDouble(), tokenizer.ReadDouble(), tokenizer.ReadDouble(), tokenizer.ReadDouble());
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="KeySpline"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static KeySpline Parse(string s, IFormatProvider? provider)
+        {
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException($"Invalid KeySpline string: \"{s}\".");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="KeySpline"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out KeySpline result)
+        {
+            result = null;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            var tokenizer = new SpanStringTokenizer(s, provider ?? CultureInfo.InvariantCulture);
+
+            if (!tokenizer.TryReadNextDouble(out var v0) ||
+                !tokenizer.TryReadNextDouble(out var v1) ||
+                !tokenizer.TryReadNextDouble(out var v2) ||
+                !tokenizer.TryReadNextDouble(out var v3) ||
+                !tokenizer.IsCompleted)
+            {
+                return false;
+            }
+
+            result = new KeySpline(v0, v1, v2, v3);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the control points. Only the "G" format is supported. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            formatProvider ??= CultureInfo.InvariantCulture;
+
+            var separator = PrimitiveFormatting.GetSpacedSeparator(formatProvider);
+
+            return string.Concat(
+                _controlPointX1.ToString(formatProvider), separator,
+                _controlPointY1.ToString(formatProvider), separator,
+                _controlPointX2.ToString(formatProvider), separator,
+                _controlPointY2.ToString(formatProvider));
         }
 
         /// <summary>
