@@ -53,3 +53,12 @@ public class StreamGeometryParsingTests() : GeometryParsingTestsBase<StreamGeome
 public class PathGeometryParsingTests() : GeometryParsingTestsBase<PathGeometry>(x => x.Figures![0].StartPoint == new Point(1, 2));
 
 public class PathFiguresParsingTests() : GeometryParsingTestsBase<PathFigures>(x => x[0].StartPoint == new Point(1, 2));
+
+public class BrushParsingTests() : ParsableTestsBase<IBrush>(
+    "#80010203", x => x is ISolidColorBrush { Color: var color } && color == Color.FromArgb(0x80, 1, 2, 3), "", "#12", "unknown");
+
+public class SolidColorBrushParsingTests() : ParsableTestsBase<SolidColorBrush>(
+    "Red", x => x.Color == Colors.Red, "", "#12", "unknown");
+
+public class EffectParsingTests() : ParsableTestsBase<IEffect>(
+    "blur(1.5)", x => x is IBlurEffect { Radius: 1.5 }, "", "blur", "blur(a)", "drop-shadow(1 2 3 unknown)");

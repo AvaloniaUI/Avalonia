@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.ComponentModel;
 using Avalonia.Animation;
 using Avalonia.Media.Immutable;
@@ -78,27 +79,32 @@ namespace Avalonia.Media
         /// </summary>
         /// <param name="s">The brush string.</param>
         /// <returns>The <see cref="Color"/>.</returns>
-        public static IBrush Parse(string s)
+        public static IBrush Parse(string s) => Parse(s, null);
+
+        /// <summary>
+        /// Parses an <see cref="IBrush"/>. The provider is ignored.
+        /// </summary>
+        public static IBrush Parse(string s, IFormatProvider? provider)
         {
-            _ = s ?? throw new ArgumentNullException(nameof(s));
-
-            if (s.Length > 0)
+            if (s is null)
             {
-                // Attempt to get a cached known brush first
-                // This is a performance optimization for known colors
-                var brush = KnownColors.GetKnownBrush(s);
-                if (brush != null)
-                {
-                    return brush;
-                }
-
-                if (Color.TryParse(s, out Color color))
-                {
-                    return new ImmutableSolidColorBrush(color);
-                }
+                throw new ArgumentNullException(nameof(s));
             }
 
-            throw new FormatException($"Invalid brush string: '{s}'.");
+            return TryParse(s, provider, out var result) ? result : throw new FormatException($"Invalid brush string: '{s}'.");
+        }
+
+        /// <summary>
+        /// Tries to parse an <see cref="IBrush"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out IBrush result)
+        {
+            // Known colors use cached brushes.
+            result = string.IsNullOrEmpty(s) ? null :
+                KnownColors.GetKnownBrush(s) ??
+                (Color.TryParse(s, out Color color) ? new ImmutableSolidColorBrush(color) : null);
+
+            return result is not null;
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
