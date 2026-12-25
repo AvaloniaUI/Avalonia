@@ -1,27 +1,49 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Generic;
 using Avalonia.Collections;
-using Avalonia.Visuals.Platform;
 
 namespace Avalonia.Media
 {
-    public sealed class PathFigures : AvaloniaList<PathFigure>
+    public sealed class PathFigures : AvaloniaList<PathFigure>, IParsable<PathFigures>
     {
         /// <summary>
         /// Parses the specified path data to a <see cref="PathFigures"/>.
         /// </summary>
         /// <param name="pathData">The s.</param>
         /// <returns></returns>
-        public static PathFigures Parse(string pathData)
+        public static PathFigures Parse(string pathData) => Parse(pathData, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="PathFigures"/>. The provider is ignored.
+        /// </summary>
+        public static PathFigures Parse(string s, IFormatProvider? provider)
         {
-            var pathGeometry = new PathGeometry();
-            
-            using (var context = new PathGeometryContext(pathGeometry))
-            using (var parser = new PathMarkupParser(context))
+            if (s is null)
             {
-                parser.Parse(pathData);
+                throw new ArgumentNullException(nameof(s));
             }
 
-            return pathGeometry.Figures!;
+            return PathGeometry.Parse(s, provider).Figures!;
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="PathFigures"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out PathFigures result)
+        {
+            try
+            {
+                result = s is null ? null : Parse(s, provider);
+            }
+            catch (FormatException)
+            {
+                result = null;
+            }
+
+            return result is not null;
         }
     }
 

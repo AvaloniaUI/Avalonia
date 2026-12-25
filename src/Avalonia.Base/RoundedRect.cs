@@ -1,8 +1,12 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Linq;
+using Avalonia.Utilities;
 
 namespace Avalonia
 {
-    public struct RoundedRect
+    public struct RoundedRect : IEquatable<RoundedRect>, IParsable<RoundedRect>, IFormattable
     {
         public bool Equals(RoundedRect other)
         {
@@ -89,6 +93,109 @@ namespace Avalonia
         }
 
         public static implicit operator RoundedRect(Rect r) => new RoundedRect(r);
+
+        /// <summary>
+        /// Parses a <see cref="RoundedRect"/>.
+        /// </summary>
+        /// <param name="s">
+        /// The rectangle as "x, y, width, height", optionally followed by its radii:
+        /// one uniform radius, one "x, y" pair for all corners, four corner radii, or four "x, y" pairs.
+        /// Corners are ordered top left, top right, bottom right, bottom left.
+        /// </param>
+        public static RoundedRect Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="RoundedRect"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static RoundedRect Parse(string s, IFormatProvider? provider)
+        {
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid RoundedRect.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="RoundedRect"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out RoundedRect result)
+        {
+            result = default;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            var tokenizer = new SpanStringTokenizer(s, provider ?? CultureInfo.InvariantCulture);
+            Span<double> v = stackalloc double[12];
+            var count = 0;
+
+            while (count < v.Length && tokenizer.TryReadNextDouble(out v[count]))
+            {
+                count++;
+            }
+
+            if (!tokenizer.IsCompleted || count < 4)
+            {
+                return false;
+            }
+
+            var rect = new Rect(v[0], v[1], v[2], v[3]);
+
+            switch (count)
+            {
+                case 4:
+                    result = new RoundedRect(rect);
+                    return true;
+                case 5:
+                    result = new RoundedRect(rect, v[4]);
+                    return true;
+                case 6:
+                    result = new RoundedRect(rect, v[4], v[5]);
+                    return true;
+                case 8:
+                    result = new RoundedRect(rect, v[4], v[5], v[6], v[7]);
+                    return true;
+                case 12:
+                    result = new RoundedRect(rect, new Vector(v[4], v[5]), new Vector(v[6], v[7]),
+                        new Vector(v[8], v[9]), new Vector(v[10], v[11]));
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        /// <inheritdoc/>
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the rectangle in the shortest form accepted by <see cref="Parse(string)"/>.
+        /// The format applies to each number. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            formatProvider ??= CultureInfo.InvariantCulture;
+
+            var rect = Rect.ToString(format, formatProvider);
+
+            if (!IsRounded)
+            {
+                return rect;
+            }
+
+            Vector[] radii = IsUniform ? [RadiiTopLeft] : [RadiiTopLeft, RadiiTopRight, RadiiBottomRight, RadiiBottomLeft];
+            var isCircular = radii.All(r => r.X == r.Y);
+            var separator = PrimitiveFormatting.GetSpacedSeparator(formatProvider);
+
+            return rect + separator + string.Join(separator, radii.Select(r =>
+                isCircular ? r.X.ToString(format, formatProvider) : r.ToString(format, formatProvider)));
+        }
 
         public bool IsRounded => RadiiTopLeft != default || RadiiTopRight != default || RadiiBottomRight != default ||
                                  RadiiBottomLeft != default;

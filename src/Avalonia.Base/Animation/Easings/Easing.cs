@@ -11,7 +11,7 @@ namespace Avalonia.Animation.Easings
     /// Base class for all Easing classes.
     /// </summary>
     [TypeConverter(typeof(EasingTypeConverter))]
-    public abstract partial class Easing : IEasing
+    public abstract partial class Easing : IEasing, IParsable<Easing>
     {
         /// <inheritdoc/>
         public abstract double Ease(double progress);
@@ -26,20 +26,47 @@ namespace Avalonia.Animation.Easings
         /// </summary>
         /// <param name="e">The Easing type string.</param>
         /// <returns>Returns the instance of the parsed type.</returns>
-        public static Easing Parse(string e)
+        public static Easing Parse(string e) => Parse(e, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses an <see cref="Easing"/>. The provider is ignored.
+        /// </summary>
+        public static Easing Parse(string s, IFormatProvider? provider)
         {
-#if NETSTANDARD2_0
-            if (e.Contains(","))
-#else
-            if (e.Contains(','))
-#endif
+            if (s is null)
             {
-                return new SplineEasing(KeySpline.Parse(e, CultureInfo.InvariantCulture));
+                throw new ArgumentNullException(nameof(s));
             }
 
-            return TryCreateEasingInstance(e, out var easing)
-                ? easing
-                : throw new FormatException($"Easing \"{e}\" was not found in {Namespace} namespace.");
+            return TryParse(s, provider, out var result) ? result : throw new FormatException($"Easing \"{s}\" was not found in {Namespace} namespace.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse an <see cref="Easing"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out Easing result)
+        {
+            result = null;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            if (s.Contains(','))
+            {
+                if (!KeySpline.TryParse(s, CultureInfo.InvariantCulture, out var spline))
+                {
+                    return false;
+                }
+
+                result = new SplineEasing(spline);
+                return true;
+            }
+
+            return TryCreateEasingInstance(s, out result);
         }
     }
 }

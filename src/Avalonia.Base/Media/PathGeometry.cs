@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using Avalonia.Collections;
 using Avalonia.Metadata;
 using Avalonia.Platform;
@@ -6,7 +7,7 @@ using Avalonia.Visuals.Platform;
 
 namespace Avalonia.Media
 {
-    public class PathGeometry : StreamGeometry
+    public class PathGeometry : StreamGeometry, IParsable<PathGeometry>
     {
         /// <summary>
         /// Defines the <see cref="Figures"/> property.
@@ -43,17 +44,45 @@ namespace Avalonia.Media
         /// </summary>
         /// <param name="pathData">The s.</param>
         /// <returns></returns>
-        public new static PathGeometry Parse(string pathData)
+        public new static PathGeometry Parse(string pathData) => Parse(pathData, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="PathGeometry"/>. The provider is ignored.
+        /// </summary>
+        public new static PathGeometry Parse(string s, IFormatProvider? provider)
         {
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
             var pathGeometry = new PathGeometry();
 
             using (var context = new PathGeometryContext(pathGeometry))
-            using (var parser = new PathMarkupParser(context))
             {
-                parser.Parse(pathData);
+                PathMarkupParser.ParseGeometry(s, context);
             }
 
             return pathGeometry;
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="PathGeometry"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out PathGeometry result)
+        {
+            try
+            {
+                result = s is null ? null : Parse(s, provider);
+            }
+            catch (FormatException)
+            {
+                result = null;
+            }
+
+            return result is not null;
         }
 
         /// <summary>

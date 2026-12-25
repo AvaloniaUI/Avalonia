@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using Avalonia.Animation.Animators;
 using Avalonia.Media.Immutable;
 using Avalonia.Rendering.Composition;
@@ -10,7 +11,7 @@ namespace Avalonia.Media
     /// <summary>
     /// Fills an area with a solid color.
     /// </summary>
-    public sealed class SolidColorBrush : Brush, ISolidColorBrush, IMutableBrush
+    public sealed class SolidColorBrush : Brush, ISolidColorBrush, IMutableBrush, IParsable<SolidColorBrush>
     {
         /// <summary>
         /// Defines the <see cref="Color"/> property.
@@ -63,10 +64,30 @@ namespace Avalonia.Media
         /// Whereas <see cref="Brush.Parse(string)"/> may return an immutable solid color brush,
         /// this method always returns a mutable <see cref="SolidColorBrush"/>.
         /// </remarks>
-        public static new SolidColorBrush Parse(string s)
+        public new static SolidColorBrush Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="SolidColorBrush"/>. The provider is ignored.
+        /// </summary>
+        public new static SolidColorBrush Parse(string s, IFormatProvider? provider)
         {
-            var brush = (ISolidColorBrush)Brush.Parse(s);
-            return brush is SolidColorBrush solid ? solid : new SolidColorBrush(brush.Color);
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException($"Invalid brush string: '{s}'.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="SolidColorBrush"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out SolidColorBrush result)
+        {
+            result = TryParse(s, provider, out IBrush? brush) ? new SolidColorBrush(((ISolidColorBrush)brush).Color) : null;
+            return result is not null;
         }
 
         /// <summary>

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Avalonia.Utilities;
 
@@ -7,7 +8,7 @@ namespace Avalonia;
 /// <summary>
 /// Defines a scalar value that may be defined relative to a containing element.
 /// </summary>
-public struct RelativeScalar : IEquatable<RelativeScalar>
+public struct RelativeScalar : IEquatable<RelativeScalar>, IParsable<RelativeScalar>, IFormattable
 {
     private readonly double _scalar;
 
@@ -90,24 +91,65 @@ public struct RelativeScalar : IEquatable<RelativeScalar>
         /// </summary>
         /// <param name="s">The string.</param>
         /// <returns>The parsed <see cref="RelativeScalar"/>.</returns>
-        public static RelativeScalar Parse(string s)
-        {
-            var trimmed = s.Trim();
-            if (trimmed.EndsWith("%"))
-                return new RelativeScalar(double.Parse(trimmed.TrimEnd('%'), CultureInfo.InvariantCulture) * 0.01,
-                    RelativeUnit.Relative);
+        public static RelativeScalar Parse(string s) => Parse(s, null);
 
-            return new RelativeScalar(double.Parse(trimmed, CultureInfo.InvariantCulture), RelativeUnit.Absolute);
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="RelativeScalar"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static RelativeScalar Parse(string s, IFormatProvider? provider)
+        {
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid RelativeScalar.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="RelativeScalar"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out RelativeScalar result)
+        {
+            var token = s.AsSpan().Trim();
+            var isRelative = token.EndsWith("%", StringComparison.Ordinal);
+
+            if (isRelative)
+            {
+                token = token.TrimEnd('%');
+            }
+
+            if (s is null ||
+                !double.TryParse(token, NumberStyles.Float | NumberStyles.AllowThousands, provider ?? CultureInfo.InvariantCulture, out var value))
+            {
+                result = default;
+                return false;
+            }
+
+            result = isRelative ?
+                new RelativeScalar(value * 0.01, RelativeUnit.Relative) :
+                new RelativeScalar(value, RelativeUnit.Absolute);
+            return true;
         }
 
         /// <summary>
         /// Returns a String representing this RelativeScalar instance.
         /// </summary>
         /// <returns>The string representation.</returns>
-        public override string ToString()
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the scalar. The format applies to each number. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
         {
+            formatProvider ??= CultureInfo.InvariantCulture;
+
             return _unit == RelativeUnit.Absolute
-                ? _scalar.ToString(CultureInfo.InvariantCulture)
-                : string.Format(CultureInfo.InvariantCulture, "{0}%", _scalar * 100);
+                ? _scalar.ToString(format, formatProvider)
+                : (_scalar * 100).ToString(format, formatProvider) + "%";
         }
 }

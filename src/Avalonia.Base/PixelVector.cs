@@ -1,13 +1,14 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using Avalonia.Animation.Animators;
+using Avalonia.Utilities;
 
 namespace Avalonia
 {
     /// <summary>
     /// Defines a vector.
     /// </summary>
-    public readonly struct PixelVector
+    public readonly struct PixelVector : IEquatable<PixelVector>, IParsable<PixelVector>, IFormattable
     {
         /// <summary>
         /// The X vector.
@@ -167,12 +168,62 @@ namespace Avalonia
         }
 
         /// <summary>
-        /// Returns the string representation of the point.
+        /// Parses a <see cref="PixelVector"/>.
         /// </summary>
-        /// <returns>The string representation of the point.</returns>
-        public override string ToString()
+        public static PixelVector Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="PixelVector"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static PixelVector Parse(string s, IFormatProvider? provider)
         {
-            return string.Format(CultureInfo.InvariantCulture, "{0}, {1}", _x, _y);
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid PixelVector.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="PixelVector"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out PixelVector result)
+        {
+            result = default;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            var tokenizer = new SpanStringTokenizer(s, provider ?? CultureInfo.InvariantCulture);
+
+            if (!tokenizer.TryReadNextInt32(out var x) ||
+                !tokenizer.TryReadNextInt32(out var y) ||
+                !tokenizer.IsCompleted)
+            {
+                return false;
+            }
+
+            result = new PixelVector(x, y);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the vector. The format applies to each number. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            formatProvider ??= CultureInfo.InvariantCulture;
+
+            return string.Concat(_x.ToString(format, formatProvider), PrimitiveFormatting.GetSpacedSeparator(formatProvider), _y.ToString(format, formatProvider));
         }
 
         /// <summary>

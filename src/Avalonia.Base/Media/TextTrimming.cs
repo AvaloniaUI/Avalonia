@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Diagnostics.CodeAnalysis;
 using Avalonia.Media.TextFormatting;
 
 namespace Avalonia.Media
@@ -6,7 +7,7 @@ namespace Avalonia.Media
     /// <summary>
     /// Describes how text is trimmed when it overflows.
     /// </summary>
-    public abstract class TextTrimming
+    public abstract class TextTrimming : IParsable<TextTrimming>
     {
         internal const string DefaultEllipsisChar = "\u2026";
 
@@ -54,35 +55,39 @@ namespace Avalonia.Media
         /// </summary>
         /// <param name="s">The text trimming string.</param>
         /// <returns>The <see cref="TextTrimming"/>.</returns>
-        public static TextTrimming Parse(string s)
+        public static TextTrimming Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="TextTrimming"/>. The provider is ignored.
+        /// </summary>
+        public static TextTrimming Parse(string s, IFormatProvider? provider)
         {
-            bool Matches(string name)
+            if (s is null)
             {
-                return name.Equals(s, StringComparison.OrdinalIgnoreCase);
+                throw new ArgumentNullException(nameof(s));
             }
 
-            if (Matches(nameof(None)))
-            {
-                return None;
-            }
-            if (Matches(nameof(CharacterEllipsis)))
-            {
-                return CharacterEllipsis;
-            }
-            else if (Matches(nameof(WordEllipsis)))
-            {
-                return WordEllipsis;
-            }
-            else if (Matches(nameof(PrefixCharacterEllipsis)))
-            {
-                return PrefixCharacterEllipsis;
-            }
-            else if (Matches(nameof(PathSegmentEllipsis)))
-            {
-                return PathSegmentEllipsis;
-            }
+            return TryParse(s, provider, out var result) ? result : throw new FormatException($"Invalid text trimming string: '{s}'.");
+        }
 
-            throw new FormatException($"Invalid text trimming string: '{s}'.");
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="TextTrimming"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out TextTrimming result)
+        {
+            bool Matches(string name) => name.Equals(s, StringComparison.OrdinalIgnoreCase);
+
+            result =
+                Matches(nameof(None)) ? None :
+                Matches(nameof(CharacterEllipsis)) ? CharacterEllipsis :
+                Matches(nameof(WordEllipsis)) ? WordEllipsis :
+                Matches(nameof(PrefixCharacterEllipsis)) ? PrefixCharacterEllipsis :
+                Matches(nameof(PathSegmentEllipsis)) ? PathSegmentEllipsis :
+                null;
+
+            return result is not null;
         }
     }
 }

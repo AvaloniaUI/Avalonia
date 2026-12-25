@@ -45,7 +45,7 @@ namespace Avalonia.Controls.UnitTests
         [Fact]
         public void Parse_Should_Throw_ArgumentException_For_Invalid_String()
         {
-            Assert.Throws<ArgumentException>(() => FlexBasis.Parse("2x"));
+            Assert.Throws<FormatException>(() => FlexBasis.Parse("2x"));
         }
 
 

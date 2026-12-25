@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Avalonia.Utilities;
 
@@ -38,13 +39,35 @@ internal static class StringSplitter
     /// <returns>An array of split segments. Returns an empty array if the input is null or only whitespace.</returns>
     public static string[] SplitRespectingBrackets(string? s, ReadOnlySpan<char> separators,
         char openingBracket = DefaultOpeningParenthesis, char closingBracket = DefaultClosingParenthesis,
-        StringSplitOptions options = StringSplitOptions.None)
+        StringSplitOptions options = StringSplitOptions.None) =>
+        TrySplitCore(s, separators, openingBracket, closingBracket, options, out var result, out var error) ?
+            result :
+            throw new FormatException(error);
+
+    /// <summary>
+    /// Like <see cref="SplitRespectingBrackets(string?, ReadOnlySpan{char}, char, char, StringSplitOptions)"/>,
+    /// but returns false for unbalanced brackets.
+    /// </summary>
+    public static bool TrySplitRespectingBrackets(string? s, ReadOnlySpan<char> separators,
+        char openingBracket, char closingBracket, StringSplitOptions options,
+        [NotNullWhen(true)] out string[]? result) =>
+        TrySplitCore(s, separators, openingBracket, closingBracket, options, out result, out _);
+
+    private static bool TrySplitCore(string? s, ReadOnlySpan<char> separators,
+        char openingBracket, char closingBracket, StringSplitOptions options,
+        [NotNullWhen(true)] out string[]? result, [NotNullWhen(false)] out string? error)
     {
+        result = null;
+        error = null;
+
         if (openingBracket == closingBracket)
             throw new ArgumentException($"Opening bracket and closing bracket cannot be the same character '{openingBracket}'.", nameof(closingBracket));
 
         if (s is null)
-            return [];
+        {
+            result = [];
+            return true;
+        }
 
         var span = s.AsSpan();
 
@@ -63,7 +86,10 @@ internal static class StringSplitter
             else if (ch == closingBracket)
             {
                 if (depth <= 0)
-                    throw new FormatException($"Unmatched closing bracket '{closingBracket}' at position {i}.");
+                {
+                    error = $"Unmatched closing bracket '{closingBracket}' at position {i}.";
+                    return false;
+                }
                 depth--;
             }
             else if (separators.Contains(ch))
@@ -76,21 +102,21 @@ internal static class StringSplitter
         }
 
         if (depth != 0)
-            throw new FormatException($"Unmatched opening bracket '{openingBracket}' in input string.");
+        {
+            error = $"Unmatched opening bracket '{openingBracket}' in input string.";
+            return false;
+        }
         // last segment
         ProcessSegment(segStart, span.Length - 1);
 
-        if (ranges.Count == 0)
-            return [];
-
-        var result = new string[ranges.Count];
+        result = new string[ranges.Count];
         for (int i = 0; i < ranges.Count; i++)
         {
             var r = ranges[i];
             result[i] = new string(span.Slice(r.start, r.length));
         }
 
-        return result;
+        return true;
 
         void ProcessSegment(int start, int end)
         {

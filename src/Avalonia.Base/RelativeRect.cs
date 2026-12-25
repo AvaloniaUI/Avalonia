@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Avalonia.Utilities;
 
@@ -7,10 +8,8 @@ namespace Avalonia
     /// <summary>
     /// Defines a rectangle that may be defined relative to a containing element.
     /// </summary>
-    public readonly struct RelativeRect : IEquatable<RelativeRect>
+    public readonly struct RelativeRect : IEquatable<RelativeRect>, IParsable<RelativeRect>, IFormattable
     {
-        private static readonly char[] PercentChar = { '%' };
-
         /// <summary>
         /// A rectangle that represents 100% of an area.
         /// </summary>
@@ -174,45 +173,84 @@ namespace Avalonia
         /// </summary>
         /// <param name="s">The string.</param>
         /// <returns>The parsed <see cref="RelativeRect"/>.</returns>
-        public static RelativeRect Parse(string s)
+        public static RelativeRect Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="RelativeRect"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static RelativeRect Parse(string s, IFormatProvider? provider)
         {
-            using (var tokenizer = new SpanStringTokenizer(s, exceptionMessage: "Invalid RelativeRect."))
+            if (s is null)
             {
-                var x = tokenizer.ReadSpan();
-                var y = tokenizer.ReadSpan();
-                var width = tokenizer.ReadSpan();
-                var height = tokenizer.ReadSpan();
-
-                var unit = RelativeUnit.Absolute;
-                var scale = 1.0;
-
-                var xRelative = x.EndsWith(PercentChar, StringComparison.Ordinal);
-                var yRelative = y.EndsWith(PercentChar, StringComparison.Ordinal);
-                var widthRelative = width.EndsWith(PercentChar, StringComparison.Ordinal);
-                var heightRelative = height.EndsWith(PercentChar, StringComparison.Ordinal);
-
-                if (xRelative && yRelative && widthRelative && heightRelative)
-                {
-                    x = x.TrimEnd(PercentChar);
-                    y = y.TrimEnd(PercentChar);
-                    width = width.TrimEnd(PercentChar);
-                    height = height.TrimEnd(PercentChar);
-
-                    unit = RelativeUnit.Relative;
-                    scale = 0.01;
-                }
-                else if (xRelative || yRelative || widthRelative || heightRelative)
-                {
-                    throw new FormatException("If one coordinate is relative, all must be.");
-                }
-
-                return new RelativeRect(
-                    SpanHelpers.ParseDouble(x, CultureInfo.InvariantCulture) * scale,
-                    SpanHelpers.ParseDouble(y, CultureInfo.InvariantCulture) * scale,
-                    SpanHelpers.ParseDouble(width, CultureInfo.InvariantCulture) * scale,
-                    SpanHelpers.ParseDouble(height, CultureInfo.InvariantCulture) * scale,
-                    unit);
+                throw new ArgumentNullException(nameof(s));
             }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid RelativeRect. If one coordinate is relative, all must be.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="RelativeRect"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out RelativeRect result)
+        {
+            result = default;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            provider ??= CultureInfo.InvariantCulture;
+            var tokenizer = new SpanStringTokenizer(s, provider);
+
+            if (!tokenizer.TryReadNext(out var x) ||
+                !tokenizer.TryReadNext(out var y) ||
+                !tokenizer.TryReadNext(out var width) ||
+                !tokenizer.TryReadNext(out var height) ||
+                !tokenizer.IsCompleted)
+            {
+                return false;
+            }
+
+            var isRelative = x[x.Length - 1] == '%';
+
+            if (!RelativePoint.TryParseCoordinate(x, isRelative, provider, out var xValue) ||
+                !RelativePoint.TryParseCoordinate(y, isRelative, provider, out var yValue) ||
+                !RelativePoint.TryParseCoordinate(width, isRelative, provider, out var widthValue) ||
+                !RelativePoint.TryParseCoordinate(height, isRelative, provider, out var heightValue))
+            {
+                return false;
+            }
+
+            result = new RelativeRect(xValue, yValue, widthValue, heightValue, isRelative ? RelativeUnit.Relative : RelativeUnit.Absolute);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the rectangle. The format applies to each number. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            formatProvider ??= CultureInfo.InvariantCulture;
+
+            if (Unit == RelativeUnit.Absolute)
+            {
+                return Rect.ToString(format, formatProvider);
+            }
+
+            var separator = "%" + PrimitiveFormatting.GetSpacedSeparator(formatProvider);
+
+            return string.Concat(
+                (Rect.X * 100).ToString(format, formatProvider), separator,
+                (Rect.Y * 100).ToString(format, formatProvider), separator,
+                (Rect.Width * 100).ToString(format, formatProvider), separator,
+                (Rect.Height * 100).ToString(format, formatProvider) + "%");
         }
     }
 }

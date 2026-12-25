@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 
@@ -39,7 +40,7 @@ namespace Avalonia.Input
         // SizeNorthEastSouthWest,
     }
 
-    public class Cursor : IDisposable
+    public class Cursor : IDisposable, IParsable<Cursor>
     {
         public static readonly Cursor Default = new Cursor(StandardCursorType.Arrow);
         private readonly string _name;
@@ -64,11 +65,30 @@ namespace Avalonia.Input
 
         public void Dispose() => PlatformImpl.Dispose();
 
-        public static Cursor Parse(string s)
+        public static Cursor Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="Cursor"/>. The provider is ignored.
+        /// </summary>
+        public static Cursor Parse(string s, IFormatProvider? provider)
         {
-            return Enum.TryParse<StandardCursorType>(s, true, out var t) ?
-                new Cursor(t) :
-                throw new ArgumentException($"Unrecognized cursor type '{s}'.");
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException($"Unrecognized cursor type '{s}'.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="Cursor"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out Cursor result)
+        {
+            result = Enum.TryParse<StandardCursorType>(s, true, out var type) ? new Cursor(type) : null;
+            return result is not null;
         }
 
         private static ICursorFactory GetCursorFactory()

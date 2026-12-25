@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 #if !BUILDTASK
 using Avalonia.Animation.Animators;
@@ -34,6 +35,10 @@ namespace Avalonia
     public
 #endif
     readonly struct RelativePoint : IEquatable<RelativePoint>
+#if !BUILDTASK
+        , IParsable<RelativePoint>
+#endif
+        , IFormattable
     {
         /// <summary>
         /// A point at the top left of the containing element.
@@ -167,45 +172,105 @@ namespace Avalonia
         /// </summary>
         /// <param name="s">The string.</param>
         /// <returns>The parsed <see cref="RelativePoint"/>.</returns>
-        public static RelativePoint Parse(string s)
+        public static RelativePoint Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="RelativePoint"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static RelativePoint Parse(string s, IFormatProvider? provider)
         {
-            using (var tokenizer = new SpanStringTokenizer(s, CultureInfo.InvariantCulture, exceptionMessage: "Invalid RelativePoint."))
+            if (s is null)
             {
-                var x = tokenizer.ReadString();
-                var y = tokenizer.ReadString();
+                throw new ArgumentNullException(nameof(s));
+            }
 
-                var unit = RelativeUnit.Absolute;
-                var scale = 1.0;
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid RelativePoint. If one coordinate is relative, all must be.");
+        }
 
-                if (x.EndsWith('%'))
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="RelativePoint"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out RelativePoint result)
+        {
+            result = default;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            provider ??= CultureInfo.InvariantCulture;
+            var tokenizer = new SpanStringTokenizer(s, provider);
+
+            if (!tokenizer.TryReadNext(out var x) ||
+                !tokenizer.TryReadNext(out var y) ||
+                !tokenizer.IsCompleted)
+            {
+                return false;
+            }
+
+            var isRelative = x[x.Length - 1] == '%';
+
+            if (!TryParseCoordinate(x, isRelative, provider, out var xValue) ||
+                !TryParseCoordinate(y, isRelative, provider, out var yValue))
+            {
+                return false;
+            }
+
+            result = new RelativePoint(xValue, yValue, isRelative ? RelativeUnit.Relative : RelativeUnit.Absolute);
+            return true;
+        }
+
+        internal static bool TryParseCoordinate(ReadOnlySpan<char> token, bool isRelative, IFormatProvider provider, out double value)
+        {
+            if (isRelative)
+            {
+                if (token[token.Length - 1] != '%')
                 {
-                    if (!y.EndsWith('%'))
-                    {
-                        throw new FormatException("If one coordinate is relative, both must be.");
-                    }
-
-                    x = x.TrimEnd('%');
-                    y = y.TrimEnd('%');
-                    unit = RelativeUnit.Relative;
-                    scale = 0.01;
+                    value = 0;
+                    return false;
                 }
 
-                return new RelativePoint(
-                    double.Parse(x, CultureInfo.InvariantCulture) * scale,
-                    double.Parse(y, CultureInfo.InvariantCulture) * scale,
-                    unit);
+                token = token.Slice(0, token.Length - 1);
             }
+
+            if (!token.TryParseDouble(NumberStyles.Float, provider, out value))
+            {
+                return false;
+            }
+
+            if (isRelative)
+            {
+                value *= 0.01;
+            }
+
+            return true;
         }
 
         /// <summary>
         /// Returns a String representing this RelativePoint instance.
         /// </summary>
         /// <returns>The string representation.</returns>
-        public override string ToString()
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the point. The format applies to each number. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            return _unit == RelativeUnit.Absolute ?
-                _point.ToString() :
-                string.Format(CultureInfo.InvariantCulture, "{0}%, {1}%", _point.X * 100, _point.Y * 100);
+            formatProvider ??= CultureInfo.InvariantCulture;
+
+            if (_unit == RelativeUnit.Absolute)
+            {
+                return _point.ToString(format, formatProvider);
+            }
+
+            return string.Concat(
+                (_point.X * 100).ToString(format, formatProvider), "%", PrimitiveFormatting.GetSpacedSeparator(formatProvider),
+                (_point.Y * 100).ToString(format, formatProvider), "%");
         }
     }
 }

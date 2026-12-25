@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Avalonia.Utilities;
 
@@ -36,6 +37,10 @@ namespace Avalonia.Controls
     public
 #endif
     struct GridLength : IEquatable<GridLength>
+#if !BUILDTASK
+        , IParsable<GridLength>
+#endif
+        , IFormattable
     {
         private readonly GridUnitType _type;
 
@@ -173,14 +178,20 @@ namespace Avalonia.Controls
         /// Gets a string representation of the <see cref="GridLength"/>.
         /// </summary>
         /// <returns>The string representation.</returns>
-        public override string ToString()
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the grid length. The format applies to each number. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
         {
             if (IsAuto)
             {
                 return "Auto";
             }
 
-            string s = _value.ToString(CultureInfo.InvariantCulture);
+            string s = _value.ToString(format, formatProvider ?? CultureInfo.InvariantCulture);
             return IsStar ? s + "*" : s;
         }
 
@@ -189,25 +200,64 @@ namespace Avalonia.Controls
         /// </summary>
         /// <param name="s">The string.</param>
         /// <returns>The <see cref="GridLength"/>.</returns>
-        public static GridLength Parse(string s)
-        {
-            s = s.ToUpperInvariant();
+        public static GridLength Parse(string s) => Parse(s, null);
 
-            if (s == "AUTO")
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="GridLength"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static GridLength Parse(string s, IFormatProvider? provider)
+        {
+            if (s is null)
             {
-                return Auto;
+                throw new ArgumentNullException(nameof(s));
             }
-            else if (s.EndsWith("*"))
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException($"Invalid GridLength: '{s}'.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="GridLength"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out GridLength result)
+        {
+            result = default;
+
+            if (s is null)
             {
-                var valueString = s.Substring(0, s.Length - 1).Trim();
-                var value = valueString.Length > 0 ? double.Parse(valueString, CultureInfo.InvariantCulture) : 1;
-                return new GridLength(value, GridUnitType.Star);
+                return false;
             }
-            else
+
+            if (s.Equals("Auto", StringComparison.OrdinalIgnoreCase))
             {
-                var value = double.Parse(s, CultureInfo.InvariantCulture);
-                return new GridLength(value, GridUnitType.Pixel);
+                result = Auto;
+                return true;
             }
+
+            var unit = GridUnitType.Pixel;
+            var token = s.AsSpan();
+
+            if (token.Length > 0 && token[token.Length - 1] == '*')
+            {
+                unit = GridUnitType.Star;
+                token = token.Slice(0, token.Length - 1).Trim();
+
+                if (token.IsEmpty)
+                {
+                    result = Star;
+                    return true;
+                }
+            }
+
+            if (!token.TryParseDouble(NumberStyles.Float | NumberStyles.AllowThousands, provider ?? CultureInfo.InvariantCulture, out var value) ||
+                value < 0 || double.IsNaN(value) || double.IsInfinity(value))
+            {
+                return false;
+            }
+
+            result = new GridLength(value, unit);
+            return true;
         }
 
         /// <summary>

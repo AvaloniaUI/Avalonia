@@ -9,7 +9,7 @@ namespace Avalonia.Media
     /// <summary>
     /// Represents a box shadow which can be attached to an element or control.
     /// </summary>
-    public struct BoxShadow
+    public struct BoxShadow : IParsable<BoxShadow>, IFormattable
     {
         private readonly static char[] s_Separator = new char[] { ' ', '\t' };
         private const char OpeningParenthesis = '(';
@@ -108,48 +108,22 @@ namespace Avalonia.Media
             }
         }
 
-        struct ArrayReader
-        {
-            private int _index;
-            private readonly string[] _arr;
-
-            public ArrayReader(string[] arr)
-            {
-                _arr = arr;
-                _index = 0;
-            }
-
-            public bool TryReadString([MaybeNullWhen(false)] out string s)
-            {
-                s = null;
-                if (_index >= _arr.Length)
-                {
-                    return false;
-                }
-
-                s = _arr[_index];
-                _index++;
-
-                return true;
-            }
-
-            public string ReadString()
-            {
-                if (!TryReadString(out var rv))
-                {
-                    throw new FormatException();
-                }
-
-                return rv;
-            }
-        }
-
         /// <inheritdoc/>
         public override string ToString()
         {
             var sb = StringBuilderCache.Acquire();
             ToString(sb);
             return StringBuilderCache.GetStringAndRelease(sb);
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the box shadow. Only the "G" format is supported. The provider is ignored.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            return ToString();
         }
 
         internal void ToString(StringBuilder sb)
@@ -198,72 +172,85 @@ namespace Avalonia.Media
         /// </remarks>
         /// <param name="s">The input string to parse.</param>
         /// <returns>A new <see cref="BoxShadow"/></returns>
-        public static unsafe BoxShadow Parse(string s)
+        public static BoxShadow Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="BoxShadow"/>. The provider is ignored.
+        /// </summary>
+        public static BoxShadow Parse(string s, IFormatProvider? provider)
         {
-            if (s == null)
+            if (s is null)
             {
-                throw new ArgumentNullException();
+                throw new ArgumentNullException(nameof(s));
             }
 
-            if (s.Length == 0)
+            return TryParse(s, provider, out var result) ? result : throw new FormatException($"Invalid BoxShadow: '{s}'.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="BoxShadow"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out BoxShadow result)
+        {
+            result = default;
+
+            if (string.IsNullOrEmpty(s) ||
+                !StringSplitter.TrySplitRespectingBrackets(
+                    s, s_Separator,
+                    OpeningParenthesis, ClosingParenthesis,
+                    StringSplitOptions.RemoveEmptyEntries,
+                    out var p))
             {
-                throw new FormatException();
+                return false;
             }
 
-            var p = StringSplitter.SplitRespectingBrackets(
-                s, s_Separator,
-                OpeningParenthesis, ClosingParenthesis,
-                StringSplitOptions.RemoveEmptyEntries);
             if (p.Length == 1 && p[0] == "none")
             {
-                return default;
+                return true;
             }
 
             if (p.Length < 3 || p.Length > 6)
             {
-                throw new FormatException();
+                return false;
             }
 
-            bool inset = false;
+            var inset = p[0] == "inset";
+            var tokens = p.AsSpan(inset ? 1 : 0);
 
-            var tokenizer = new ArrayReader(p);
-
-            string firstToken = tokenizer.ReadString();
-            if (firstToken == "inset")
+            // Two to four lengths followed by a color.
+            if (tokens.Length < 3 || tokens.Length > 5)
             {
-                inset = true;
-                firstToken = tokenizer.ReadString();
+                return false;
             }
 
-            var offsetX = double.Parse(firstToken, CultureInfo.InvariantCulture);
-            var offsetY = double.Parse(tokenizer.ReadString(), CultureInfo.InvariantCulture);
-            double blur = 0;
-            double spread = 0;
+            Span<double> lengths = stackalloc double[4];
+            lengths.Clear();
 
-            tokenizer.TryReadString(out var token3);
-            tokenizer.TryReadString(out var token4);
-            tokenizer.TryReadString(out var token5);
-
-            if (token4 != null)
+            for (var i = 0; i < tokens.Length - 1; i++)
             {
-                blur = double.Parse(token3!, CultureInfo.InvariantCulture);
+                if (!double.TryParse(tokens[i], NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out lengths[i]))
+                {
+                    return false;
+                }
             }
 
-            if (token5 != null)
+            if (!Color.TryParse(tokens[^1], out var color))
             {
-                spread = double.Parse(token4!, CultureInfo.InvariantCulture);
+                return false;
             }
 
-            var color = Color.Parse(token5 ?? token4 ?? token3!);
-            return new BoxShadow
+            result = new BoxShadow
             {
                 IsInset = inset,
-                OffsetX = offsetX,
-                OffsetY = offsetY,
-                Blur = blur,
-                Spread = spread,
+                OffsetX = lengths[0],
+                OffsetY = lengths[1],
+                Blur = lengths[2],
+                Spread = lengths[3],
                 Color = color
             };
+            return true;
         }
 
         /// <summary>
