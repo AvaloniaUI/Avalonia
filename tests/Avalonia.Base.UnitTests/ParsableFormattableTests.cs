@@ -24,6 +24,18 @@ public class Vector3DParsingTests() : ParsableFormattableTestsBase<Vector3D>(
 public class RectParsingTests() : ParsableFormattableTestsBase<Rect>(
     new(1.5, -2, 3, 4), "1.5, -2, 3, 4", "1,5; -2; 3; 4", "", "1,2,3", "1,2,3,4,5");
 
+public class RoundedRectParsingTests() : ParsableFormattableTestsBase<RoundedRect>(
+    new(new Rect(1.5, 2, 3, 4), 5, 6, 7, 8), "1.5, 2, 3, 4, 5, 6, 7, 8", "1,5; 2; 3; 4; 5; 6; 7; 8",
+    "", "1,2,3", "1,2,3,4,5,6,7", "1,2,3,4,abc", "1,2,3,4,5,6,7,8,9,10,11,12,13")
+{
+    [Theory]
+    [InlineData("1, 2, 3, 4")]
+    [InlineData("1, 2, 3, 4, 5")]
+    [InlineData("1, 2, 3, 4, 5, 6")]
+    [InlineData("1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12")]
+    public void Round_Trips_Each_Radii_Form(string s) => Assert.Equal(s, RoundedRect.Parse(s).ToString());
+}
+
 public class PixelPointParsingTests() : ParsableFormattableTestsBase<PixelPoint>(
     new(1, -2), "1, -2", "1; -2", "", "1", "1.5,2", "1,2,3");
 
