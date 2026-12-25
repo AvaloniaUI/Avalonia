@@ -1,5 +1,6 @@
 ﻿using System;
 using Avalonia.Styling;
+using Avalonia.Utilities;
 
 namespace Avalonia.Controls;
 
@@ -10,6 +11,7 @@ namespace Avalonia.Controls;
 public abstract class ResourceProvider : AvaloniaObject, IResourceProvider
 {
     private IResourceHost? _owner;
+    private IndexedEvent<EventHandler> _ownerChanged;
 
     public ResourceProvider()
     {
@@ -35,13 +37,17 @@ public abstract class ResourceProvider : AvaloniaObject, IResourceProvider
             if (_owner != value)
             {
                 _owner = value;
-                OwnerChanged?.Invoke(this, EventArgs.Empty);
+                _ownerChanged.Raise(this, EventArgs.Empty);
             }
         }
     }
 
     /// <inheritdoc/>
-    public event EventHandler? OwnerChanged;
+    public event EventHandler? OwnerChanged
+    {
+        add => _ownerChanged.Add(value);
+        remove => _ownerChanged.Remove(value);
+    }
 
     protected void RaiseResourcesChanged()
     {
