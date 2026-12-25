@@ -99,6 +99,9 @@ public class BoxShadowsParsingTests() : ParsableFormattableTestsBase<BoxShadows>
 public class OpenTypeTagParsingTests() : ParsableFormattableTestsBase<OpenTypeTag>(
     new('w', 'g', 'h', 't'), "wght");
 
+public class FontVariationParsingTests() : ParsableFormattableTestsBase<FontVariation>(
+    new(OpenTypeTag.Parse("wght"), 700.5), "wght=700.5", null, "", "wght", "wght=", "wght=abc", "toolong=1", "wght=1,wdth=2");
+
 public class FontVariationSettingsParsingTests() : ParsableFormattableTestsBase<FontVariationSettings>(
     new([new(OpenTypeTag.Parse("wght"), 700.5), new(OpenTypeTag.Parse("wdth"), 85)]),
     "wdth=85,wght=700.5", null, "wght", "wght=abc", "toolong=1");
@@ -172,6 +175,7 @@ public class FormatStringParsingTests
         { new RelativeRect(0.12345, 0.5, 1, 1, RelativeUnit.Relative), "12.3%, 50.0%, 100.0%, 100.0%" },
         { new Cue(0.12345), "12.3%" },
         { IterationCount.Infinite, "Infinite" },
+        { new FontVariation(OpenTypeTag.Parse("wght"), 1.234), "wght=1.2" },
         { new Matrix(1.234, 0, 0, 1, 0, 0), "{ {M11:1.2 M12:0.0} {M21:0.0 M22:1.0} {M31:0.0 M32:0.0} }" },
     };
 
