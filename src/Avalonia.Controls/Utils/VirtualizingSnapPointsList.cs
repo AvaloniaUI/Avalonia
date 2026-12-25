@@ -73,7 +73,13 @@ namespace Avalonia.Controls.Utils
                             {
                                 ind -= _realizedElements.LastIndex + 1;
                             }
-                            snapPoint = ind * averageElementSize;
+                            snapPoint = ind * (averageElementSize + _realizedElements.Spacing);
+                            if (index > _realizedElements.LastIndex)
+                            {
+                                // One more spacing sits between the last realized element
+                                // and the first unrealized one.
+                                snapPoint += _realizedElements.Spacing;
+                            }
                             switch (_snapPointsAlignment)
                             {
                                 case SnapPointsAlignment.Center:
@@ -117,7 +123,13 @@ namespace Avalonia.Controls.Utils
                             {
                                 ind -= _realizedElements.LastIndex + 1;
                             }
-                            snapPoint = ind * averageElementSize;
+                            snapPoint = ind * (averageElementSize + _realizedElements.Spacing);
+                            if (index > _realizedElements.LastIndex)
+                            {
+                                // One more spacing sits between the last realized element
+                                // and the first unrealized one.
+                                snapPoint += _realizedElements.Spacing;
+                            }
                             switch (_snapPointsAlignment)
                             {
                                 case SnapPointsAlignment.Center:
