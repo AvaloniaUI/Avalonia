@@ -431,12 +431,12 @@ namespace Avalonia
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the matrix as descriptive text that cannot be parsed. Only the "G" format is supported. A null provider means the current culture.
+        /// Formats the matrix as descriptive text that cannot be parsed. Only the "G" format is supported. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
             PrimitiveFormatting.EnsureGeneralFormat(format);
-            formatProvider ??= CultureInfo.CurrentCulture;
+            formatProvider ??= CultureInfo.InvariantCulture;
 
             string msg;
             double[] values;

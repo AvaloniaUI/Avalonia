@@ -126,6 +126,20 @@ public class MatrixParsingTests
     public void TryParse_Rejects_Invalid_Strings(string? s) => Assert.False(Matrix.TryParse(s, null, out _));
 
     [Fact]
-    public void Formats_Using_Provider() =>
-        Assert.Contains("M11:1,5 ", new Matrix(1.5, 2, 3, 4, 5, 6).ToString(null, s_german));
+    public void Formats_Using_Provider()
+    {
+        var matrix = new Matrix(1.5, 2, 3, 4, 5, 6);
+        var oldCulture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = s_german;
+
+        try
+        {
+            Assert.Contains("M11:1,5 ", matrix.ToString(null, s_german));
+            Assert.Contains("M11:1.5 ", matrix.ToString());
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = oldCulture;
+        }
+    }
 }
