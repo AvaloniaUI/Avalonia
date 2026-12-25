@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using Avalonia.Collections;
 using Avalonia.Utilities;
 
@@ -8,7 +9,7 @@ namespace Avalonia.Media
     /// <summary>
     /// A collection that holds <see cref="TextDecoration"/> objects.
     /// </summary>
-    public class TextDecorationCollection : AvaloniaList<TextDecoration>
+    public class TextDecorationCollection : AvaloniaList<TextDecoration>, IParsable<TextDecorationCollection>
     {
         public TextDecorationCollection()
         {
@@ -25,48 +26,62 @@ namespace Avalonia.Media
         /// </summary>
         /// <param name="s">The string.</param>
         /// <returns>The <see cref="TextDecorationCollection"/>.</returns>
-        public static TextDecorationCollection Parse(string s)
+        public static TextDecorationCollection Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="TextDecorationCollection"/>. The provider is ignored.
+        /// </summary>
+        public static TextDecorationCollection Parse(string s, IFormatProvider? provider)
         {
-            var locations = new List<TextDecorationLocation>();
-
-            using (var tokenizer = new SpanStringTokenizer(s, ',', "Invalid text decoration."))
+            if (s is null)
             {
-                while (tokenizer.TryReadSpan(out var name))
-                {
-                    var location = GetTextDecorationLocation(name);
-
-                    if (locations.Contains(location))
-                    {
-                        throw new ArgumentException("Text decoration already specified.", nameof(s));
-                    }
-
-                    locations.Add(location);
-                }
+                throw new ArgumentNullException(nameof(s));
             }
 
-            var textDecorations = new TextDecorationCollection();
-
-            foreach (var textDecorationLocation in locations)
-            {
-                textDecorations.Add(new TextDecoration { Location = textDecorationLocation });
-            }
-
-            return textDecorations;
+            return TryParse(s, provider, out var result) ? result : throw new FormatException($"Invalid text decoration string: '{s}'.");
         }
 
+        /// <inheritdoc/>
         /// <summary>
-        /// Parses a <see cref="TextDecorationLocation"/> string.
+        /// Tries to parse a <see cref="TextDecorationCollection"/>. The provider is ignored.
         /// </summary>
-        /// <param name="s">The string.</param>
-        /// <returns>The <see cref="TextDecorationLocation"/>.</returns>
-        private static TextDecorationLocation GetTextDecorationLocation(ReadOnlySpan<char> s)
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out TextDecorationCollection result)
         {
-            if (SpanHelpers.TryParseEnum<TextDecorationLocation>(s,true, out var location))
+            result = null;
+
+            if (s is null)
             {
-                return location;
+                return false;
             }
 
-            throw new ArgumentException("Could not parse text decoration.", nameof(s));
+            var locations = new List<TextDecorationLocation>();
+            var tokenizer = new SpanStringTokenizer(s, ',');
+
+            while (tokenizer.TryReadNext(out var name))
+            {
+                if (!SpanHelpers.TryParseEnum<TextDecorationLocation>(name, true, out var location) ||
+                    locations.Contains(location))
+                {
+                    return false;
+                }
+
+                locations.Add(location);
+            }
+
+            if (!tokenizer.IsCompleted)
+            {
+                return false;
+            }
+
+            result = new TextDecorationCollection();
+
+            foreach (var location in locations)
+            {
+                result.Add(new TextDecoration { Location = location });
+            }
+
+            return true;
         }
     }
 }
