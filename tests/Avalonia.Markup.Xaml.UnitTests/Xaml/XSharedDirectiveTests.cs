@@ -7,6 +7,28 @@ namespace Avalonia.Markup.Xaml.UnitTests.Xaml;
 public class XSharedDirectiveTests : XamlTestBase
 {
     [Fact]
+    public void Explicitly_Shared_Resource_Should_Reuse_Instance()
+    {
+        using (UnitTestApplication.Start(TestServices.StyledWindow))
+        {
+            const string xaml = """
+                <UserControl xmlns="https://github.com/avaloniaui"
+                             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    <UserControl.Resources>
+                        <ColumnDefinitions x:Key="Columns" x:Shared="true">
+                            <ColumnDefinition Width="Auto" />
+                        </ColumnDefinitions>
+                    </UserControl.Resources>
+                </UserControl>
+                """;
+            var control = (UserControl)AvaloniaRuntimeXamlLoader.Load(xaml);
+            var columns = Assert.IsType<ColumnDefinitions>(control.FindResource("Columns"));
+
+            Assert.Same(columns, control.FindResource("Columns"));
+        }
+    }
+
+    [Fact]
     public void Should_Create_New_Instance_Where_x_Share_Is_False()
     {
         using (UnitTestApplication.Start(TestServices.StyledWindow))
