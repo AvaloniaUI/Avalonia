@@ -47,14 +47,7 @@ namespace Avalonia.Controls
                     return default;
                 }
 
-                var transform = _presenter.TransformToVisual(_parent);
-
-                if (transform == null)
-                {
-                    return default;
-                }
-
-                return _presenter.CursorRectangle.TransformToAABB(transform.Value);
+                return _presenter.CursorRectangle;
             }
         }
 

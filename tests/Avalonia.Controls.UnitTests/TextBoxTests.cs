@@ -3024,6 +3024,71 @@ namespace Avalonia.Controls.UnitTests
                 }.RegisterInNameScope(scope));
         }
 
+        [Fact]
+        public void TextInputMethodClient_CursorRectangle_Is_Relative_To_TextViewVisual_When_Presenter_Is_Inset()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox
+            {
+                Template = new FuncControlTemplate<TextBox>((control, scope) =>
+                    new Border
+                    {
+                        Padding = new Thickness(40, 20, 0, 0),
+                        Child = new ScrollViewer
+                        {
+                            Name = "PART_ScrollViewer",
+                            Template = new FuncControlTemplate<ScrollViewer>(ScrollViewerTests.CreateTemplate),
+                            Content = new TextPresenter
+                            {
+                                Name = "PART_TextPresenter",
+                                [!!TextPresenter.TextProperty] = new Binding
+                                {
+                                    Path = nameof(TextPresenter.Text),
+                                    Mode = BindingMode.TwoWay,
+                                    Priority = BindingPriority.Template,
+                                    RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent),
+                                },
+                                [!!TextPresenter.CaretIndexProperty] = new Binding
+                                {
+                                    Path = nameof(TextPresenter.CaretIndex),
+                                    Mode = BindingMode.TwoWay,
+                                    Priority = BindingPriority.Template,
+                                    RelativeSource = new RelativeSource(RelativeSourceMode.TemplatedParent),
+                                }
+                            }.RegisterInNameScope(scope)
+                        }.RegisterInNameScope(scope)
+                    }),
+                Margin = new Thickness(15, 10, 0, 0),
+                Text = "hello",
+                CaretIndex = 2
+            };
+
+            var root = new TestRoot(textBox)
+            {
+                ClientSize = new Size(300, 200)
+            };
+            root.LayoutManager.ExecuteInitialLayoutPass();
+
+            var presenter = textBox.FindDescendantOfType<TextPresenter>();
+            Assert.NotNull(presenter);
+
+            var presenterToTextBox = presenter.TransformToVisual(textBox);
+            Assert.NotNull(presenterToTextBox);
+            Assert.Equal(40, presenterToTextBox.Value.M31);
+            Assert.Equal(20, presenterToTextBox.Value.M32);
+
+            var query = new TextInputMethodClientRequestedEventArgs
+            {
+                RoutedEvent = InputElement.TextInputMethodClientRequestedEvent
+            };
+            textBox.RaiseEvent(query);
+
+            Assert.NotNull(query.Client);
+            Assert.Same(presenter, query.Client.TextViewVisual);
+            Assert.Equal(presenter.CursorRectangle, query.Client.CursorRectangle);
+        }
+
         private class TestContextMenu : ContextMenu
         {
             public TestContextMenu()
