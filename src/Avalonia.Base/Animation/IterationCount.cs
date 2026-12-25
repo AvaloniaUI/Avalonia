@@ -155,24 +155,7 @@ namespace Avalonia.Animation
         /// </summary>
         /// <param name="s">The string.</param>
         /// <returns>The <see cref="IterationCount"/>.</returns>
-        public static IterationCount Parse(string s)
-        {
-            s = s.ToUpperInvariant().Trim();
-
-            if (s.EndsWith("INFINITE", StringComparison.Ordinal))
-            {
-                return Infinite;
-            }
-            else
-            {
-                if (s.StartsWith("-", StringComparison.Ordinal))
-                    throw new InvalidCastException("IterationCount can't be a negative number.");
-
-                var value = ulong.Parse(s, CultureInfo.InvariantCulture);
-
-                return new IterationCount(value);
-            }
-        }
+        public static IterationCount Parse(string s) => Parse(s, null);
 
         /// <inheritdoc/>
         /// <summary>

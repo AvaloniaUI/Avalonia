@@ -104,8 +104,7 @@ namespace Avalonia.Controls
         /// </summary>
         /// <param name="str">The value to parse.</param>
         /// <returns></returns>
-        public static FlexBasis Parse(string str) =>
-            TryParse(str, null, out var result) ? result : throw new ArgumentException(GetParseErrorMessage(str), nameof(str));
+        public static FlexBasis Parse(string str) => Parse(str, null);
 
         /// <inheritdoc/>
         /// <summary>
@@ -118,7 +117,8 @@ namespace Avalonia.Controls
                 throw new ArgumentNullException(nameof(s));
             }
 
-            return TryParse(s, provider, out var result) ? result : throw new FormatException(GetParseErrorMessage(s));
+            return TryParse(s, provider, out var result) ? result : throw new FormatException(
+                $"Value '{s}' is not a valid flex-basis value. Valid values are 'auto', a number (e.g., '100'), or a percentage (e.g., '50%').");
         }
 
         /// <inheritdoc/>
@@ -162,8 +162,5 @@ namespace Avalonia.Controls
 
             return false;
         }
-
-        private static string GetParseErrorMessage(string? s) =>
-            $"Value '{s}' is not a valid flex-basis value. Valid values are 'auto', a number (e.g., '100'), or a percentage (e.g., '50%').";
     }
 }

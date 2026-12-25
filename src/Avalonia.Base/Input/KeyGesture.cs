@@ -65,17 +65,7 @@ namespace Avalonia.Input
         /// <summary>
         /// Parses a <see cref="KeyGesture"/>.
         /// </summary>
-        public static KeyGesture Parse(string gesture)
-        {
-            if (gesture is null)
-            {
-                throw new ArgumentNullException(nameof(gesture));
-            }
-
-            return TryParse(gesture, null, out var result) ?
-                result :
-                throw new ArgumentException($"Invalid KeyGesture: '{gesture}'.", nameof(gesture));
-        }
+        public static KeyGesture Parse(string gesture) => Parse(gesture, null);
 
         /// <inheritdoc/>
         /// <summary>
