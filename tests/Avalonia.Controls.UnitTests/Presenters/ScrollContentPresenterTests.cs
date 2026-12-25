@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Reactive.Linq;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Platform;
 using Avalonia.UnitTests;
 using Xunit;
 using Xunit.Sdk;
@@ -878,6 +880,134 @@ namespace Avalonia.Controls.UnitTests.Presenters
 
             Assert.Equal(new Vector(0, 323.20454545454544), outerPresenter.Offset);
             Assert.Equal(new Vector(0, 0), innerPresenter.Offset);
+        }
+
+        [Fact]
+        public void PointerWheel_Should_Scroll_By_Platform_WheelScrollLines()
+        {
+            using var app = UnitTestApplication.Start(new TestServices(
+                platformSettings: new TestPlatformSettings(
+                    wheelScrollLines: 5,
+                    wheelScrollCharacters: 5)));
+
+            var target = CreatePresenterWithLargeContent();
+
+            RaisePointerWheel(target, new Vector(0, -1));
+
+            // 5 lines at the presenter's 16px wheel-scroll line size.
+            Assert.Equal(new Vector(0, 80), target.Offset);
+        }
+
+        [Fact]
+        public void PointerWheel_Should_Scroll_Horizontally_By_Platform_WheelScrollCharacters()
+        {
+            using var app = UnitTestApplication.Start(new TestServices(
+                platformSettings: new TestPlatformSettings(
+                    wheelScrollLines: 5,
+                    wheelScrollCharacters: 2)));
+
+            var target = CreatePresenterWithLargeContent();
+
+            RaisePointerWheel(target, new Vector(-1, 0));
+
+            // 2 characters at the presenter's 16px wheel-scroll line size.
+            Assert.Equal(new Vector(32, 0), target.Offset);
+        }
+
+        [Fact]
+        public void PointerWheel_Should_Scroll_By_Page_When_Platform_Requests_Page_Scroll()
+        {
+            using var app = UnitTestApplication.Start(new TestServices(
+                platformSettings: new TestPlatformSettings(
+                    wheelScrollLines: -1,
+                    wheelScrollCharacters: -1)));
+
+            var target = CreatePresenterWithLargeContent();
+
+            RaisePointerWheel(target, new Vector(0, -1));
+
+            // One page is the height of the 100px viewport.
+            Assert.Equal(new Vector(0, 100), target.Offset);
+        }
+
+        [Fact]
+        public void PointerWheel_Should_Scroll_Horizontally_By_Page_When_Platform_Requests_Page_Scroll()
+        {
+            using var app = UnitTestApplication.Start(new TestServices(
+                platformSettings: new TestPlatformSettings(
+                    wheelScrollLines: -1,
+                    wheelScrollCharacters: -1)));
+
+            var target = CreatePresenterWithLargeContent();
+
+            RaisePointerWheel(target, new Vector(-1, 0));
+
+            // One page is the width of the 100px viewport.
+            Assert.Equal(new Vector(100, 0), target.Offset);
+        }
+
+        [Fact]
+        public void PointerWheel_Should_Use_Default_Platform_Wheel_Scroll_Settings()
+        {
+            using var app = UnitTestApplication.Start();
+
+            var target = CreatePresenterWithLargeContent();
+
+            RaisePointerWheel(target, new Vector(0, -1));
+
+            // DefaultPlatformSettings reports 3 lines, at the presenter's
+            // 16px wheel-scroll line size.
+            Assert.Equal(new Vector(0, 48), target.Offset);
+        }
+
+        private static ScrollContentPresenter CreatePresenterWithLargeContent()
+        {
+            var target = new ScrollContentPresenter
+            {
+                CanHorizontallyScroll = true,
+                CanVerticallyScroll = true,
+                Content = new Border
+                {
+                    Width = 1000,
+                    Height = 1000,
+                },
+            };
+
+            target.UpdateChild();
+            target.Measure(new Size(100, 100));
+            target.Arrange(new Rect(0, 0, 100, 100));
+
+            return target;
+        }
+
+        private static void RaisePointerWheel(ScrollContentPresenter target, Vector delta)
+        {
+            var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            target.RaiseEvent(new PointerWheelEventArgs(
+                target,
+                pointer,
+                target,
+                new Point(50, 50),
+                0,
+                new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
+                KeyModifiers.None,
+                delta)
+            {
+                RoutedEvent = InputElement.PointerWheelChangedEvent,
+            });
+        }
+
+        private class TestPlatformSettings : DefaultPlatformSettings
+        {
+            public TestPlatformSettings(int wheelScrollLines, int wheelScrollCharacters)
+            {
+                WheelScrollLines = wheelScrollLines;
+                WheelScrollCharacters = wheelScrollCharacters;
+            }
+
+            public override int WheelScrollLines { get; }
+
+            public override int WheelScrollCharacters { get; }
         }
 
         private class TestControl : Control

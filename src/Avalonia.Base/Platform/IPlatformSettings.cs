@@ -39,6 +39,27 @@ namespace Avalonia.Platform
         TimeSpan HoldWaitDuration { get; }
 
         /// <summary>
+        /// Gets the number of lines to scroll when the mouse wheel is rotated by one notch,
+        /// as configured in the operating system settings.
+        /// </summary>
+        /// <value>
+        /// The number of lines to scroll per mouse wheel notch. A negative value means that
+        /// one wheel notch scrolls by a whole page. Zero disables wheel scrolling.
+        /// </value>
+        int WheelScrollLines { get; }
+
+        /// <summary>
+        /// Gets the number of characters to scroll when the mouse wheel is rotated by one
+        /// notch in the horizontal direction, as configured in the operating system settings.
+        /// </summary>
+        /// <value>
+        /// The number of characters to scroll per horizontal mouse wheel notch. A negative
+        /// value means that one wheel notch scrolls by a whole page. Zero disables
+        /// horizontal wheel scrolling.
+        /// </value>
+        int WheelScrollCharacters { get; }
+
+        /// <summary>
         /// Get a configuration for platform-specific hotkeys in an Avalonia application.
         /// </summary>
         PlatformHotkeyConfiguration HotkeyConfiguration { get; }

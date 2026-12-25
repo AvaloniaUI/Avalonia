@@ -39,6 +39,12 @@ namespace Avalonia.Platform
 
         public virtual TimeSpan HoldWaitDuration => TimeSpan.FromMilliseconds(300);
 
+        // Matches the default "lines to scroll at a time" / "characters to scroll"
+        // values used by Windows (SPI_GETWHEELSCROLLLINES / SPI_GETWHEELSCROLLCHARS).
+        public virtual int WheelScrollLines => 3;
+
+        public virtual int WheelScrollCharacters => 3;
+
         public PlatformHotkeyConfiguration HotkeyConfiguration =>
             AvaloniaLocator.Current.GetRequiredService<PlatformHotkeyConfiguration>();
 

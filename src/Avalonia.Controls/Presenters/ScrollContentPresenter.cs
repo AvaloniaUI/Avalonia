@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Input.GestureRecognizers;
 using Avalonia.Layout;
+using Avalonia.Platform;
 using Avalonia.Reactive;
 using Avalonia.Utilities;
 using Avalonia.VisualTree;
@@ -17,6 +18,21 @@ namespace Avalonia.Controls.Presenters
     public class ScrollContentPresenter : ContentPresenter, IScrollable, IScrollAnchorProvider
     {
         private const double EdgeDetectionTolerance = 0.1;
+
+        /// <summary>
+        /// The size in device-independent pixels of one wheel-scroll line or character,
+        /// used to convert the platform wheel-scroll counts reported by
+        /// <see cref="IPlatformSettings"/> into a scroll distance for non-logical
+        /// scrolling. 16px approximates the height of a line of text at the default
+        /// font size, so the default platform setting of 3 lines scrolls 48px per
+        /// wheel notch.
+        /// </summary>
+        private const double WheelScrollLineSize = 16;
+
+        // Fallbacks matching DefaultPlatformSettings, used when no platform settings
+        // are available (e.g. before the application has been initialized).
+        private const int DefaultWheelScrollLines = 3;
+        private const int DefaultWheelScrollCharacters = 3;
 
         /// <summary>
         /// Defines the <see cref="CanHorizontallyScroll"/> property.
@@ -774,7 +790,9 @@ namespace Avalonia.Controls.Presenters
 
                 if (Extent.Height > Viewport.Height)
                 {
-                    double height = isLogical ? scrollable!.ScrollSize.Height : 50;
+                    double height = isLogical
+                        ? scrollable!.ScrollSize.Height
+                        : GetWheelScrollStep(WheelScrollLines, Viewport.Height);
                     y += -delta.Y * height;
                     y = Math.Max(y, 0);
                     y = Math.Min(y, Extent.Height - Viewport.Height);
@@ -782,7 +800,9 @@ namespace Avalonia.Controls.Presenters
 
                 if (Extent.Width > Viewport.Width)
                 {
-                    double width = isLogical ? scrollable!.ScrollSize.Width : 50;
+                    double width = isLogical
+                        ? scrollable!.ScrollSize.Width
+                        : GetWheelScrollStep(WheelScrollCharacters, Viewport.Width);
                     x += -delta.X * width;
                     x = Math.Max(x, 0);
                     x = Math.Min(x, Extent.Width - Viewport.Width);
@@ -795,6 +815,22 @@ namespace Avalonia.Controls.Presenters
 
                 e.Handled = !IsScrollChainingEnabled || offsetChanged;
             }
+        }
+
+        private static IPlatformSettings? PlatformSettings
+            => AvaloniaLocator.Current?.GetService<IPlatformSettings>();
+
+        private static int WheelScrollLines
+            => PlatformSettings?.WheelScrollLines ?? DefaultWheelScrollLines;
+
+        private static int WheelScrollCharacters
+            => PlatformSettings?.WheelScrollCharacters ?? DefaultWheelScrollCharacters;
+
+        private static double GetWheelScrollStep(int count, double pageSize)
+        {
+            // A negative count means that one wheel notch scrolls by a whole page
+            // (WHEEL_PAGESCROLL in the Windows mouse settings).
+            return count < 0 ? pageSize : count * WheelScrollLineSize;
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
