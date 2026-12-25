@@ -134,17 +134,17 @@ namespace Avalonia.Input
         /// </summary>
         /// <param name="format">The format to use. 
         /// <list type="bullet">
-        /// <item><term>null or "" or "g"</term><description>The Invariant format, uses Enum.ToString() to format Keys.</description></item>
+        /// <item><term>null, "", "G" or "g"</term><description>The Invariant format, uses Enum.ToString() to format Keys.</description></item>
         /// <item><term>"p"</term><description>Use platform specific formatting as registerd.</description></item>
         /// </list></param>
         /// <param name="formatProvider">The IFormatProvider to use.  If null, uses the appropriate provider registered in the Avalonia Locator, or Invariant.</param>
         /// <returns>The formatted string.</returns>
-        /// <exception cref="FormatException">Thrown if the format string is not null, "", "g", or "p"</exception>
+        /// <exception cref="FormatException">Thrown if the format string is not null, "", "G", "g" or "p"</exception>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
             var formatInfo = format switch
             {
-                null or "" or "g" => KeyGestureFormatInfo.Invariant,
+                null or "" or "G" or "g" => KeyGestureFormatInfo.Invariant,
                 "p" => KeyGestureFormatInfo.GetInstance(formatProvider),
                 _ => throw new FormatException("Unknown format specifier")
             };

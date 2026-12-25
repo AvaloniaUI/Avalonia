@@ -8,11 +8,16 @@ namespace Avalonia.Utilities
     internal static class PrimitiveFormatting
     {
         /// <summary>
+        /// Returns whether the format is null, empty or "G".
+        /// </summary>
+        public static bool IsGeneralFormat(string? format) => format is null or "" or "G" or "g";
+
+        /// <summary>
         /// Throws unless the format is null, empty or "G".
         /// </summary>
         public static void EnsureGeneralFormat(string? format)
         {
-            if (!string.IsNullOrEmpty(format) && format is not ("G" or "g"))
+            if (!IsGeneralFormat(format))
             {
                 throw new FormatException($"Format string '{format}' is not supported.");
             }

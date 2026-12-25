@@ -188,7 +188,7 @@ namespace Avalonia.Media
         /// The format specifier. All color types support all specifiers via auto-conversion.
         /// Uppercase includes alpha, lowercase excludes it. <c>%</c> suffix = percent mode.
         /// <list type="bullet">
-        /// <item><c>null</c> or <c>""</c> — Default (full-precision <c>hsla(h, s, l, a)</c>)</item>
+        /// <item><c>null</c>, <c>""</c> or <c>"G"</c> — Default (full-precision <c>hsla(h, s, l, a)</c>)</item>
         /// <item><c>"X"</c> — XAML hex: <c>#AARRGGBB</c></item>
         /// <item><c>"x"</c> — Hex: <c>#RRGGBB</c></item>
         /// <item><c>"H"</c> — HTML hex: <c>#RRGGBBAA</c></item>
@@ -206,7 +206,7 @@ namespace Avalonia.Media
         /// <exception cref="FormatException">Thrown when <paramref name="format"/> is not recognized.</exception>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            if (string.IsNullOrEmpty(format))
+            if (PrimitiveFormatting.IsGeneralFormat(format))
             {
                 return ToString();
             }
