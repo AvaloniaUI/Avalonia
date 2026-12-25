@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -42,7 +43,7 @@ internal class TypedBindingExpression<TSource, TValue> : BindingExpressionBase,
     private WeakReference<TSource?>? _source;
     private WeakReference<StyledElement>? _target;
     private Optional<TValue> _sourceValue;
-    private Optional<TValue> _targetValue;
+    private Optional<TValue> _lastTransferredValue;
     private bool _shouldUpdateOneTimeBindingTarget;
 
     public TypedBindingExpression(
@@ -91,7 +92,7 @@ internal class TypedBindingExpression<TSource, TValue> : BindingExpressionBase,
     public override void UpdateSource()
     {
         if (_mode is BindingMode.TwoWay or BindingMode.OneWayToSource && TryGetTargetValue(out var value))
-            WriteValueToSource(value!);
+            WriteValueToSource(value);
     }
 
     public override void UpdateTarget()
@@ -238,7 +239,7 @@ internal class TypedBindingExpression<TSource, TValue> : BindingExpressionBase,
         if (_mode is BindingMode.OneWayToSource)
         {
             if (TryGetTargetValue(out var value))
-                WriteValueToSource(value!);
+                WriteValueToSource(value);
         }
         else
         {
@@ -251,7 +252,11 @@ internal class TypedBindingExpression<TSource, TValue> : BindingExpressionBase,
         if (TargetProperty is not null && TryGetTarget(out var target))
         {
             if (TryGetSource(out var source))
+            {
+                // The setter may not raise PropertyChanged.
+                _lastTransferredValue = new(value);
                 _propertyInfo.Set(source, value);
+            }
         }
     }
 
@@ -288,6 +293,8 @@ internal class TypedBindingExpression<TSource, TValue> : BindingExpressionBase,
             }
         }
 
+        _lastTransferredValue = _sourceValue;
+
         if (_produceValue && _mode is not BindingMode.OneWayToSource)
         {
             // An expression which has no value, and had no value before, must not notify: doing so
@@ -314,8 +321,8 @@ internal class TypedBindingExpression<TSource, TValue> : BindingExpressionBase,
         {
             var expression = (TypedBindingExpression<TSource, TValue>)state!;
 
-            // Flag that we're pushing the source value to the target so that the resulting target
-            // PropertyChanged isn't echoed straight back to the source in TwoWay mode.
+            // Remember the published value and suppress fallback values when the source is unset.
+            expression._lastTransferredValue = expression._sourceValue;
             expression._writingValueToTarget = true;
             try
             {
@@ -342,35 +349,27 @@ internal class TypedBindingExpression<TSource, TValue> : BindingExpressionBase,
         {
             UpdateSource(((StyledElement?)sender)?.DataContext);
         }
-        else if (e.Property == TargetProperty)
+        else if (e.Property == TargetProperty &&
+                 _mode is BindingMode.TwoWay or BindingMode.OneWayToSource &&
+                 TryGetTargetValue(out var targetValue))
         {
-            _targetValue = ReadTargetValue(e);
-
-            // Don't write back to the source if this change is the binding pushing the source
-            // value to the target; that would be a redundant round-trip.
-            if (_targetValue.HasValue &&
-                !_writingValueToTarget &&
-                _mode is BindingMode.TwoWay or BindingMode.OneWayToSource)
+            // Read the current target value instead of e.NewValue, as re-entrant handlers may have updated it.
+            if (_mode is BindingMode.TwoWay &&
+                ((_writingValueToTarget && !_sourceValue.HasValue) ||
+                 (_lastTransferredValue.HasValue &&
+                  IdentityEquals(_lastTransferredValue.Value, targetValue))))
             {
-                WriteValueToSource(_targetValue.Value);
+                return;
             }
+
+            WriteValueToSource(targetValue);
         }
     }
 
-    private static Optional<TValue> ReadTargetValue(AvaloniaPropertyChangedEventArgs e)
-    {
-        // The binding value type only needs to be assignable to the target property type, so the
-        // target property can hold values which cannot be represented as a TValue; for example a
-        // string binding on an object-typed property whose value is set to an int. Such values
-        // are reported as absent rather than throwing.
-        if (e is AvaloniaPropertyChangedEventArgs<TValue> typedArgs)
-            return typedArgs.NewValue.Value;
-        if (e.NewValue is TValue value)
-            return value;
-        if (e.NewValue is null && default(TValue) is null)
-            return new Optional<TValue>(default!);
-        return default;
-    }
+    private static bool IdentityEquals(TValue a, TValue b)
+        => typeof(TValue).IsValueType || typeof(TValue) == typeof(string)
+            ? EqualityComparer<TValue>.Default.Equals(a, b)
+            : ReferenceEquals(a, b);
 
     /// <summary>
     /// Converts a value to <see cref="object"/>, using cached boxes for booleans so that reading
@@ -413,20 +412,37 @@ internal class TypedBindingExpression<TSource, TValue> : BindingExpressionBase,
         return false;
     }
 
-    private bool TryGetTargetValue(out TValue? value)
+    private bool TryGetTargetValue(out TValue value)
     {
         if (TargetProperty is not null && TryGetTarget(out var target))
         {
-            value = TargetProperty switch
+            if (TargetProperty is StyledProperty<TValue> s)
             {
-                StyledProperty<TValue> s => target.GetValue(s),
-                DirectPropertyBase<TValue> d => target.GetValue(d),
-                _ => (TValue)target.GetValue(TargetProperty)!
-            };
-            return true;
+                value = target.GetValue(s);
+                return true;
+            }
+
+            if (TargetProperty is DirectPropertyBase<TValue> d)
+            {
+                value = target.GetValue(d);
+                return true;
+            }
+
+            var raw = target.GetValue(TargetProperty);
+            if (raw is TValue typed)
+            {
+                value = typed;
+                return true;
+            }
+
+            if (raw is null && default(TValue) is null)
+            {
+                value = default!;
+                return true;
+            }
         }
 
-        value = default;
+        value = default!;
         return false;
     }
 }
