@@ -80,7 +80,6 @@ namespace Avalonia.Win32.Automation
                 textBoxPeer.Owner.PropertyChanged += TextBoxPropertyChanged;
             }
 
-            if (Peer.GetProvider<AAP.IEmbeddedRootProvider>() is { } embeddedRoot)
             if (peer.GetProvider<AAP.IEmbeddedRootProvider>() is { } embeddedRoot)
                 embeddedRoot.FocusChanged += OnEmbeddedRootFocusChanged;
         }
