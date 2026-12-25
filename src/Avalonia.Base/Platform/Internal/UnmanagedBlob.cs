@@ -109,8 +109,6 @@ internal class UnmanagedBlob : IDisposable
     public bool IsDisposed { get; private set; }
 
     [DllImport("libc")]
-    private static extern IntPtr mmap(IntPtr addr, IntPtr length, int prot, int flags, int fd, IntPtr offset);
-    [DllImport("libc")]
     private static extern int munmap(IntPtr addr, IntPtr length);
 
     // Could be replaced with https://github.com/dotnet/runtime/issues/40892 when it will be available.
@@ -122,7 +120,7 @@ internal class UnmanagedBlob : IDisposable
         }
         else
         {
-            var rv = mmap(IntPtr.Zero, new IntPtr(size), 3, 0x22, -1, IntPtr.Zero);
+            var rv = UnixLargeFileMethods.mmap(IntPtr.Zero, new IntPtr(size), 3, 0x22, -1, 0);
             if (rv.ToInt64() == -1 || (ulong)rv.ToInt64() == 0xffffffff)
             {
                 var errno = Marshal.GetLastSystemError();
