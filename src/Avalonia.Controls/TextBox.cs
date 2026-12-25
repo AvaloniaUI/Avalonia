@@ -12,6 +12,7 @@ using Avalonia.Controls.Utils;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Input.TextInput;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Logging;
@@ -406,6 +407,9 @@ namespace Avalonia.Controls
         {
             FocusableProperty.OverrideDefaultValue<TextBox>(true);
             PlatformFeedback.FeedbackTypeProperty.OverrideDefaultValue<TextBox>(FeedbackType.Auto);
+            TextInputOptions.IsSensitiveProperty.OverrideMetadata<TextBox>(
+                new StyledPropertyMetadata<bool>(coerce: CoerceIsSensitive));
+
             TextInputMethodClientRequestedEvent.AddClassHandler<TextBox>((tb, e) =>
             {
                 if (!tb.IsReadOnly)
@@ -646,6 +650,11 @@ namespace Avalonia.Controls
 
         private static string? CoerceText(AvaloniaObject sender, string? value)
             => ((TextBox)sender).CoerceText(value);
+
+        // A password box hands its text to the input method like any other text box, so it reports the text as
+        // sensitive: keyboards then turn off suggestions and learning, and backends mask what they send.
+        private static bool CoerceIsSensitive(AvaloniaObject sender, bool value)
+            => value || ((TextBox)sender).PasswordChar != default;
 
         /// <summary>
         /// Coerces the current text.
@@ -1092,6 +1101,9 @@ namespace Avalonia.Controls
                 change.Property == PasswordCharProperty ||
                 change.Property == RevealPasswordProperty)
             {
+                if (change.Property == PasswordCharProperty)
+                    CoerceValue(TextInputOptions.IsSensitiveProperty);
+
                 UpdateCommandStates();
             }
             else if (change.Property == CaretIndexProperty)
