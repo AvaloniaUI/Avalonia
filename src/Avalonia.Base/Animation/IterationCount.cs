@@ -141,13 +141,11 @@ namespace Avalonia.Animation
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the iteration count. Only the "G" format is supported. A null provider means the invariant culture.
+        /// Formats the iteration count. The format applies to each number. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            PrimitiveFormatting.EnsureGeneralFormat(format);
-
-            return IsInfinite ? "Infinite" : _value.ToString(formatProvider ?? CultureInfo.InvariantCulture);
+            return IsInfinite ? "Infinite" : _value.ToString(format, formatProvider ?? CultureInfo.InvariantCulture);
         }
 
         /// <summary>

@@ -83,18 +83,18 @@ namespace Avalonia.Controls
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the flex basis. Only the "G" format is supported. A null provider means the invariant culture.
+        /// Formats the flex basis. The format applies to each number. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            PrimitiveFormatting.EnsureGeneralFormat(format);
             formatProvider ??= CultureInfo.InvariantCulture;
+            format = PrimitiveFormatting.IsGeneralFormat(format) ? "G17" : format;
 
             return Kind switch
             {
                 FlexBasisKind.Auto => "Auto",
-                FlexBasisKind.Absolute => Value.ToString("G17", formatProvider),
-                FlexBasisKind.Relative => (Value * 100).ToString("G17", formatProvider) + "%",
+                FlexBasisKind.Absolute => Value.ToString(format, formatProvider),
+                FlexBasisKind.Relative => (Value * 100).ToString(format, formatProvider) + "%",
                 _ => throw new InvalidOperationException(),
             };
         }

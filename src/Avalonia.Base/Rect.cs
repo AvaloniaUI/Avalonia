@@ -578,20 +578,19 @@ namespace Avalonia
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the rectangle. Only the "G" format is supported. A null provider means the invariant culture.
+        /// Formats the rectangle. The format applies to each number. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            PrimitiveFormatting.EnsureGeneralFormat(format);
             formatProvider ??= CultureInfo.InvariantCulture;
 
             var separator = PrimitiveFormatting.GetSpacedSeparator(formatProvider);
 
             return string.Concat(
-                _x.ToString(formatProvider), separator,
-                _y.ToString(formatProvider), separator,
-                _width.ToString(formatProvider), separator,
-                _height.ToString(formatProvider));
+                _x.ToString(format, formatProvider), separator,
+                _y.ToString(format, formatProvider), separator,
+                _width.ToString(format, formatProvider), separator,
+                _height.ToString(format, formatProvider));
         }
 
         /// <summary>

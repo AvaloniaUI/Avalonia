@@ -233,14 +233,13 @@ namespace Avalonia
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the vector. Only the "G" format is supported. A null provider means the invariant culture.
+        /// Formats the vector. The format applies to each number. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            PrimitiveFormatting.EnsureGeneralFormat(format);
             formatProvider ??= CultureInfo.InvariantCulture;
 
-            return string.Concat(_x.ToString(formatProvider), PrimitiveFormatting.GetSpacedSeparator(formatProvider), _y.ToString(formatProvider));
+            return string.Concat(_x.ToString(format, formatProvider), PrimitiveFormatting.GetSpacedSeparator(formatProvider), _y.ToString(format, formatProvider));
         }
 
         /// <summary>

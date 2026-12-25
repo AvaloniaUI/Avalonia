@@ -328,14 +328,13 @@ namespace Avalonia
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the size. Only the "G" format is supported. A null provider means the invariant culture.
+        /// Formats the size. The format applies to each number. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            PrimitiveFormatting.EnsureGeneralFormat(format);
             formatProvider ??= CultureInfo.InvariantCulture;
 
-            return string.Concat(_width.ToString(formatProvider), PrimitiveFormatting.GetSpacedSeparator(formatProvider), _height.ToString(formatProvider));
+            return string.Concat(_width.ToString(format, formatProvider), PrimitiveFormatting.GetSpacedSeparator(formatProvider), _height.ToString(format, formatProvider));
         }
 
         /// <summary>

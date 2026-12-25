@@ -182,18 +182,16 @@ namespace Avalonia.Controls
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the grid length. Only the "G" format is supported. A null provider means the invariant culture.
+        /// Formats the grid length. The format applies to each number. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            PrimitiveFormatting.EnsureGeneralFormat(format);
-
             if (IsAuto)
             {
                 return "Auto";
             }
 
-            string s = _value.ToString(formatProvider ?? CultureInfo.InvariantCulture);
+            string s = _value.ToString(format, formatProvider ?? CultureInfo.InvariantCulture);
             return IsStar ? s + "*" : s;
         }
 

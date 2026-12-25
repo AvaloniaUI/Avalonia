@@ -58,10 +58,6 @@ public abstract class ParsableFormattableTestsBase<T>(
     public void General_Format_Is_The_Default() =>
         Assert.Equal(invariantText, value.ToString("G", CultureInfo.InvariantCulture));
 
-    [Fact]
-    public void Rejects_Unknown_Format() =>
-        Assert.Throws<FormatException>(() => value.ToString("unknown", null));
-
     private void AssertRoundTrips(string text, IFormatProvider? provider)
     {
         Assert.Equal(text, value.ToString(null, provider));

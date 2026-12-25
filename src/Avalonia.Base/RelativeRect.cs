@@ -233,20 +233,24 @@ namespace Avalonia
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the rectangle. Only the "G" format is supported. A null provider means the invariant culture.
+        /// Formats the rectangle. The format applies to each number. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            PrimitiveFormatting.EnsureGeneralFormat(format);
             formatProvider ??= CultureInfo.InvariantCulture;
 
-            return Unit == RelativeUnit.Absolute ?
-                Rect.ToString(null, formatProvider) :
-                string.Format(
-                    formatProvider,
-                    "{0}%{4} {1}%{4} {2}%{4} {3}%",
-                    Rect.X * 100, Rect.Y * 100, Rect.Width * 100, Rect.Height * 100,
-                    SpanStringTokenizer.GetSeparatorFromFormatProvider(formatProvider));
+            if (Unit == RelativeUnit.Absolute)
+            {
+                return Rect.ToString(format, formatProvider);
+            }
+
+            var separator = "%" + PrimitiveFormatting.GetSpacedSeparator(formatProvider);
+
+            return string.Concat(
+                (Rect.X * 100).ToString(format, formatProvider), separator,
+                (Rect.Y * 100).ToString(format, formatProvider), separator,
+                (Rect.Width * 100).ToString(format, formatProvider), separator,
+                (Rect.Height * 100).ToString(format, formatProvider) + "%");
         }
     }
 }

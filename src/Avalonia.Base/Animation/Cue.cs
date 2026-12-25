@@ -74,13 +74,11 @@ namespace Avalonia.Animation
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the cue. Only the "G" format is supported. A null provider means the invariant culture.
+        /// Formats the cue. The format applies to each number. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            PrimitiveFormatting.EnsureGeneralFormat(format);
-
-            return string.Format(formatProvider ?? CultureInfo.InvariantCulture, "{0}%", CueValue * 100);
+            return (CueValue * 100).ToString(format, formatProvider ?? CultureInfo.InvariantCulture) + "%";
         }
 
         /// <summary>

@@ -94,20 +94,19 @@ namespace Avalonia
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the corner radius. Only the "G" format is supported. A null provider means the invariant culture.
+        /// Formats the corner radius. The format applies to each number. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            PrimitiveFormatting.EnsureGeneralFormat(format);
             formatProvider ??= CultureInfo.InvariantCulture;
 
             var separator = PrimitiveFormatting.GetSeparator(formatProvider);
 
             return string.Concat(
-                TopLeft.ToString(formatProvider), separator,
-                TopRight.ToString(formatProvider), separator,
-                BottomRight.ToString(formatProvider), separator,
-                BottomLeft.ToString(formatProvider));
+                TopLeft.ToString(format, formatProvider), separator,
+                TopRight.ToString(format, formatProvider), separator,
+                BottomRight.ToString(format, formatProvider), separator,
+                BottomLeft.ToString(format, formatProvider));
         }
 
         public static CornerRadius Parse(string s) => Parse(s, null);

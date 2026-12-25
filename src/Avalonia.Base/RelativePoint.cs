@@ -257,20 +257,20 @@ namespace Avalonia
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the point. Only the "G" format is supported. A null provider means the invariant culture.
+        /// Formats the point. The format applies to each number. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            PrimitiveFormatting.EnsureGeneralFormat(format);
             formatProvider ??= CultureInfo.InvariantCulture;
 
-            return _unit == RelativeUnit.Absolute ?
-                _point.ToString(null, formatProvider) :
-                string.Format(
-                    formatProvider,
-                    "{0}%{2} {1}%",
-                    _point.X * 100, _point.Y * 100,
-                    SpanStringTokenizer.GetSeparatorFromFormatProvider(formatProvider));
+            if (_unit == RelativeUnit.Absolute)
+            {
+                return _point.ToString(format, formatProvider);
+            }
+
+            return string.Concat(
+                (_point.X * 100).ToString(format, formatProvider), "%", PrimitiveFormatting.GetSpacedSeparator(formatProvider),
+                (_point.Y * 100).ToString(format, formatProvider), "%");
         }
     }
 }

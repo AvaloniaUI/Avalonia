@@ -129,20 +129,19 @@ namespace Avalonia.Animation
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the control points. Only the "G" format is supported. A null provider means the invariant culture.
+        /// Formats the control points. The format applies to each number. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            PrimitiveFormatting.EnsureGeneralFormat(format);
             formatProvider ??= CultureInfo.InvariantCulture;
 
             var separator = PrimitiveFormatting.GetSpacedSeparator(formatProvider);
 
             return string.Concat(
-                _controlPointX1.ToString(formatProvider), separator,
-                _controlPointY1.ToString(formatProvider), separator,
-                _controlPointX2.ToString(formatProvider), separator,
-                _controlPointY2.ToString(formatProvider));
+                _controlPointX1.ToString(format, formatProvider), separator,
+                _controlPointY1.ToString(format, formatProvider), separator,
+                _controlPointX2.ToString(format, formatProvider), separator,
+                _controlPointY2.ToString(format, formatProvider));
         }
 
         /// <summary>

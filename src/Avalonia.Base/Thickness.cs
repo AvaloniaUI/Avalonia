@@ -311,20 +311,19 @@ namespace Avalonia
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the thickness. Only the "G" format is supported. A null provider means the invariant culture.
+        /// Formats the thickness. The format applies to each number. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            PrimitiveFormatting.EnsureGeneralFormat(format);
             formatProvider ??= CultureInfo.InvariantCulture;
 
             var separator = PrimitiveFormatting.GetSeparator(formatProvider);
 
             return string.Concat(
-                _left.ToString(formatProvider), separator,
-                _top.ToString(formatProvider), separator,
-                _right.ToString(formatProvider), separator,
-                _bottom.ToString(formatProvider));
+                _left.ToString(format, formatProvider), separator,
+                _top.ToString(format, formatProvider), separator,
+                _right.ToString(format, formatProvider), separator,
+                _bottom.ToString(format, formatProvider));
         }
 
         /// <summary>

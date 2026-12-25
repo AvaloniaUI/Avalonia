@@ -431,11 +431,10 @@ namespace Avalonia
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the matrix as descriptive text that cannot be parsed. Only the "G" format is supported. A null provider means the invariant culture.
+        /// Formats the matrix as descriptive text that cannot be parsed. The format applies to each number. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            PrimitiveFormatting.EnsureGeneralFormat(format);
             formatProvider ??= CultureInfo.InvariantCulture;
 
             string msg;
@@ -455,7 +454,7 @@ namespace Avalonia
             return string.Format(
                 formatProvider,
                 msg,
-                values.Select((v) => v.ToString(formatProvider)).ToArray());
+                values.Select((v) => v.ToString(format, formatProvider)).ToArray());
         }
 
         /// <summary>

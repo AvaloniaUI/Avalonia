@@ -142,15 +142,14 @@ public struct RelativeScalar : IEquatable<RelativeScalar>, IParsable<RelativeSca
 
         /// <inheritdoc/>
         /// <summary>
-        /// Formats the scalar. Only the "G" format is supported. A null provider means the invariant culture.
+        /// Formats the scalar. The format applies to each number. A null provider means the invariant culture.
         /// </summary>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            PrimitiveFormatting.EnsureGeneralFormat(format);
             formatProvider ??= CultureInfo.InvariantCulture;
 
             return _unit == RelativeUnit.Absolute
-                ? _scalar.ToString(formatProvider)
-                : string.Format(formatProvider, "{0}%", _scalar * 100);
+                ? _scalar.ToString(format, formatProvider)
+                : (_scalar * 100).ToString(format, formatProvider) + "%";
         }
 }

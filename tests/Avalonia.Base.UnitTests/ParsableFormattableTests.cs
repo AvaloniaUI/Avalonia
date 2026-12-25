@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using Avalonia.Animation;
 using Avalonia.Input;
@@ -142,4 +143,38 @@ public class MatrixParsingTests
             CultureInfo.CurrentCulture = oldCulture;
         }
     }
+}
+
+public class FormatStringParsingTests
+{
+    public static TheoryData<IFormattable, string> Values => new()
+    {
+        { new Point(1.234, 2), "1.2, 2.0" },
+        { new PixelPoint(1, 2), "1.0, 2.0" },
+        { new Rect(1.234, 2, 3, 4), "1.2, 2.0, 3.0, 4.0" },
+        { new Thickness(1.234), "1.2,1.2,1.2,1.2" },
+        { new RelativePoint(0.12345, 0.5, RelativeUnit.Relative), "12.3%, 50.0%" },
+        { new RelativeRect(0.12345, 0.5, 1, 1, RelativeUnit.Relative), "12.3%, 50.0%, 100.0%, 100.0%" },
+        { new Cue(0.12345), "12.3%" },
+        { IterationCount.Infinite, "Infinite" },
+        { new Matrix(1.234, 0, 0, 1, 0, 0), "{ {M11:1.2 M12:0.0} {M21:0.0 M22:1.0} {M31:0.0 M32:0.0} }" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Values), DisableDiscoveryEnumeration = true)]
+    public void Format_Applies_To_Each_Number(IFormattable value, string expected) =>
+        Assert.Equal(expected, value.ToString("F1", null));
+
+    public static TheoryData<IFormattable> FormattableValues => new()
+    {
+        new Point(1, 2),
+        Colors.Red,
+        new KeyGesture(Key.A),
+        new FontFeature { Tag = "aalt" },
+    };
+
+    [Theory]
+    [MemberData(nameof(FormattableValues), DisableDiscoveryEnumeration = true)]
+    public void Rejects_Invalid_Format(IFormattable value) =>
+        Assert.Throws<FormatException>(() => value.ToString("Q", null));
 }

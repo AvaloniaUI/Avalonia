@@ -63,19 +63,18 @@ public readonly record struct Vector3D(double X, double Y, double Z)
 
     /// <inheritdoc/>
     /// <summary>
-    /// Formats the vector. Only the "G" format is supported. A null provider means the invariant culture.
+    /// Formats the vector. The format applies to each number. A null provider means the invariant culture.
     /// </summary>
     public string ToString(string? format, IFormatProvider? formatProvider)
     {
-        PrimitiveFormatting.EnsureGeneralFormat(format);
         formatProvider ??= CultureInfo.InvariantCulture;
 
         var separator = PrimitiveFormatting.GetSpacedSeparator(formatProvider);
 
         return string.Concat(
-            X.ToString(formatProvider), separator,
-            Y.ToString(formatProvider), separator,
-            Z.ToString(formatProvider));
+            X.ToString(format, formatProvider), separator,
+            Y.ToString(format, formatProvider), separator,
+            Z.ToString(format, formatProvider));
     }
 
     internal Vector3 ToVector3() => new Vector3((float)X, (float)Y, (float)Z);
