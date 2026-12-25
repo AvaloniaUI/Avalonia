@@ -30,10 +30,9 @@ namespace Avalonia.Animation
         }
 
         /// <summary>
-        /// Parses a string to a <see cref="Cue"/> object. A null culture means the current culture.
+        /// Parses a string to a <see cref="Cue"/> object. A null culture means the invariant culture.
         /// </summary>
-        public static Cue Parse(string value, CultureInfo? culture) =>
-            Parse(value, (IFormatProvider)(culture ?? CultureInfo.CurrentCulture));
+        public static Cue Parse(string value, CultureInfo? culture) => Parse(value, (IFormatProvider?)culture);
 
         /// <inheritdoc/>
         /// <summary>
