@@ -564,8 +564,10 @@ namespace Avalonia.Win32
 
         public void Resize(Size value, WindowResizeReason reason)
         {
-            int requestedClientWidth = (int)(value.Width * RenderScaling);
-            int requestedClientHeight = (int)(value.Height * RenderScaling);
+            // Issue #23042 Round up the next two calculations to avoid trubcation of the window size when using fractional scaling.
+            // This is a workaround for a Windows bug that causes the window to be resized to a smaller size than requested when using fractional scaling.
+            int requestedClientWidth = (int)Math.Ceiling(value.Width * RenderScaling);
+            int requestedClientHeight = (int)Math.Ceiling(value.Height * RenderScaling);
 
             GetClientRect(_hwnd, out var currentClientRect);
             if (currentClientRect.Width == requestedClientWidth && currentClientRect.Height == requestedClientHeight)
