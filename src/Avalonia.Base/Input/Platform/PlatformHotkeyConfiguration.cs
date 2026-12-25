@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Avalonia.Metadata;
 
@@ -8,6 +9,8 @@ namespace Avalonia.Input.Platform
     /// </summary>
     public sealed class PlatformHotkeyConfiguration
     {
+        private KeyModifiers _accessKeyModifier = KeyModifiers.Alt;
+
         [PrivateApi]
         public static PlatformHotkeyConfiguration Apple
         {
@@ -119,6 +122,22 @@ namespace Avalonia.Input.Platform
             {
                 new KeyGesture(Key.PageDown)
             };
+        }
+
+        /// <summary>
+        /// Gets or sets the modifier used to reveal and activate access keys.
+        /// Set this before creating windows. Alt (the default), Control and Meta are supported.
+        /// </summary>
+        public KeyModifiers AccessKeyModifier
+        {
+            get => _accessKeyModifier;
+            set
+            {
+                if (value is not (KeyModifiers.Alt or KeyModifiers.Control or KeyModifiers.Meta))
+                    throw new ArgumentOutOfRangeException(nameof(value));
+
+                _accessKeyModifier = value;
+            }
         }
 
         public KeyModifiers CommandModifiers { get; set; }

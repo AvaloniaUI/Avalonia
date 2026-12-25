@@ -1,6 +1,8 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.UnitTests;
 using Moq;
 using Xunit;
@@ -561,6 +563,185 @@ namespace Avalonia.Base.UnitTests.Input
 
                 Assert.Equal(1, raised);
             }
+        }
+
+        [Theory]
+        [InlineData(KeyModifiers.Alt, Key.LeftAlt)]
+        [InlineData(KeyModifiers.Alt, Key.RightAlt)]
+        [InlineData(KeyModifiers.Control, Key.LeftCtrl)]
+        [InlineData(KeyModifiers.Control, Key.RightCtrl)]
+        [InlineData(KeyModifiers.Meta, Key.LWin)]
+        [InlineData(KeyModifiers.Meta, Key.RWin)]
+        public void Should_Show_And_Invoke_AccessKeys_With_Configured_Modifier(KeyModifiers modifier, Key key)
+        {
+            using var app = UnitTestApplication.Start(TestServices.RealFocus);
+            Application.Current!.PlatformSettings!.HotkeyConfiguration.AccessKeyModifier = modifier;
+
+            var button = new Button();
+            var root = new TestRoot(button);
+            var target = new AccessKeyHandler();
+            var clicks = 0;
+            target.SetOwner(root);
+            target.Register("N", button);
+            button.Click += (_, _) => clicks++;
+
+            Assert.False(root.GetValue(AccessKeyHandler.ShowAccessKeyProperty));
+            KeyDown(root, key, modifiers: modifier);
+            Assert.True(root.GetValue(AccessKeyHandler.ShowAccessKeyProperty));
+
+            KeyDown(root, Key.N, "n", modifier);
+            KeyUp(root, Key.N, "n", modifier);
+            KeyUp(root, key);
+
+            Assert.Equal(1, clicks);
+        }
+
+        [Theory]
+        [InlineData(KeyModifiers.None)]
+        [InlineData(KeyModifiers.Alt)]
+        [InlineData(KeyModifiers.Meta)]
+        [InlineData(KeyModifiers.Control | KeyModifiers.Alt)]
+        [InlineData(KeyModifiers.Control | KeyModifiers.Meta)]
+        public void Should_Not_Invoke_AccessKeys_With_Conflicting_Modifiers_When_Configured_For_Control(
+            KeyModifiers modifiers)
+        {
+            using var app = UnitTestApplication.Start(TestServices.RealFocus);
+            Application.Current!.PlatformSettings!.HotkeyConfiguration.AccessKeyModifier = KeyModifiers.Control;
+
+            var button = new Button();
+            var root = new TestRoot(button);
+            var target = new AccessKeyHandler();
+            var raised = 0;
+            bool? handled = null;
+            target.SetOwner(root);
+            target.Register("N", button);
+            button.AddHandler(AccessKeyHandler.AccessKeyEvent, (_, _) => raised++);
+            root.AddHandler(InputElement.KeyDownEvent, (_, e) => handled = e.Handled, handledEventsToo: true);
+
+            KeyDown(root, Key.N, "n", modifiers);
+
+            Assert.Equal(0, raised);
+            Assert.False(handled);
+        }
+
+        [Fact]
+        public void Should_Match_KeySymbol_With_Control_And_Shift()
+        {
+            using var app = UnitTestApplication.Start(TestServices.RealFocus);
+            Application.Current!.PlatformSettings!.HotkeyConfiguration.AccessKeyModifier = KeyModifiers.Control;
+
+            var button = new Button();
+            var root = new TestRoot(button);
+            var target = new AccessKeyHandler();
+            var raised = 0;
+            target.SetOwner(root);
+            target.Register("N", button);
+            button.AddHandler(AccessKeyHandler.AccessKeyEvent, (_, _) => raised++);
+
+            KeyDown(root, Key.N, "Q", KeyModifiers.Control | KeyModifiers.Shift);
+            Assert.Equal(0, raised);
+            KeyDown(root, Key.Q, "N", KeyModifiers.Control | KeyModifiers.Shift);
+            Assert.Equal(1, raised);
+        }
+
+        [Theory]
+        [InlineData(KeyModifiers.Control, Key.LeftCtrl)]
+        [InlineData(KeyModifiers.Control, Key.RightCtrl)]
+        [InlineData(KeyModifiers.Meta, Key.LWin)]
+        [InlineData(KeyModifiers.Meta, Key.RWin)]
+        public void Should_Toggle_MainMenu_With_Configured_Modifier(KeyModifiers modifier, Key key)
+        {
+            using var app = UnitTestApplication.Start(TestServices.RealFocus);
+            Application.Current!.PlatformSettings!.HotkeyConfiguration.AccessKeyModifier = modifier;
+
+            var root = new TestRoot();
+            var target = new AccessKeyHandler();
+            var menu = new Mock<IMainMenu>();
+            menu.Setup(x => x.Open()).Callback(() => menu.Setup(x => x.IsOpen).Returns(true));
+            menu.Setup(x => x.Close()).Callback(() => menu.Setup(x => x.IsOpen).Returns(false));
+            target.SetOwner(root);
+            target.MainMenu = menu.Object;
+
+            // Alt is no longer the access key modifier.
+            KeyDown(root, Key.LeftAlt, modifiers: KeyModifiers.Alt);
+            Assert.False(root.GetValue(AccessKeyHandler.ShowAccessKeyProperty));
+            KeyUp(root, Key.LeftAlt);
+            menu.Verify(x => x.Open(), Times.Never);
+
+            KeyDown(root, key, modifiers: modifier);
+            menu.Verify(x => x.Open(), Times.Never);
+            KeyUp(root, key);
+            menu.Verify(x => x.Open(), Times.Once);
+
+            KeyDown(root, key, modifiers: modifier);
+            KeyUp(root, key);
+            menu.Verify(x => x.Close(), Times.Once);
+            menu.Verify(x => x.Open(), Times.Once);
+        }
+
+        [Theory]
+        [InlineData(Key.Tab, KeyModifiers.None)]
+        [InlineData(Key.LeftAlt, KeyModifiers.Alt)]
+        [InlineData(Key.LWin, KeyModifiers.Meta)]
+        public void Should_Not_Open_MainMenu_After_Control_Chord(Key otherKey, KeyModifiers otherModifier)
+        {
+            using var app = UnitTestApplication.Start(TestServices.RealFocus);
+            Application.Current!.PlatformSettings!.HotkeyConfiguration.AccessKeyModifier = KeyModifiers.Control;
+
+            var menu = new FakeMenu();
+            var root = new TestRoot(menu);
+            var target = new AccessKeyHandler();
+            target.SetOwner(root);
+            target.MainMenu = menu;
+
+            KeyDown(root, Key.LeftCtrl, modifiers: KeyModifiers.Control);
+            KeyDown(root, otherKey, modifiers: KeyModifiers.Control | otherModifier);
+            KeyUp(root, otherKey, modifiers: KeyModifiers.Control);
+            KeyUp(root, Key.LeftCtrl);
+
+            Assert.Equal(0, menu.TimesOpenCalled);
+
+            KeyDown(root, Key.LeftCtrl, modifiers: KeyModifiers.Control);
+            KeyUp(root, Key.LeftCtrl);
+            Assert.Equal(1, menu.TimesOpenCalled);
+        }
+
+        [Fact]
+        public void Should_Not_Open_MainMenu_When_Option_Is_Released_Before_Configured_Control()
+        {
+            using var app = UnitTestApplication.Start(TestServices.RealFocus);
+            Application.Current!.PlatformSettings!.HotkeyConfiguration.AccessKeyModifier = KeyModifiers.Control;
+
+            var menu = new FakeMenu();
+            var root = new TestRoot(menu);
+            var target = new AccessKeyHandler();
+            target.SetOwner(root);
+            target.MainMenu = menu;
+
+            KeyDown(root, Key.LeftAlt, modifiers: KeyModifiers.Alt);
+            KeyDown(root, Key.LeftCtrl, modifiers: KeyModifiers.Alt | KeyModifiers.Control);
+            KeyUp(root, Key.LeftAlt, modifiers: KeyModifiers.Control);
+            KeyUp(root, Key.LeftCtrl);
+
+            Assert.Equal(0, menu.TimesOpenCalled);
+        }
+
+        [Fact]
+        public void Should_Default_To_Alt_For_All_Platforms()
+        {
+            Assert.Equal(KeyModifiers.Alt, new PlatformHotkeyConfiguration().AccessKeyModifier);
+            Assert.Equal(KeyModifiers.Alt, PlatformHotkeyConfiguration.Apple.AccessKeyModifier);
+        }
+
+        [Theory]
+        [InlineData(KeyModifiers.None)]
+        [InlineData(KeyModifiers.Shift)]
+        [InlineData(KeyModifiers.Control | KeyModifiers.Alt)]
+        public void Should_Reject_Unsupported_AccessKey_Modifiers(KeyModifiers modifier)
+        {
+            var configuration = new PlatformHotkeyConfiguration();
+
+            Assert.Throws<ArgumentOutOfRangeException>(() => configuration.AccessKeyModifier = modifier);
         }
 
         private static void KeyDown(IInputElement target, Key key, string? keySymbol = null, KeyModifiers modifiers = KeyModifiers.None)
