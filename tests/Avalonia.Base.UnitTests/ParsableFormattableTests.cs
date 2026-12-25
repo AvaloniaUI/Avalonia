@@ -27,6 +27,9 @@ public class RectParsingTests() : ParsableFormattableTestsBase<Rect>(
 public class PixelPointParsingTests() : ParsableFormattableTestsBase<PixelPoint>(
     new(1, -2), "1, -2", "1; -2", "", "1", "1.5,2", "1,2,3");
 
+public class PixelVectorParsingTests() : ParsableFormattableTestsBase<PixelVector>(
+    new(1, -2), "1, -2", "1; -2", "", "1", "1.5,2", "1,2,3");
+
 public class PixelSizeParsingTests() : ParsableFormattableTestsBase<PixelSize>(
     new(1, 2), "1, 2", "1; 2", "", "1", "1.5,2", "1,2,3");
 
