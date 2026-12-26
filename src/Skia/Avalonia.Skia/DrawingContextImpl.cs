@@ -848,7 +848,7 @@ namespace Avalonia.Skia
             Canvas.SaveLayer(bounds.ToSKRect(), null);
             _intermediateLayerDepth++;
 
-            // Mask paints are a plain color or shader, so DstIn applies the mask straight to the layer.
+            // Mask paints are a plain color or shader, so on a surface DstIn applies the mask straight to the layer.
             // The content of the layer gets the multiply opacity when it is drawn. The mask must not apply it a
             // second time.
             var contentOpacity = _currentOpacity;
@@ -863,7 +863,8 @@ namespace Avalonia.Skia
                 _currentOpacity = contentOpacity;
             }
 
-            maskPaint.Paint.BlendMode = SKBlendMode.DstIn;
+            if (Surface is not null)
+                maskPaint.Paint.BlendMode = SKBlendMode.DstIn;
             _maskStack.Push((Canvas.TotalMatrix, maskPaint));
         }
 
@@ -871,6 +872,17 @@ namespace Avalonia.Skia
         public void PopOpacityMask()
         {
             CheckLease();
+
+            // Without a surface, the canvas may target a PDF, where Skia only handles a translucent DstIn source correctly
+            // if it's a layer.
+            var useMaskLayer = Surface is null;
+            if (useMaskLayer)
+            {
+                var layerPaint = SKPaintCache.Shared.Get();
+                layerPaint.BlendMode = SKBlendMode.DstIn;
+                Canvas.SaveLayer(layerPaint);
+                SKPaintCache.Shared.ReturnReset(layerPaint);
+            }
 
             var (transform, paintWrapper) = _maskStack.Pop();
             Canvas.SetMatrix(transform);
@@ -880,6 +892,9 @@ namespace Avalonia.Skia
             }
             // Return the paint wrapper's paint less the reset since the paint is already reset in the Dispose method above.
             SKPaintCache.Shared.Return(paintWrapper.Paint);
+
+            if (useMaskLayer)
+                RestoreCanvas();
 
             RestoreCanvas();
             _intermediateLayerDepth--;
