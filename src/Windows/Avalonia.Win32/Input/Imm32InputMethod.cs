@@ -367,18 +367,20 @@ namespace Avalonia.Win32.Input
             }
         }
 
-        public void HandleComposition(IntPtr wParam, IntPtr lParam, uint timestamp)
+        public bool HandleComposition(IntPtr wParam, IntPtr lParam, uint timestamp)
         {
+            var flags = (GCS)ToInt32(lParam);
+            var resultChanged = (flags & GCS.GCS_RESULTSTR) != 0;
+
             if (_ignoreComposition)
             {
                 _ignoreComposition = false;
 
-                return;
+                return resultChanged;
             }
 
-            var flags = (GCS)ToInt32(lParam);
-            var resultChanged = (flags & GCS.GCS_RESULTSTR) != 0;
-            
+            var resultHandled = false;
+
             if (flags == 0)
             {
                 CompositionChanged("", null);
@@ -405,6 +407,7 @@ namespace Avalonia.Win32.Input
                         _parent.Input(e);
 
                         _parent._ignoreWmChar = true;
+                        resultHandled = true;
                     }
                 }
             }
@@ -424,6 +427,8 @@ namespace Avalonia.Win32.Input
 
                 CompositionChanged(compositionString, cursorPosition);
             }
+
+            return resultHandled;
         }
 
         private static int ToInt32(IntPtr ptr)

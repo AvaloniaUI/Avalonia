@@ -946,7 +946,18 @@ namespace Avalonia.Win32
                     }
                 case WindowsMessage.WM_IME_COMPOSITION:
                     {
-                        Imm32InputMethod.Current.HandleComposition(wParam, lParam, timestamp);
+                        if (Imm32InputMethod.Current.HandleComposition(wParam, lParam, timestamp))
+                        {
+                            // Prevent DefWindowProc from sending the committed text again via WM_IME_CHAR.
+                            const GCS resultFlags = GCS.GCS_RESULTSTR | GCS.GCS_RESULTCLAUSE |
+                                                    GCS.GCS_RESULTREADSTR | GCS.GCS_RESULTREADCLAUSE;
+                            lParam &= ~(nint)resultFlags;
+
+                            if (lParam == IntPtr.Zero)
+                            {
+                                return IntPtr.Zero;
+                            }
+                        }
 
                         break;
                     }
