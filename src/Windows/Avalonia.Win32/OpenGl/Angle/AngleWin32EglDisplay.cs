@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Generic;
-using System.ComponentModel;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -60,53 +58,33 @@ namespace Avalonia.Win32.OpenGl.Angle
                 D3D_FEATURE_LEVEL.D3D_FEATURE_LEVEL_9_1
             };
 
-            var dxgiFactoryGuid = MicroComRuntime.GetGuidFor(typeof(IDXGIFactory1));
-            DirectXUnmanagedMethods.CreateDXGIFactory1(ref dxgiFactoryGuid, out var pDxgiFactory);
-            IDXGIAdapter1? chosenAdapter = null;
-            if (pDxgiFactory != null)
+            var selectionCallback = AvaloniaLocator.Current.GetService<Win32PlatformOptions>()
+                ?.GraphicsAdapterSelectionCallback;
+            var applyArmAdrenoBlacklist = RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
+
+            IDXGIAdapter1 chosenAdapter;
+            var adapters = D3D11Helpers.EnumerateAdapters();
+            try
             {
-                using var factory = MicroComRuntime.CreateProxyFor<IDXGIFactory1>(pDxgiFactory, true);
+                if (adapters.Count == 0)
+                    throw new OpenGlException("No adapters found");
 
-                var selectionCallback = AvaloniaLocator.Current.GetService<Win32PlatformOptions>()
-                    ?.GraphicsAdapterSelectionCallback;
-                
-                void* pAdapter = null;
-                
-                var applyArmAdrenoBlacklist = RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
-                
+                var chosenAdapterIndex = 0;
                 // As for now, we only need to redefine default adapter only on ARM64 just in case of Adreno GPU.
-                var redefineDefaultAdapter =
-                    selectionCallback != null
-                    || applyArmAdrenoBlacklist;
-                
-                if (redefineDefaultAdapter)
+                if (selectionCallback != null || applyArmAdrenoBlacklist)
                 {
-                    ushort adapterIndex = 0;
-                    var adapters = new List<(IDXGIAdapter1 adapter, PlatformGraphicsDeviceAdapterDescription desc)>();
-                    while (factory.EnumAdapters1(adapterIndex, &pAdapter) == 0)
-                    {
-                        var adapter = MicroComRuntime.CreateProxyFor<IDXGIAdapter1>(pAdapter, true);
-                        var desc = adapter.Desc1;
-                        var name = Marshal.PtrToStringUni(new IntPtr(desc.Description))?.ToLowerInvariant();
-                        var luid = BitConverter.GetBytes(desc.AdapterLuid);
-                        adapters.Add((adapter, new() { Description = name, DeviceLuid = luid }));
-                        adapterIndex++;
-                    }
-
-                    if (adapters.Count == 0)
-                        throw new OpenGlException("No adapters found");
+                    var descriptions = adapters.Select(Describe).ToArray();
 
                     // The Adreno blacklist (see #10405) now only moves the *default* selection away
                     // from Adreno GPUs - it no longer hides adapters from the selection callback, so
                     // an application can deliberately opt back into hardware acceleration.
-                    var chosenAdapterIndex = 0;
                     if (selectionCallback != null)
                     {
-                        chosenAdapterIndex = selectionCallback(adapters.Select(a => a.desc).ToArray());
+                        chosenAdapterIndex = selectionCallback(descriptions);
                     }
-                    else if (applyArmAdrenoBlacklist && adapters.Count > 1)
+                    else if (descriptions.Length > 1)
                     {
-                        var firstNonAdreno = adapters.FindIndex(a => a.desc.Description?.Contains("adreno") != true);
+                        var firstNonAdreno = Array.FindIndex(descriptions, d => d.Description?.Contains("adreno") != true);
                         if (firstNonAdreno > 0)
                         {
                             chosenAdapterIndex = firstNonAdreno;
@@ -115,35 +93,23 @@ namespace Avalonia.Win32.OpenGl.Angle
                                 "fallback to '{FallbackAdapter}' (typically a software renderer). Set " +
                                 "Win32PlatformOptions.GraphicsAdapterSelectionCallback to choose an adapter " +
                                 "explicitly, or switch Win32PlatformOptions.RenderingMode to Vulkan or Wgl.",
-                                adapters[firstNonAdreno].desc.Description);
+                                descriptions[firstNonAdreno].Description);
                         }
                     }
-
-                    chosenAdapter = adapters[chosenAdapterIndex].adapter.CloneReference();
-
-                    foreach (var a in adapters)
-                        a.adapter.Dispose();
                 }
-                else
-                {
-                    if (factory.EnumAdapters1(0, &pAdapter) != 0)
-                        throw new OpenGlException("No adapters found");
-                    chosenAdapter = MicroComRuntime.CreateProxyFor<IDXGIAdapter1>(pAdapter, true);
-                }
+
+                chosenAdapter = adapters[chosenAdapterIndex].CloneReference();
+            }
+            finally
+            {
+                foreach (var adapter in adapters)
+                    adapter.Dispose();
             }
 
-            IntPtr pD3dDevice;
+            ID3D11Device d3dDevice;
             using (chosenAdapter)
-                DirectXUnmanagedMethods.D3D11CreateDevice(chosenAdapter?.GetNativeIntPtr() ?? IntPtr.Zero,
-                    D3D_DRIVER_TYPE.D3D_DRIVER_TYPE_UNKNOWN,
-                    IntPtr.Zero, 0, featureLevels, (uint)featureLevels.Length,
-                    7, out pD3dDevice, out _, null);
-
-
-            if (pD3dDevice == IntPtr.Zero)
-                throw new Win32Exception("Unable to create D3D11 Device");
-
-            var d3dDevice = MicroComRuntime.CreateProxyFor<ID3D11Device>(pD3dDevice, true);
+                d3dDevice = D3D11Helpers.CreateDevice(chosenAdapter, featureLevels);
+            var pD3dDevice = d3dDevice.GetNativeIntPtr();
             var angleDevice = IntPtr.Zero;
             var display = IntPtr.Zero;
 
@@ -181,6 +147,16 @@ namespace Avalonia.Win32.OpenGl.Angle
                     Cleanup();
                 }
             }
+        }
+
+        private static unsafe PlatformGraphicsDeviceAdapterDescription Describe(IDXGIAdapter1 adapter)
+        {
+            var desc = adapter.Desc1;
+            return new()
+            {
+                Description = Marshal.PtrToStringUni(new IntPtr(desc.Description))?.ToLowerInvariant(),
+                DeviceLuid = BitConverter.GetBytes(desc.AdapterLuid)
+            };
         }
 
         private AngleWin32EglDisplay(IntPtr display, EglInterface egl, EglDisplayOptions options, AngleOptions.PlatformApi platformApi) : base(display, options)
