@@ -1170,6 +1170,121 @@ namespace Avalonia.LeakTests
             }
         }
 
+        [ReleaseFact]
+        public void Focus_Adorner_Is_Freed_When_Focus_Is_Lost()
+        {
+            using (Start())
+            {
+                static (Window, WeakReference) Run()
+                {
+                    var first = new Button
+                    {
+                        FocusAdorner = new FuncTemplate<Control>(() => new Border())
+                    };
+                    var second = new Button();
+                    var window = new Window
+                    {
+                        Content = new StackPanel { Children = { first, second } }
+                    };
+
+                    window.Show();
+                    window.LayoutManager.ExecuteInitialLayoutPass();
+
+                    Assert.True(first.Focus(NavigationMethod.Tab));
+
+                    var layer = AdornerLayer.GetAdornerLayer(first)!;
+                    var adorner = Assert.Single(layer.Children);
+                    Assert.Same(first, AdornerLayer.GetAdornedElement(adorner));
+
+                    Assert.True(second.Focus(NavigationMethod.Pointer));
+                    Assert.Empty(layer.Children);
+                    window.LayoutManager.ExecuteLayoutPass();
+
+                    return (window, new WeakReference(adorner));
+                }
+
+                var (window, weakAdorner) = Run();
+                Assert.True(weakAdorner.IsAlive);
+
+                CollectGarbage();
+
+                // The control that was focused and all of its ancestors are still alive here.
+                Assert.False(weakAdorner.IsAlive);
+                GC.KeepAlive(window);
+            }
+        }
+
+        [ReleaseFact]
+        public void Adorner_Is_Freed_When_Removed_From_AdornerLayer()
+        {
+            using (Start())
+            {
+                static (Window, WeakReference) Run()
+                {
+                    var adorned = new Border();
+                    var window = new Window { Content = adorned };
+
+                    window.Show();
+                    window.LayoutManager.ExecuteInitialLayoutPass();
+
+                    var layer = AdornerLayer.GetAdornerLayer(adorned)!;
+                    var adorner = new Border();
+
+                    AdornerLayer.SetAdornedElement(adorner, adorned);
+                    layer.Children.Add(adorner);
+                    window.LayoutManager.ExecuteLayoutPass();
+
+                    layer.Children.Remove(adorner);
+                    window.LayoutManager.ExecuteLayoutPass();
+
+                    return (window, new WeakReference(adorner));
+                }
+
+                var (window, weakAdorner) = Run();
+                Assert.True(weakAdorner.IsAlive);
+
+                CollectGarbage();
+
+                Assert.False(weakAdorner.IsAlive);
+                GC.KeepAlive(window);
+            }
+        }
+
+        [ReleaseFact]
+        public void Adorner_Is_Freed_When_Adorner_Attached_Property_Is_Cleared()
+        {
+            using (Start())
+            {
+                static (Window, WeakReference) Run()
+                {
+                    var adorned = new Border();
+                    var window = new Window { Content = adorned };
+
+                    window.Show();
+                    window.LayoutManager.ExecuteInitialLayoutPass();
+
+                    var adorner = new Border();
+
+                    AdornerLayer.SetAdorner(adorned, adorner);
+                    window.LayoutManager.ExecuteLayoutPass();
+                    Assert.Same(adorner, Assert.Single(AdornerLayer.GetAdornerLayer(adorned)!.Children));
+
+                    AdornerLayer.SetAdorner(adorned, null);
+                    window.LayoutManager.ExecuteLayoutPass();
+
+                    return (window, new WeakReference(adorner));
+                }
+
+                var (window, weakAdorner) = Run();
+                Assert.True(weakAdorner.IsAlive);
+
+                CollectGarbage();
+
+                Assert.False(weakAdorner.IsAlive);
+                GC.KeepAlive(window);
+            }
+        }
+
         private static FuncControlTemplate CreateWindowTemplate()
         {
             return new FuncControlTemplate<Window>((parent, scope) =>
