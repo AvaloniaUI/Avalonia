@@ -442,6 +442,88 @@ namespace Avalonia.Base.UnitTests.Layout
             });
         }
 
+        [Fact]
+        public async Task Handler_Added_After_Initial_Raise_Is_Raised_In_Next_Layout_Pass()
+        {
+            await RunOnUIThread.Execute(async () =>
+            {
+                var root = CreateRoot();
+                var target = new Canvas();
+                var firstRaised = 0;
+                var secondRaised = 0;
+                var secondViewport = default(Rect);
+
+                target.EffectiveViewportChanged += (s, e) => ++firstRaised;
+                root.Child = target;
+
+                await ExecuteInitialLayoutPass(root);
+
+                target.EffectiveViewportChanged += (s, e) =>
+                {
+                    ++secondRaised;
+                    secondViewport = e.EffectiveViewport;
+                };
+
+                await ExecuteLayoutPass(root);
+
+                Assert.Equal(1, firstRaised);
+                Assert.Equal(1, secondRaised);
+                Assert.Equal(new Rect(0, 0, 1200, 900), secondViewport);
+
+                await ExecuteLayoutPass(root);
+
+                Assert.Equal(1, firstRaised);
+                Assert.Equal(1, secondRaised);
+            });
+        }
+
+        [Fact]
+        public async Task Handler_Added_Before_Initial_Raise_Is_Raised_Once()
+        {
+            await RunOnUIThread.Execute(async () =>
+            {
+                var root = CreateRoot();
+                var target = new Canvas();
+                var firstRaised = 0;
+                var secondRaised = 0;
+
+                target.EffectiveViewportChanged += (s, e) => ++firstRaised;
+                target.EffectiveViewportChanged += (s, e) => ++secondRaised;
+                root.Child = target;
+
+                await ExecuteInitialLayoutPass(root);
+                await ExecuteLayoutPass(root);
+
+                Assert.Equal(1, firstRaised);
+                Assert.Equal(1, secondRaised);
+            });
+        }
+
+        [Fact]
+        public async Task Handler_Added_And_Removed_After_Initial_Raise_Is_Not_Raised()
+        {
+            await RunOnUIThread.Execute(async () =>
+            {
+                var root = CreateRoot();
+                var target = new Canvas();
+                var secondRaised = 0;
+
+                void Second(object? s, EffectiveViewportChangedEventArgs e) => ++secondRaised;
+
+                target.EffectiveViewportChanged += (s, e) => { };
+                root.Child = target;
+
+                await ExecuteInitialLayoutPass(root);
+
+                target.EffectiveViewportChanged += Second;
+                target.EffectiveViewportChanged -= Second;
+
+                await ExecuteLayoutPass(root);
+
+                Assert.Equal(0, secondRaised);
+            });
+        }
+
         private static TestRoot CreateRoot() => new TestRoot { Width = 1200, Height = 900 };
 
         private static Task ExecuteInitialLayoutPass(TestRoot root)

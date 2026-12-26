@@ -137,6 +137,7 @@ namespace Avalonia.Layout
         private Size? _previousMeasure;
         private Rect? _previousArrange;
         private EventHandler<EffectiveViewportChangedEventArgs>? _effectiveViewportChanged;
+        private EventHandler<EffectiveViewportChangedEventArgs>? _pendingEffectiveViewportChanged;
         private EventHandler? _layoutUpdated;
         private bool _isAttachingToVisualTree;
 
@@ -174,6 +175,12 @@ namespace Avalonia.Layout
                 {
                     r.LayoutManager.RegisterEffectiveViewportListener(this);
                 }
+                else if (_effectiveViewportChanged is not null)
+                {
+                    // The layout manager only raises the event when the viewport changes, so track handlers
+                    // added later in order to give them an initial raise in the next layout pass.
+                    _pendingEffectiveViewportChanged += value;
+                }
 
                 _effectiveViewportChanged += value;
             }
@@ -181,6 +188,7 @@ namespace Avalonia.Layout
             remove
             {
                 _effectiveViewportChanged -= value;
+                _pendingEffectiveViewportChanged -= value;
 
                 if (_effectiveViewportChanged is null && this.GetLayoutRoot() is {} r)
                 {
@@ -485,9 +493,17 @@ namespace Avalonia.Layout
             }
         }
 
-        internal void RaiseEffectiveViewportChanged(EffectiveViewportChangedEventArgs e)
+        /// <summary>
+        /// Raises <see cref="EffectiveViewportChanged"/> on all handlers if the viewport has changed, otherwise
+        /// only on the handlers that were added since the event was last raised.
+        /// </summary>
+        internal void RaiseEffectiveViewportChanged(Rect viewport, bool changed)
         {
-            _effectiveViewportChanged?.Invoke(this, e);
+            var pending = _pendingEffectiveViewportChanged;
+            _pendingEffectiveViewportChanged = null;
+
+            var handlers = changed ? _effectiveViewportChanged : pending;
+            handlers?.Invoke(this, new EffectiveViewportChangedEventArgs(viewport));
         }
         
         /// <summary>
