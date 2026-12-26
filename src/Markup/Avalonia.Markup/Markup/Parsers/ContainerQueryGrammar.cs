@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Avalonia.Data.Core;
 using Avalonia.Styling;
@@ -167,7 +168,7 @@ namespace Avalonia.Markup.Parsers
                 throw new ExpressionParseException(r.Position, $"Expected a number after.");
             }
 
-            return double.Parse(number.ToString());
+            return number.ParseDouble(CultureInfo.InvariantCulture);
         }
 
         public class OrSyntax : ISyntax
