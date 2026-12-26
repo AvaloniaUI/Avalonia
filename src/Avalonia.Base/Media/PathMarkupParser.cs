@@ -575,7 +575,7 @@ namespace Avalonia.Media
                 throw new InvalidDataException("Invalid double value");
             }
 
-            return double.Parse(doubleValue.ToString(), CultureInfo.InvariantCulture);
+            return double.Parse(doubleValue, CultureInfo.InvariantCulture);
         }
 
         private static Size ReadSize(ref ReadOnlySpan<char> span)
