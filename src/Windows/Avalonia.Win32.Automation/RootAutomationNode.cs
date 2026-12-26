@@ -57,24 +57,43 @@ namespace Avalonia.Win32.Automation
         {
             return InvokeSync<IRawElementProviderSimple?>(() =>
             {
-                if (base.Peer is not ControlAutomationPeer { Owner: { } owner })
-                    return null;
-
-                foreach (var host in owner.GetVisualDescendants().OfType<NativeControlHost>())
+                if (base.Peer is ControlAutomationPeer { Owner: { } owner })
                 {
-                    if (host.NativeControlHandle is { } handle &&
-                        InteropAutomationNode.GetHostedWindow(handle.Handle) == hwnd)
+                    foreach (var host in owner.GetVisualDescendants().OfType<NativeControlHost>())
                     {
-                        var peer = ControlAutomationPeer.CreatePeerForElement(host)
-                            .GetChildren()
-                            .OfType<InteropAutomationPeer>()
-                            .FirstOrDefault();
-                        return GetOrCreate(peer);
+                        if (host.NativeControlHandle is { } handle &&
+                            InteropAutomationNode.GetHostedWindow(handle.Handle) == hwnd)
+                        {
+                            var peer = ControlAutomationPeer.CreatePeerForElement(host)
+                                .GetChildren()
+                                .OfType<InteropAutomationPeer>()
+                                .FirstOrDefault();
+                            return GetOrCreate(peer);
+                        }
                     }
                 }
 
-                return null;
+                // Native controls can also be hosted by something other than a NativeControlHost.
+                return GetOrCreate(FindInteropPeer(base.Peer, hwnd));
             });
+        }
+
+        private static InteropAutomationPeer? FindInteropPeer(AutomationPeer peer, IntPtr hwnd)
+        {
+            foreach (var child in peer.GetChildren())
+            {
+                if (child is InteropAutomationPeer interopPeer)
+                {
+                    if (InteropAutomationNode.GetHostedWindow(interopPeer.NativeControlHandle.Handle) == hwnd)
+                        return interopPeer;
+                }
+                else if (FindInteropPeer(child, hwnd) is { } result)
+                {
+                    return result;
+                }
+            }
+
+            return null;
         }
 
         private void OnRootFocusChanged(object? sender, EventArgs e)

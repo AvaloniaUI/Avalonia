@@ -372,6 +372,51 @@ public class AutomationNodeTests
         }
     }
 
+    [Fact]
+    public async Task Root_Overrides_Window_Of_Interop_Peer_Without_NativeControlHost()
+    {
+        var host = new NativeControlHost();
+        var window = new Window { Content = host };
+
+        try
+        {
+            window.Show();
+            await window.WhenLoadedAsync();
+
+            // The owner of this root has no NativeControlHost in its visual tree, only the peer reports the native control.
+            var interopPeer = Assert.Single(ControlAutomationPeer.CreatePeerForElement(host).GetChildren());
+            var root = Assert.IsType<RootAutomationNode>(
+                CreateNode(new CustomRootPeer(new Border(), new CustomPeer(new Border(), interopPeer))));
+            var windowHandle = Assert.IsAssignableFrom<IPlatformHandle>(window.TryGetPlatformHandle()).Handle;
+            var holder = UnmanagedMethods.GetWindow(windowHandle, UnmanagedMethods.GW_CHILD);
+            Assert.NotEqual(IntPtr.Zero, holder);
+
+            var (provider, unrelatedProvider) = await Task.Run(
+                () => (root.GetOverrideProviderForHwnd(holder), root.GetOverrideProviderForHwnd(windowHandle)),
+                TestContext.Current.CancellationToken);
+
+            Assert.Same(AutomationNode.GetOrCreate(interopPeer), provider);
+            Assert.Null(unrelatedProvider);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private class CustomPeer(Control owner, AutomationPeer child) : ControlAutomationPeer(owner)
+    {
+        protected override IReadOnlyList<AutomationPeer> GetChildrenCore() => [child];
+    }
+
+    private sealed class CustomRootPeer(Control owner, AutomationPeer child) : CustomPeer(owner, child), IRootProvider
+    {
+        public ITopLevelImpl? PlatformImpl => null;
+        public event EventHandler? FocusChanged { add { } remove { } }
+        public AutomationPeer? GetFocus() => null;
+        public AutomationPeer? GetPeerFromPoint(Point p) => null;
+    }
+
     // Standalone test peers don't have a live visual tree to keep them alive.
     private readonly List<AutomationPeer> _peers = new();
 
