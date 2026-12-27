@@ -31,6 +31,12 @@ public class ThreadingTests
     }
 
     [Fact]
+    public Task Session_Thread_Is_Not_A_Thread_Pool_Thread() => TestSession.Run(() =>
+    {
+        Assert.False(Thread.CurrentThread.IsThreadPoolThread);
+    });
+
+    [Fact]
     public async Task Render_Tick_Outside_The_UI_Thread_Does_Not_Create_A_Dispatcher()
     {
         await using var session = TestSession.Start();
