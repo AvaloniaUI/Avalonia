@@ -13,12 +13,15 @@ using MicroCom.Runtime;
 
 namespace Avalonia.Win32.WinRT.Composition;
 
-internal class WinUiCompositorConnection : IRenderTimer, Win32.IWindowsSurfaceFactory
+internal class WinUiCompositorConnection : IRenderTimer, IRenderTimerWithTickNow, Win32.IWindowsSurfaceFactory
 {
+    private const uint TickNowMessage = (uint)UnmanagedMethods.WindowsMessage.WM_USER + 1;
     private readonly WinUiCompositionShared _shared;
     private readonly AutoResetEvent _wakeEvent = new(false);
     private volatile bool _stopped = true;
     private volatile Action<TimeSpan>? _tick;
+    private volatile IntPtr _loopWindow;
+    private int _tickNowPosted;
 
     public bool RunsInBackground => true;
 
@@ -39,6 +42,12 @@ internal class WinUiCompositorConnection : IRenderTimer, Win32.IWindowsSurfaceFa
                 _tick = null;
             }
         }
+    }
+
+    public void TickNow()
+    {
+        if (_loopWindow != IntPtr.Zero && Interlocked.Exchange(ref _tickNowPosted, 1) == 0)
+            UnmanagedMethods.PostMessage(_loopWindow, TickNowMessage, IntPtr.Zero, IntPtr.Zero);
     }
 
     public WinUiCompositorConnection()
@@ -192,6 +201,17 @@ internal class WinUiCompositorConnection : IRenderTimer, Win32.IWindowsSurfaceFa
             }
         }
 
+        public void TickNow()
+        {
+            lock (_parent._shared.SyncRoot)
+            {
+                Interlocked.Exchange(ref _parent._tickNowPosted, 0);
+                // The pending commit carries this frame to DWM, so no new one is scheduled.
+                if (_currentCommit != null)
+                    _parent._tick?.Invoke(_st.Elapsed);
+            }
+        }
+
         public void Start()
         {
             lock (_parent._shared.SyncRoot)
@@ -217,9 +237,15 @@ internal class WinUiCompositorConnection : IRenderTimer, Win32.IWindowsSurfaceFa
                 handler.WatchDog();
                 UnmanagedMethods.SetTimer(hwnd, IntPtr.Zero, watchDogIntervalInMs, null);
             }
+            if (msg == TickNowMessage)
+            {
+                handler.TickNow();
+                return IntPtr.Zero;
+            }
             return UnmanagedMethods.DefWindowProc(hwnd, msg, w, l);
         });
         UnmanagedMethods.SetTimer(dw.Handle, IntPtr.Zero, watchDogIntervalInMs, null);
+        _loopWindow = dw.Handle;
 
         // Warning: the completion callback (RunLoopHandler.Invoke) from ICompositor5.RequestCommitAsync()
         // is called in DispatchMessage() on Windows 10, but in GetMessage() on Windows 11!
