@@ -9,8 +9,6 @@ namespace Avalonia.Input.Platform
     /// </summary>
     public sealed class PlatformHotkeyConfiguration
     {
-        private KeyModifiers _accessKeyModifier = KeyModifiers.Alt;
-
         [PrivateApi]
         public static PlatformHotkeyConfiguration Apple
         {
@@ -130,15 +128,15 @@ namespace Avalonia.Input.Platform
         /// </summary>
         public KeyModifiers AccessKeyModifier
         {
-            get => _accessKeyModifier;
+            get;
             set
             {
                 if (value is not (KeyModifiers.Alt or KeyModifiers.Control or KeyModifiers.Meta))
                     throw new ArgumentOutOfRangeException(nameof(value));
 
-                _accessKeyModifier = value;
+                field = value;
             }
-        }
+        } = KeyModifiers.Alt;
 
         public KeyModifiers CommandModifiers { get; set; }
         public KeyModifiers WholeWordTextActionModifiers { get; set; }

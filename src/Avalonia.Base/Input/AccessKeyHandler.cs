@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Platform;
@@ -114,7 +113,7 @@ namespace Avalonia.Input
             }
 
             _owner = owner ?? throw new ArgumentNullException(nameof(owner));
-            _accessKeyModifier = AvaloniaLocator.Current.GetService<IPlatformSettings>()
+            _accessKeyModifier = owner.GetPlatformSettings()
                 ?.HotkeyConfiguration?.AccessKeyModifier ?? KeyModifiers.Alt;
 
             _owner.AddHandler(InputElement.KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);

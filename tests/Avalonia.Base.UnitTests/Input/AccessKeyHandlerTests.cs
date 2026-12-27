@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Platform;
+using Avalonia.Rendering;
 using Avalonia.UnitTests;
 using Moq;
 using Xunit;
@@ -447,6 +449,71 @@ namespace Avalonia.Base.UnitTests.Input
             Assert.True(root.GetValue(AccessKeyHandler.ShowAccessKeyProperty));
         }
 
+        private sealed class RootWithPlatformSettings(Control child, IPlatformSettings platformSettings) : TestRoot(child), IPresentationSource
+        {
+            IPlatformSettings IPresentationSource.PlatformSettings => platformSettings;
+        }
+
+        [Fact]
+        public void Should_Use_Owners_PlatformSettings_Instead_Of_Global_Settings()
+        {
+            using var app = UnitTestApplication.Start(TestServices.RealFocus);
+
+            // Ensure that we can configure a local scope with a different access key modifier.
+            var globalAccessKeyModifier = Application.Current!.PlatformSettings!.HotkeyConfiguration.AccessKeyModifier;
+            var localAccessKeyModifier = (globalAccessKeyModifier == KeyModifiers.Control) ? KeyModifiers.Alt : KeyModifiers.Control;
+
+            static Key MapModifier(KeyModifiers modifier) =>
+                modifier switch
+                {
+                    KeyModifiers.Alt => Key.LeftAlt,
+                    KeyModifiers.Control => Key.LeftCtrl,
+                    KeyModifiers.Shift => Key.LeftShift,
+                    KeyModifiers.Meta => Key.LWin,
+                    _ => throw new Exception("AccessKeyModifier is not a recognized KeyModifier")
+                };
+
+            var globalAccessKey = MapModifier(globalAccessKeyModifier);
+            var localAccessKey = MapModifier(localAccessKeyModifier);
+
+            var configuration =
+                new PlatformHotkeyConfiguration
+                {
+                    AccessKeyModifier = localAccessKeyModifier
+                };
+
+            var settings = new Mock<IPlatformSettings>();
+            settings.Setup(x => x.HotkeyConfiguration).Returns(configuration);
+
+            var button = new Button();
+            var root = new RootWithPlatformSettings(button, settings.Object);
+            var target = new AccessKeyHandler();
+            var clicks = 0;
+
+            target.SetOwner(root);
+            target.Register("N", button);
+            button.Click += (_, _) => clicks++;
+
+            // The globally configured modifier should not reveal or invoke access keys in this root.
+            KeyDown(root, globalAccessKey, modifiers: globalAccessKeyModifier);
+            Assert.False(root.GetValue(AccessKeyHandler.ShowAccessKeyProperty));
+
+            KeyDown(root, Key.N, "n", globalAccessKeyModifier);
+            KeyUp(root, Key.N, "n", globalAccessKeyModifier);
+            KeyUp(root, globalAccessKey);
+
+            Assert.Equal(0, clicks);
+
+            // The root-specific modifier should reveal and invoke access keys.
+            KeyDown(root, localAccessKey, modifiers: localAccessKeyModifier);
+            Assert.True(root.GetValue(AccessKeyHandler.ShowAccessKeyProperty));
+
+            KeyDown(root, Key.N, "n", localAccessKeyModifier);
+            KeyUp(root, Key.N, "n", localAccessKeyModifier);
+            KeyUp(root, localAccessKey);
+
+            Assert.Equal(1, clicks);
+        }
         [Theory]
         [InlineData(Key.LeftShift, KeyModifiers.Shift)]
         [InlineData(Key.LeftCtrl, KeyModifiers.Control)]
