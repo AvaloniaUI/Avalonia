@@ -37,7 +37,21 @@ namespace Avalonia.Controls.Primitives
         /// </summary>
         public AccessText()
         {
-            this.GetObservable(TextProperty).Subscribe(TextChanged);
+            if (Text is { Length: > 0 } initialText)
+            {
+                TextChanged(initialText);
+            }
+        }
+
+        /// <inheritdoc/>
+        protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+        {
+            base.OnPropertyChanged(change);
+
+            if (change.Property == TextProperty)
+            {
+                TextChanged(change.GetNewValue<string?>());
+            }
         }
 
         /// <summary>
@@ -123,16 +137,17 @@ namespace Avalonia.Controls.Primitives
 
         internal static string? RemoveAccessKeyMarker(string? text)
         {
-            if (!string.IsNullOrEmpty(text))
+            if (string.IsNullOrEmpty(text) || text.IndexOf('_') < 0)
             {
-                var accessKeyMarker = "_";
-                var doubleAccessKeyMarker = accessKeyMarker + accessKeyMarker;
-                int index = FindAccessKeyMarker(text);
-                if (index >= 0 && index < text.Length - 1)
-                    text = text.Remove(index, 1);
-                text = text.Replace(doubleAccessKeyMarker, accessKeyMarker);
+                return text;
             }
-            return text;
+
+            const string accessKeyMarker = "_";
+            const string doubleAccessKeyMarker = "__";
+            int index = FindAccessKeyMarker(text);
+            if (index >= 0 && index < text.Length - 1)
+                text = text.Remove(index, 1);
+            return text.Replace(doubleAccessKeyMarker, accessKeyMarker);
         }
 
         private static int FindAccessKeyMarker(string text)
@@ -162,7 +177,7 @@ namespace Avalonia.Controls.Primitives
 
             if (text != null)
             {
-                int underscore = text.IndexOf('_');
+                int underscore = FindAccessKeyMarker(text);
 
                 if (underscore != -1 && underscore < text.Length - 1)
                 {

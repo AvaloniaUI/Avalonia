@@ -855,11 +855,15 @@ namespace Avalonia.Controls
 
             if (_constraint != deflatedSize)
             {
-                //Reset TextLayout when the constraint is not matching.
-                DisposeTextLayout();
+                if (!CanReuseTextLayout(deflatedSize))
+                {
+                    // Reset TextLayout when the new constraint can change wrapping, trimming, or alignment.
+                    DisposeTextLayout();
+                }
+
                 _constraint = deflatedSize;
 
-                //Force arrange so text will be properly aligned.
+                // Force arrange so text will be properly aligned.
                 InvalidateArrange();
             }
            
@@ -882,6 +886,77 @@ namespace Avalonia.Controls
             return new Size(textLayout.WidthIncludingTrailingWhitespace, textLayout.Height).Inflate(padding);
         }
 
+        private bool CanReuseTextLayout(Size newConstraint)
+        {
+            if (_textLayout is null || _textLayout.MaxWidth <= 0 || _textLayout.MaxHeight <= 0)
+            {
+                return false;
+            }
+
+            if (_constraint == newConstraint)
+            {
+                return true;
+            }
+
+            if (HasComplexContent)
+            {
+                return false;
+            }
+
+            if (double.IsNaN(newConstraint.Width) || double.IsNaN(newConstraint.Height)
+                || newConstraint.Width <= 0 || newConstraint.Height <= 0)
+            {
+                return false;
+            }
+
+            var alignment = TextAlignment;
+            var isLeftAligned = alignment == TextAlignment.Left
+                || (alignment == TextAlignment.Start && FlowDirection == FlowDirection.LeftToRight);
+
+            if (!isLeftAligned)
+            {
+                return false;
+            }
+
+            if (newConstraint.Height < _textLayout.Height)
+            {
+                return false;
+            }
+
+            // Verify the existing layout rendered every character of Text without collapsing or omitting lines
+            // due to a previous MaxHeight, MaxLines, or narrow wrapping constraint.
+            var lines = _textLayout.TextLines;
+            var consumedLength = 0;
+            for (var i = 0; i < lines.Count; i++)
+            {
+                if (lines[i].HasCollapsed)
+                {
+                    return false;
+                }
+
+                consumedLength += lines[i].Length;
+            }
+
+            var textLength = Text?.Length ?? 0;
+            if (lines.Count == 0 || consumedLength < textLength)
+            {
+                return false;
+            }
+
+            if (TextWrapping == TextWrapping.NoWrap)
+            {
+                if (TextTrimming == TextTrimming.None)
+                {
+                    return true;
+                }
+
+                return newConstraint.Width >= _textLayout.WidthIncludingTrailingWhitespace;
+            }
+
+            // Wrapping text only stays identical across width changes when all characters already fit on a single line.
+            return lines.Count <= 1 && newConstraint.Width >= _textLayout.WidthIncludingTrailingWhitespace;
+        }
+
         protected override Size ArrangeOverride(Size finalSize)
         {
             var scale = 1.0;
@@ -895,15 +970,19 @@ namespace Avalonia.Controls
 
             var availableSize = finalSize.Deflate(padding);
 
-            // Dispose the TextLayout but preserve the TextRunCache so shaped runs are reused.
-            DisposeTextLayout();
-            _constraint = availableSize;
-
             // The arranged width can differ from the measured one, and the lines wrap around the
             // embedded controls at the size they have for this width.
-            MeasureEmbeddedControls(availableSize);
+            var embeddedChanged = MeasureEmbeddedControls(availableSize);
 
-            //This implicitly recreated the TextLayout with a new constraint.
+            if (embeddedChanged || !CanReuseTextLayout(availableSize))
+            {
+                // Dispose the TextLayout but preserve the TextRunCache so shaped runs are reused.
+                DisposeTextLayout();
+            }
+
+            _constraint = availableSize;
+
+            //This implicitly recreated the TextLayout with a new constraint if it was disposed above.
             var textLayout = TextLayout;
 
             if (HasComplexContent)

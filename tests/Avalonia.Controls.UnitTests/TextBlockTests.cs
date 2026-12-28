@@ -41,7 +41,7 @@ namespace Avalonia.Controls.UnitTests
         {
             using (UnitTestApplication.Start(TestServices.MockPlatformRenderInterface))
             {
-                var textBlock = new TestTextBlock { Text = "Hello World" };
+                var textBlock = new TestTextBlock { Text = "Hello World", TextWrapping = TextWrapping.Wrap };
 
                 var constraint = textBlock.Constraint;
                 Assert.True(double.IsNaN(constraint.Width));
@@ -160,7 +160,7 @@ namespace Avalonia.Controls.UnitTests
         {
             using (UnitTestApplication.Start(TestServices.MockPlatformRenderInterface))
             {
-                var textBlock = new TestTextBlock { Text = "Hello World" };
+                var textBlock = new TestTextBlock { Text = "Hello World", TextAlignment = TextAlignment.Center };
 
                 textBlock.Measure(Size.Infinity);
 
@@ -1520,6 +1520,203 @@ namespace Avalonia.Controls.UnitTests
 
             Assert.NotNull(target.TextLayout);
             Assert.Empty(child.GetVisualChildren());
+        }
+
+        [Fact]
+        public void Should_Reuse_TextLayout_Across_Measure_And_Arrange_For_NonWrapping_LeftAligned_Text()
+        {
+            using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+
+            var target = new TextBlock
+            {
+                Text = "Hello World",
+                TextWrapping = TextWrapping.NoWrap,
+                TextTrimming = TextTrimming.None,
+                TextAlignment = TextAlignment.Start
+            };
+
+            target.Measure(new Size(200, 100));
+            var initialLayout = target.TextLayout;
+
+            target.Arrange(new Rect(0, 0, 200, 100));
+            Assert.Same(initialLayout, target.TextLayout);
+
+            target.Measure(new Size(400, 100));
+            target.Arrange(new Rect(0, 0, 400, 100));
+            Assert.Same(initialLayout, target.TextLayout);
+        }
+
+        [Fact]
+        public void Should_Rebuild_TextLayout_When_Center_Aligned_Width_Changes()
+        {
+            using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+
+            var target = new TextBlock
+            {
+                Text = "Hello",
+                TextWrapping = TextWrapping.NoWrap,
+                TextAlignment = TextAlignment.Center
+            };
+
+            target.Measure(new Size(200, 100));
+            var initialLayout = target.TextLayout;
+
+            target.Measure(new Size(400, 100));
+            target.Arrange(new Rect(0, 0, 400, 100));
+            Assert.NotSame(initialLayout, target.TextLayout);
+        }
+
+        [Fact]
+        public void Should_Rebuild_TextLayout_When_Trimmed_Text_Widens()
+        {
+            using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+
+            var target = new TextBlock
+            {
+                Text = "A very long line of text that will be trimmed",
+                TextWrapping = TextWrapping.NoWrap,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+
+            target.Measure(new Size(40, 100));
+            target.Arrange(new Rect(0, 0, 40, 100));
+            var trimmedLayout = target.TextLayout;
+
+            target.Measure(new Size(600, 100));
+            target.Arrange(new Rect(0, 0, 600, 100));
+            Assert.NotSame(trimmedLayout, target.TextLayout);
+        }
+
+        [Fact]
+        public void Should_Reuse_SingleLine_Wrapping_TextLayout_When_Still_Fits_And_Rebuild_When_Shrunk()
+        {
+            using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+
+            var target = new TextBlock
+            {
+                Text = "Short line",
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Left
+            };
+
+            target.Measure(new Size(300, 100));
+            var initialLayout = target.TextLayout;
+
+            target.Arrange(new Rect(0, 0, 300, 100));
+            Assert.Same(initialLayout, target.TextLayout);
+
+            target.Measure(new Size(500, 100));
+            target.Arrange(new Rect(0, 0, 500, 100));
+            Assert.Same(initialLayout, target.TextLayout);
+
+            // Shrinking narrower than the natural width must rebuild to wrap.
+            target.Measure(new Size(20, 100));
+            target.Arrange(new Rect(0, 0, 20, 100));
+            Assert.NotSame(initialLayout, target.TextLayout);
+        }
+
+        [Fact]
+        public void Should_Rebuild_Multiline_NoWrap_TextLayout_When_Height_Expands()
+        {
+            using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+
+            var target = new TextBlock
+            {
+                Text = "Line 1\nLine 2\nLine 3",
+                TextWrapping = TextWrapping.NoWrap,
+                TextTrimming = TextTrimming.None
+            };
+
+            target.Measure(new Size(200, 15));
+            target.Arrange(new Rect(0, 0, 200, 15));
+            var clippedLayout = target.TextLayout;
+            Assert.True(clippedLayout.TextLines.Count < 3);
+
+            target.Measure(new Size(200, 200));
+            target.Arrange(new Rect(0, 0, 200, 200));
+            Assert.NotSame(clippedLayout, target.TextLayout);
+            Assert.Equal(3, target.TextLayout.TextLines.Count);
+        }
+
+        [Fact]
+        public void Should_Rebuild_HeightLimited_Wrap_And_MaxLines_TextLayout_When_Widened()
+        {
+            using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+
+            var wrapped = new TextBlock
+            {
+                Text = "Hello world from Avalonia",
+                TextWrapping = TextWrapping.Wrap
+            };
+            wrapped.Measure(new Size(40, 15));
+            wrapped.Arrange(new Rect(0, 0, 40, 15));
+            var narrowWidth = wrapped.TextLayout.WidthIncludingTrailingWhitespace;
+
+            wrapped.Measure(new Size(500, 200));
+            wrapped.Arrange(new Rect(0, 0, 500, 200));
+            Assert.True(wrapped.TextLayout.WidthIncludingTrailingWhitespace > narrowWidth);
+
+            var maxLines = new TextBlock
+            {
+                Text = "Hello world from Avalonia",
+                TextWrapping = TextWrapping.Wrap,
+                MaxLines = 1
+            };
+            maxLines.Measure(new Size(40, 200));
+            maxLines.Arrange(new Rect(0, 0, 40, 200));
+            var maxLinesNarrow = maxLines.TextLayout.WidthIncludingTrailingWhitespace;
+
+            maxLines.Measure(new Size(500, 200));
+            maxLines.Arrange(new Rect(0, 0, 500, 200));
+            Assert.True(maxLines.TextLayout.WidthIncludingTrailingWhitespace > maxLinesNarrow);
+        }
+
+        [Fact]
+        public void Should_Rebuild_ZeroWidth_Or_PreMeasure_TextLayout_When_Expanded()
+        {
+            using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+
+            var preMeasured = new TextBlock { Text = "Visible text" };
+            // Accessing TextLayout before Measure builds a 0-width placeholder layout.
+            var placeholder = preMeasured.TextLayout;
+
+            preMeasured.Measure(new Size(500, 200));
+            preMeasured.Arrange(new Rect(0, 0, 500, 200));
+            Assert.NotSame(placeholder, preMeasured.TextLayout);
+            Assert.True(preMeasured.TextLayout.WidthIncludingTrailingWhitespace > 0);
+
+            var zeroMeasured = new TextBlock { Text = "Visible text" };
+            zeroMeasured.Measure(new Size(0, 15));
+            zeroMeasured.Arrange(new Rect(0, 0, 0, 15));
+            var zeroLayout = zeroMeasured.TextLayout;
+
+            zeroMeasured.Measure(new Size(500, 200));
+            zeroMeasured.Arrange(new Rect(0, 0, 500, 200));
+            Assert.NotSame(zeroLayout, zeroMeasured.TextLayout);
+            Assert.True(zeroMeasured.TextLayout.WidthIncludingTrailingWhitespace > 0);
+        }
+
+        [Fact]
+        public void AccessText_Should_Handle_Overridden_Default_Text_And_Escaped_Underscores()
+        {
+            using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+
+            var defaultAccess = new DefaultTextAccessText();
+            Assert.Equal("S", defaultAccess.AccessKey);
+
+            var escaped = new Avalonia.Controls.Primitives.AccessText { Text = "__File" };
+            Assert.Null(escaped.AccessKey);
+
+            var escapedThenKey = new Avalonia.Controls.Primitives.AccessText { Text = "__File _Open" };
+            Assert.Equal("O", escapedThenKey.AccessKey);
+        }
+
+        private sealed class DefaultTextAccessText : Avalonia.Controls.Primitives.AccessText
+        {
+            static DefaultTextAccessText()
+            {
+                TextProperty.OverrideDefaultValue<DefaultTextAccessText>("_Save");
+            }
         }
 
         private static Button CreateTemplatedChild() => new Button
