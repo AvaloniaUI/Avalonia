@@ -150,7 +150,10 @@ internal class TemplateBindingExpression : UntypedBindingExpressionBase
         }
         else if (_mode is BindingMode.TwoWay or BindingMode.OneWayToSource && e.Property == TargetProperty)
         {
-            WriteValueToSource(e.NewValue);
+            // The value must be read from the target object instead of using the value from the event
+            // because the value may have changed again between the time the event was raised and now.
+            if (TryGetTarget(out var target))
+                WriteValueToSource(target.GetValue(e.Property));
         }
     }
 
