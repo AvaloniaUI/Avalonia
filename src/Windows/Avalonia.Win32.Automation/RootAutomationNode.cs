@@ -18,13 +18,12 @@ namespace Avalonia.Win32.Automation
         public RootAutomationNode(AutomationPeer peer)
             : base(peer)
         {
-            Peer = base.Peer.GetProvider<IRootProvider>() ?? throw new AvaloniaInternalException(
-                "Attempt to create RootAutomationNode from peer which does not implement IRootProvider.");
             Peer.FocusChanged += OnRootFocusChanged;
         }
 
         public override IRawElementProviderFragmentRoot? GetFragmentRoot() => this;
-        public new IRootProvider Peer { get; }
+        public new IRootProvider Peer => base.Peer.GetProvider<IRootProvider>() ?? throw new AvaloniaInternalException(
+            "Attempt to create RootAutomationNode from peer which does not implement IRootProvider.");
         public IWindowBaseImpl? WindowImpl => Peer.PlatformImpl as IWindowBaseImpl;
 
         public IRawElementProviderFragment? ElementProviderFromPoint(double x, double y)

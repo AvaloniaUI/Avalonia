@@ -261,5 +261,102 @@ public class InputTests
         window.Close();
     });
 
+    [Fact]
+    public Task Queued_Press_And_Release_Should_Click_Button_When_Input_Does_Not_Run_Jobs() => TestSession.Run(() =>
+    {
+        var window = CreateWindow();
+        var clickCount = 0;
+        var button = new Button
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch
+        };
+        button.Click += (_, _) => clickCount++;
+
+        window.Content = button;
+        window.Show();
+        RenderForHitTesting(window);
+
+        Dispatcher.UIThread.Post(() => window.MouseDown(new Point(50, 50), MouseButton.Left));
+        Dispatcher.UIThread.Post(() => window.MouseUp(new Point(50, 50), MouseButton.Left));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(1, clickCount);
+        Assert.False(button.IsPressed);
+
+        window.Close();
+    }, TestApplication.Options(o => o.RunJobsOnInput = false));
+
+    [Theory, InlineData(true), InlineData(false)]
+    public Task Input_Should_Run_Pending_Jobs_Only_When_Requested(bool runJobsOnInput) => TestSession.Run(() =>
+    {
+        var window = CreateWindow();
+        var pressedCount = 0;
+        var border = new Border { Background = Brushes.Red };
+        border.PointerPressed += (_, _) => pressedCount++;
+
+        window.Content = border;
+        window.Show();
+        RenderForHitTesting(window);
+
+        var jobRan = false;
+        Dispatcher.UIThread.Post(() => jobRan = true);
+
+        window.MouseDown(new Point(50, 50), MouseButton.Left);
+
+        Assert.Equal(1, pressedCount);
+        Assert.Equal(runJobsOnInput, jobRan);
+
+        window.Close();
+    }, TestApplication.Options(o => o.RunJobsOnInput = runJobsOnInput));
+
+    [Fact]
+    public Task Touch_Should_Not_Run_Pending_Jobs_When_Disabled() => TestSession.Run(() =>
+    {
+        var window = CreateWindow();
+        var events = new List<string>();
+        var border = new Border { Background = Brushes.Red };
+        border.PointerPressed += (_, _) => events.Add("pressed");
+        border.PointerMoved += (_, _) => events.Add("moved");
+        border.PointerReleased += (_, _) => events.Add("released");
+        border.PointerCaptureLost += (_, _) => events.Add("capture lost");
+
+        window.Content = border;
+        window.Show();
+        RenderForHitTesting(window);
+
+        var jobRan = false;
+        Dispatcher.UIThread.Post(() => jobRan = true);
+
+        var touch = window.TouchBegin(new Point(50, 50));
+        window.TouchMove(touch, new Point(60, 60));
+        window.TouchEnd(touch, new Point(60, 60));
+        window.TouchBegin(new Point(50, 50)).Dispose();
+
+        Assert.Equal(["pressed", "moved", "released", "capture lost", "pressed", "capture lost"], events);
+        Assert.False(jobRan);
+
+        window.Close();
+    }, TestApplication.Options(o => o.RunJobsOnInput = false));
+
+    [Fact]
+    public Task CaptureRenderedFrame_Should_Run_Jobs_When_Input_Does_Not() => TestSession.Run(() =>
+    {
+        var window = CreateWindow();
+        window.Show();
+
+        var jobRan = false;
+        Dispatcher.UIThread.Post(() => jobRan = true);
+
+        using var frame = window.CaptureRenderedFrame();
+
+        Assert.NotNull(frame);
+        Assert.True(jobRan);
+
+        window.Close();
+    }, TestApplication.Options(o => o.RunJobsOnInput = false));
+
     private static Window CreateWindow() => new() { Width = 100, Height = 100 };
+
+    // Hit testing needs a rendered frame, and direct input does not render one.
+    private static void RenderForHitTesting(Window window) => window.CaptureRenderedFrame()?.Dispose();
 }

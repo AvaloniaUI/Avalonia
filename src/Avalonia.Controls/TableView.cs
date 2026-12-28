@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Avalonia.Collections;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.LogicalTree;
@@ -284,6 +285,12 @@ public class TableView : ListBox
         {
             foreach (var column in _columns)
                 column.UpdateCanUserEffectivelyResize();
+        }
+        else if (change.Property == ScrollProperty)
+        {
+            // Headers in the same template as the scroll viewer are attached before Scroll is set.
+            var (oldScroll, newScroll) = change.GetOldAndNewValue<IScrollable?>();
+            HeadersPresenter?.OnScrollChanged(oldScroll, newScroll);
         }
     }
 }

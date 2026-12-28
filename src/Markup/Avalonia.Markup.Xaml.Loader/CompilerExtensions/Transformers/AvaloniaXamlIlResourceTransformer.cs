@@ -88,7 +88,7 @@ namespace Avalonia.Markup.Xaml.XamlIl.CompilerExtensions.Transformers
                     {
                         if (sharedDirective.Values.Count == 1 && sharedDirective.Values[0] is XamlAstTextNode text)
                         {
-                            if (bool.TryParse(text.Text, out var parseValue))
+                            if (bool.TryParse(text.Text, out value))
                             {
                                 // If the parser succeeds, remove the x:Share directive
                                 co.Children.Remove(sharedDirective);

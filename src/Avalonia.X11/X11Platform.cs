@@ -37,6 +37,13 @@ namespace Avalonia.X11
         internal AtSpiServer? AtSpiServer => _accessibility?.Server;
         public KeyboardDevice KeyboardDevice => _keyboardDevice.Value;
         public Dictionary<IntPtr, X11WindowInfo> Windows { get; } = new ();
+        private X11ForeignWindowWatcher? _foreignWindowWatcher;
+
+        /// <summary>
+        /// Watches events of a window that belongs to another client.
+        /// </summary>
+        public IDisposable WatchWindowEvents(IntPtr xid, EventMask eventMask, X11EventDispatcher.EventHandler handler) =>
+            (_foreignWindowWatcher ??= new X11ForeignWindowWatcher(this)).Watch(xid, eventMask, handler);
         public XI2Manager? XI2 { get; private set; }
         public X11Info Info { get; private set; } = null!;
         public X11Screens X11Screens { get; private set; } = null!;
@@ -96,7 +103,13 @@ namespace Avalonia.X11
             Dispatcher.InitializeUIThreadDispatcher(DispatcherImpl);
             AvaloniaLocator.CurrentMutable
                 .Bind<IRenderLoop>().ToConstant(RenderLoop.FromTimer(timer))
-                .Bind<PlatformHotkeyConfiguration>().ToConstant(new PlatformHotkeyConfiguration(KeyModifiers.Control))
+                .Bind<PlatformHotkeyConfiguration>().ToConstant(new PlatformHotkeyConfiguration(KeyModifiers.Control)
+                {
+                    OpenContextMenu =
+                    {
+                        new KeyGesture(Key.F10, KeyModifiers.Shift)
+                    }
+                })
                 .Bind<KeyGestureFormatInfo>().ToConstant(new KeyGestureFormatInfo(new Dictionary<Key, string>() { }, meta: "Super"))
                 .Bind<IKeyboardDevice>().ToFunc(() => KeyboardDevice)
                 .Bind<ICursorFactory>().ToConstant(new X11CursorFactory(Display))
@@ -475,6 +488,16 @@ namespace Avalonia
         /// </remarks>
         public bool EnableSessionManagement { get; set; } = 
             Environment.GetEnvironmentVariable("AVALONIA_X11_USE_SESSION_MANAGEMENT") != "0";
+
+        /// <summary>
+        /// Gets or sets the program name reported to the X session manager.
+        /// Only used when <see cref="EnableSessionManagement"/> is true.
+        /// </summary>
+        /// <remarks>
+        /// Session managers may use this name to identify the application, for example if it's blocking a logout.
+        /// When <c>null</c> or empty, the name of the entry assembly is used, or the process' name if unavailable.
+        /// </remarks>
+        public string? SessionManagementProgramName { get; set; }
 
         /// <summary>
         /// Render directly on the UI thread instead of using a dedicated render thread.

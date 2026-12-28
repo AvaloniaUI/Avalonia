@@ -57,6 +57,9 @@ namespace Avalonia.Win32.Automation
 
         private static ConditionalWeakTable<AutomationPeer, AutomationNode> s_nodes = new();
 
+        // A UIA client can keep a provider alive long after its control leaves the tree.
+        // The control owns the peer, not the native provider.
+        private readonly WeakReference<AutomationPeer> _peer;
         private readonly int[] _runtimeId;
 
         private static readonly int s_pid = GetProcessId();
@@ -64,16 +67,17 @@ namespace Avalonia.Win32.Automation
         public AutomationNode(AutomationPeer peer)
         {
             _runtimeId = new int[] { 3, GetHashCode() };
-            Peer = peer;
+            _peer = new WeakReference<AutomationPeer>(peer);
             s_nodes.Add(peer, this);
             peer.ChildrenChanged += OnPeerChildrenChanged;
             peer.PropertyChanged += OnPeerPropertyChanged;
 
-            if (Peer.GetProvider<AAP.IEmbeddedRootProvider>() is { } embeddedRoot)
+            if (peer.GetProvider<AAP.IEmbeddedRootProvider>() is { } embeddedRoot)
                 embeddedRoot.FocusChanged += OnEmbeddedRootFocusChanged;
         }
 
-        public AutomationPeer Peer { get; protected set; }
+        public AutomationPeer Peer => _peer.TryGetTarget(out var peer) ? peer :
+            throw new COMException("Element not available.", UiaCoreTypesApi.UIA_E_ELEMENTNOTAVAILABLE);
 
         public virtual Rect GetBoundingRectangle()
         {

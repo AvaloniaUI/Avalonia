@@ -5,6 +5,7 @@ using Avalonia.Controls.Platform;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Input.TextInput;
+using Avalonia.Media;
 using Avalonia.Native.Interop;
 using Avalonia.Platform;
 using Avalonia.Rendering;
@@ -12,7 +13,7 @@ using MicroCom.Runtime;
 
 namespace Avalonia.Native
 {
-    internal class WindowImpl : WindowBaseImpl, IWindowImpl
+    internal class WindowImpl : WindowBaseImpl, IWindowImpl, IMacOSOptionsTopLevelImpl
     {
         private readonly AvaloniaNativePlatformOptions _opts;
         private readonly IAvnWindow _native;
@@ -70,6 +71,11 @@ namespace Avalonia.Native
             void IAvnWindowEvents.GotInputWhenDisabled()
             {
                 _parent.GotInputWhenDisabled?.Invoke();
+            }
+
+            void IAvnWindowEvents.TrafficLightsSizeChanged(AvnSize size)
+            {
+                _parent.TrafficLightsSizeChanged?.Invoke(size.ToAvaloniaSize());
             }
         }
         
@@ -218,6 +224,37 @@ namespace Avalonia.Native
             _native.SetExtendTitleBarHeight(titleBarHeight);
 
             InvalidateExtendedMargins();
+        }
+
+        /// <inheritdoc/>
+        public Size TrafficLightsSize => _native.TrafficLightsSize.ToAvaloniaSize();
+
+        /// <inheritdoc/>
+        public Action<Size>? TrafficLightsSizeChanged
+        {
+            get;
+            set
+            {
+                var wasEnabled = field is not null;
+                field = value;
+                var isEnabled = value is not null;
+                if (wasEnabled == isEnabled || _native is MicroComProxyBase { IsDisposed: true })
+                    return;
+
+                _native.SetTrafficLightsEventsEnabled(isEnabled.AsComBool());
+            }
+        }
+
+        /// <inheritdoc/>
+        public FlowDirection TitlebarFlowDirection =>
+            _native.TitlebarFlowDirection == AvnFlowDirection.AvnFlowDirectionRightToLeft
+                ? FlowDirection.RightToLeft
+                : FlowDirection.LeftToRight;
+
+        /// <inheritdoc/>
+        public void SetTrafficLightsPosition(Point? position)
+        {
+            _native.SetTrafficLightsPosition(position?.ToAvnPoint() ?? default, position.HasValue.AsComBool());
         }
 
         /// <inheritdoc/>

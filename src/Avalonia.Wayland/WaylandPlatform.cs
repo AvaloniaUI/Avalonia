@@ -75,7 +75,13 @@ class WaylandPlatform
 
             .Bind<IWindowingPlatform>().ToConstant(new WaylandTopLevelFactory(worker.Client))
             .Bind<IRenderLoop>().ToConstant(worker.RenderLoop)
-            .Bind<PlatformHotkeyConfiguration>().ToConstant(new PlatformHotkeyConfiguration(KeyModifiers.Control))
+            .Bind<PlatformHotkeyConfiguration>().ToConstant(new PlatformHotkeyConfiguration(KeyModifiers.Control)
+            {
+                OpenContextMenu =
+                {
+                    new KeyGesture(Key.F10, KeyModifiers.Shift)
+                }
+            })
             .Bind<KeyGestureFormatInfo>()
             .ToConstant(new KeyGestureFormatInfo(new Dictionary<Key, string>() { }, meta: "Super"))
             .Bind<IKeyboardDevice>().ToConstant(new KeyboardDevice())

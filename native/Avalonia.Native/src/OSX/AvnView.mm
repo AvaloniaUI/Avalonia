@@ -138,6 +138,18 @@
     return true;
 }
 
+- (void)layout
+{
+    [super layout];
+
+    // Runs after AppKit has laid out the titlebar and before the window is displayed.
+    auto window = _parent.tryGetWithCast<WindowImpl>();
+    if (window != nullptr)
+    {
+        window->UpdateTrafficLightsLayout();
+    }
+}
+
 -(void)setFrameSize:(NSSize)newSize
 {
     [super setFrameSize:newSize];
@@ -286,6 +298,8 @@ static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
     AvnVector delta = { 0, 0};
     AvnGesturePhase phase = AvnGesturePhaseNone;
     AvnGesturePhase momentumPhase = AvnGesturePhaseNone;
+    AvnVector rawDelta = { 0, 0};
+    bool hasPreciseScrollingDeltas = false;
 
     if(type == Wheel)
     {
@@ -294,10 +308,13 @@ static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
         if([event hasPreciseScrollingDeltas])
         {
             speed = 50;
+            hasPreciseScrollingDeltas = true;
         }
 
-        delta.X = [event scrollingDeltaX] / speed;
-        delta.Y = [event scrollingDeltaY] / speed;
+        rawDelta.X = [event scrollingDeltaX];
+        rawDelta.Y = [event scrollingDeltaY];
+        delta.X = rawDelta.X / speed;
+        delta.Y = rawDelta.Y / speed;
         phase = ToAvnGesturePhase([event phase]);
         momentumPhase = ToAvnGesturePhase([event momentumPhase]);
     }
@@ -421,7 +438,7 @@ static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
     auto parent = _parent.tryGet();
     if(parent != nullptr)
     {
-        parent->TopLevelEvents->RawMouseEvent(type, pointerType, timestamp, modifiers, point, delta, pressure, pressureStage, xTilt, yTilt, phase, momentumPhase);
+        parent->TopLevelEvents->RawMouseEvent(type, pointerType, timestamp, modifiers, point, delta, pressure, pressureStage, xTilt, yTilt, phase, momentumPhase, rawDelta, hasPreciseScrollingDeltas);
     }
 
     // This handler is shared by all mouse event types. Only real mouse-moved
