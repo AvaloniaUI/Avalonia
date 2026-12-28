@@ -301,6 +301,33 @@ namespace Avalonia.Markup.UnitTests.Data
             Assert.Equal(42, target.MaxLines);
         }
 
+        [Fact]
+        public void TwoWay_Binding_Should_Not_Cause_StackOverflow_When_Target_Undoes_Change()
+        {
+            // See https://github.com/AvaloniaUI/Avalonia/issues/20641
+            var source = new Button
+            {
+                Template = new FuncControlTemplate<Button>((parent, _) =>
+                    new UndoingContentPresenter
+                    {
+                        [~ContentPresenter.ContentProperty] = new TemplateBinding(ContentControl.ContentProperty)
+                        {
+                            Mode = BindingMode.TwoWay,
+                        }
+                    }),
+            };
+
+            source.ApplyTemplate();
+
+            var target = (UndoingContentPresenter)source.GetVisualChildren().Single();
+
+            source.Content = "foo";
+
+            Assert.Equal(1, target.UndoCount);
+            Assert.Null(source.Content);
+            Assert.Null(target.Content);
+        }
+
         private class PrefixConverter : IValueConverter
         {
             public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
@@ -340,6 +367,20 @@ namespace Avalonia.Markup.UnitTests.Data
             {
                 Values.AddRange(values);
                 return values.FirstOrDefault();
+            }
+        }
+
+        private class UndoingContentPresenter : ContentPresenter
+        {
+            public int UndoCount { get; private set; }
+
+            protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+            {
+                base.OnPropertyChanged(change);
+
+                // The limit makes a regression fail the test instead of crashing the test run.
+                if (change.Property == ContentProperty && change.NewValue is not null && ++UndoCount < 10)
+                    SetCurrentValue(ContentProperty, null);
             }
         }
     }

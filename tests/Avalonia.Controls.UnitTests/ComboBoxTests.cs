@@ -109,6 +109,37 @@ namespace Avalonia.Controls.UnitTests
             window.Close();
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Opening_DropDown_With_Hidden_Ancestor_Does_Not_Cause_StackOverflow(bool fluent)
+        {
+            IStyle CreateTheme() => fluent ? new FluentTheme() : new SimpleTheme();
+            using var app = UnitTestApplication.Start(TestServices.StyledWindow.With(theme: CreateTheme));
+            var target = new ComboBox
+            {
+                ItemsSource = new[] { "Foo", "Bar" },
+                SelectedIndex = 0,
+            };
+            var host = new Border { Child = target };
+            var window = new Window { Content = host };
+            var opened = 0;
+
+            // The limit makes a regression fail the test instead of crashing the test run.
+            target.DropDownOpened += (s, e) => Assert.True(++opened < 10);
+
+            window.Show();
+            window.LayoutManager.ExecuteInitialLayoutPass();
+            host.IsVisible = false;
+
+            // Issue #20641 was causing a StackOverflowException at this point.
+            target.IsDropDownOpen = true;
+
+            Assert.Equal(1, opened);
+            Assert.False(target.IsDropDownOpen);
+            window.Close();
+        }
+
         [Fact]
         public void Clicking_On_Control_Toggles_IsDropDownOpen()
         {
