@@ -23,6 +23,7 @@ using Avalonia.Platform;
 using Avalonia.Reactive;
 using Avalonia.Threading;
 using Avalonia.Utilities;
+using Avalonia.VisualTree;
 
 namespace Avalonia.Controls
 {
@@ -380,6 +381,9 @@ namespace Avalonia.Controls
         private readonly UndoRedoHelper<UndoRedoState> _undoRedoHelper;
         private bool _isUndoingRedoing;
         private TextMutationKind _textMutationKind;
+        private int? _editStart;
+        private int _changeDepth;
+        private bool _selectionChangedInChange;
         // Coercion runs before the new value is committed, so a snapshot taken there would capture the old text.
         private bool _needsUndoRedoSnapshotAfterTextChange;
         private bool _canCut;
@@ -492,7 +496,7 @@ namespace Avalonia.Controls
             if (IsUndoEnabled && _undoRedoHelper.TryGetLastState(out state) && state.Text == Text)
                 _undoRedoHelper.UpdateLastState();
 
-            using var _ = _imClient.BeginChange();
+            using var _ = BeginChange();
 
             var newValue = e.GetNewValue<int>();
             SetCurrentValue(SelectionStartProperty, newValue);
@@ -950,6 +954,263 @@ namespace Avalonia.Controls
         }
 
         /// <summary>
+        /// Raised once the caret and selection have settled after a change, however many of
+        /// <see cref="CaretIndex"/>, <see cref="SelectionStart"/> and <see cref="SelectionEnd"/> it moved.
+        /// </summary>
+        internal event EventHandler? SelectionSettled;
+
+        // Groups edits and selection moves so the input method client and SelectionSettled see the
+        // final state, never one with only some of the selection properties updated.
+        internal ChangeScope BeginChange()
+        {
+            _changeDepth++;
+            return new ChangeScope(this, _imClient.BeginChange());
+        }
+
+        private void EndChange()
+        {
+            if (--_changeDepth > 0 || !_selectionChangedInChange)
+            {
+                return;
+            }
+
+            _selectionChangedInChange = false;
+            SelectionSettled?.Invoke(this, EventArgs.Empty);
+        }
+
+        internal readonly struct ChangeScope : IDisposable
+        {
+            private readonly TextBox _owner;
+            private readonly IDisposable _imChange;
+
+            public ChangeScope(TextBox owner, IDisposable imChange)
+            {
+                _owner = owner;
+                _imChange = imChange;
+            }
+
+            public void Dispose()
+            {
+                _imChange.Dispose();
+                _owner.EndChange();
+            }
+        }
+
+        /// <summary>
+        /// Raised for every change of <see cref="Text"/> once the caret and selection fit the new text,
+        /// before anything else can react to the change and edit the text again. The argument is the
+        /// offset the edit was made at, or null when the text was replaced from outside.
+        /// </summary>
+        internal event EventHandler<int?>? TextCommitted;
+
+        // The layout for the current text. The presenter's text is bound to Text and lags behind it while
+        // a change is being reported.
+        private TextLayout? GetCurrentTextLayout()
+        {
+            if (_presenter is null)
+            {
+                return null;
+            }
+
+            if ((_presenter.Text ?? string.Empty) != (Text ?? string.Empty))
+            {
+                _presenter.SetCurrentValue(TextPresenter.TextProperty, Text);
+            }
+
+            return _presenter.TextLayout;
+        }
+
+        // While an input method composes, the layout holds the preedit text at the caret, which the
+        // document does not contain.
+        private (int Start, int Length) GetPreeditSpan()
+            => (_presenter!.CaretIndex, _presenter.PreeditText?.Length ?? 0);
+
+        private int ToDocumentOffset(int layoutOffset)
+        {
+            var (start, length) = GetPreeditSpan();
+
+            return layoutOffset <= start ? layoutOffset : Math.Max(start, layoutOffset - length);
+        }
+
+        // Rectangles of a document range in presenter coordinates, leaving out the preedit text.
+        private List<Rect> GetPresenterBounds(TextLayout textLayout, int start, int length)
+        {
+            var (preeditStart, preeditLength) = GetPreeditSpan();
+            var end = start + length;
+            var result = new List<Rect>();
+
+            if (preeditLength == 0 || end <= preeditStart)
+            {
+                result.AddRange(textLayout.HitTestTextRange(start, length));
+                return result;
+            }
+
+            if (start < preeditStart)
+            {
+                result.AddRange(textLayout.HitTestTextRange(start, preeditStart - start));
+                start = preeditStart;
+            }
+
+            result.AddRange(textLayout.HitTestTextRange(start + preeditLength, end - start));
+            return result;
+        }
+
+        // Top-level-space rectangles for a character range, used by the automation text provider
+        // (the platform layer converts them to screen coordinates).
+        internal Rect[] GetTextRangeBounds(int start, int length)
+        {
+            if (length <= 0 || this.GetVisualRoot() is not Visual root ||
+                GetCurrentTextLayout() is not { } textLayout ||
+                _presenter!.TransformToVisual(root) is not { } transform)
+            {
+                return Array.Empty<Rect>();
+            }
+
+            var result = GetPresenterBounds(textLayout, start, length);
+
+            for (var i = 0; i < result.Count; i++)
+            {
+                result[i] = result[i].TransformToAABB(transform);
+            }
+
+            return result.ToArray();
+        }
+
+        // Nearest character offset for a point in top-level coordinates (the inverse of
+        // GetTextRangeBounds), used by the automation text provider for hit-testing. Returns -1 when
+        // there is no layout.
+        internal int GetOffsetFromTopLevelPoint(Point topLevelPoint)
+        {
+            if (this.GetVisualRoot() is not Visual root || GetCurrentTextLayout() is not { } textLayout ||
+                root.TransformToVisual(_presenter!) is not { } transform)
+            {
+                return -1;
+            }
+
+            var hit = textLayout.HitTestPoint(topLevelPoint.Transform(transform)).CharacterHit;
+
+            return ToDocumentOffset(hit.FirstCharacterIndex + hit.TrailingLength);
+        }
+
+        // The character offset range inside the part of the presenter that no ancestor clips away.
+        // Returns (-1, -1) when there is no layout or nothing is visible.
+        internal (int Start, int End) GetVisibleTextRange()
+        {
+            if (this.GetVisualRoot() is null || GetCurrentTextLayout() is not { } textLayout ||
+                _presenter!.GetTransformedBounds() is not { } bounds || !bounds.Transform.HasInverse)
+            {
+                return (-1, -1);
+            }
+
+            var visible = bounds.Clip.TransformToAABB(bounds.Transform.Invert()).Intersect(bounds.Bounds);
+
+            if (visible.Width <= 0 || visible.Height <= 0)
+            {
+                return (-1, -1);
+            }
+
+            var start = -1;
+            var end = -1;
+            var top = 0.0;
+
+            foreach (var line in textLayout.TextLines)
+            {
+                if (top >= visible.Bottom)
+                {
+                    break;
+                }
+
+                if (top + line.Height > visible.Top)
+                {
+                    var (lineStart, lineEnd) = GetVisibleLineRange(line, visible);
+
+                    if (start < 0)
+                    {
+                        start = lineStart;
+                    }
+
+                    end = lineEnd;
+                }
+
+                top += line.Height;
+            }
+
+            return start < 0 ? (-1, -1) : (ToDocumentOffset(start), ToDocumentOffset(end));
+        }
+
+        private static (int Start, int End) GetVisibleLineRange(TextLine line, Rect visible)
+        {
+            if (line.Start >= visible.Left && line.Start + line.Width <= visible.Right)
+            {
+                return (line.FirstTextSourceIndex, line.FirstTextSourceIndex + line.Length - line.NewLineLength);
+            }
+
+            // On a right-to-left line the left edge has the higher offset.
+            var left = line.GetCharacterHitFromDistance(visible.Left);
+            var right = line.GetCharacterHitFromDistance(visible.Right);
+
+            return (Math.Min(left.FirstCharacterIndex, right.FirstCharacterIndex),
+                Math.Max(left.FirstCharacterIndex + left.TrailingLength,
+                    right.FirstCharacterIndex + right.TrailingLength));
+        }
+
+        // The wrapped lines in document offsets: where each starts, where its content ends in front of a
+        // line break, and where the next one starts. Null when there is no layout.
+        internal List<(int Start, int ContentEnd, int End)>? GetVisualLines()
+        {
+            if (GetCurrentTextLayout() is not { } textLayout)
+            {
+                return null;
+            }
+
+            var length = Text?.Length ?? 0;
+            var result = new List<(int Start, int ContentEnd, int End)>();
+
+            foreach (var line in textLayout.TextLines)
+            {
+                var start = line.FirstTextSourceIndex;
+                var end = start + line.Length;
+
+                result.Add((
+                    Math.Min(ToDocumentOffset(start), length),
+                    Math.Min(ToDocumentOffset(end - line.NewLineLength), length),
+                    Math.Min(ToDocumentOffset(end), length)));
+            }
+
+            return result;
+        }
+
+        // Scrolls the presenter so the given character range is visible (best-effort, via the
+        // ScrollViewer's BringIntoView). Used by the automation text providers' scroll operations.
+        internal void ScrollTextRangeIntoView(int start, int length)
+        {
+            if (GetCurrentTextLayout() is not { } textLayout)
+            {
+                return;
+            }
+
+            if (length <= 0)
+            {
+                var (preeditStart, preeditLength) = GetPreeditSpan();
+                var position = start > preeditStart ? start + preeditLength : start;
+
+                _presenter!.BringIntoView(textLayout.HitTestTextPosition(position));
+                return;
+            }
+
+            Rect? union = null;
+            foreach (var rect in GetPresenterBounds(textLayout, start, length))
+            {
+                union = union is null ? rect : union.Value.Union(rect);
+            }
+
+            if (union is { } bounds)
+            {
+                _presenter!.BringIntoView(bounds);
+            }
+        }
+
+        /// <summary>
         /// Raised when content is being copied to the clipboard
         /// </summary>
         public event EventHandler<RoutedEventArgs>? CopyingToClipboard
@@ -1068,10 +1329,29 @@ namespace Avalonia.Controls
         {
             base.OnPropertyChanged(change);
 
+            if (change.Property == CaretIndexProperty ||
+                change.Property == SelectionStartProperty ||
+                change.Property == SelectionEndProperty)
+            {
+                // Each handler moves the other selection properties; the scope reports the selection
+                // once, after they have all settled.
+                using var _ = BeginChange();
+                _selectionChangedInChange = true;
+
+                if (change.Property == CaretIndexProperty)
+                    OnCaretIndexChanged(change);
+                else if (change.Property == SelectionStartProperty)
+                    OnSelectionStartChanged(change);
+                else
+                    OnSelectionEndChanged(change);
+
+                return;
+            }
+
             if (change.Property == TextProperty)
             {
                 // Do not expose a selection with only one endpoint coerced to the new text.
-                using var _ = _imClient.BeginChange();
+                using var _ = BeginChange();
 
                 if (_needsUndoRedoSnapshotAfterTextChange)
                 {
@@ -1083,6 +1363,10 @@ namespace Avalonia.Controls
                 CoerceValue(SelectionStartProperty);
                 CoerceValue(SelectionEndProperty);
 
+                var editStart = _editStart;
+                _editStart = null;
+                TextCommitted?.Invoke(this, editStart);
+
                 RaiseTextChangeEvents();
 
                 UpdatePseudoclasses();
@@ -1093,18 +1377,6 @@ namespace Avalonia.Controls
                 change.Property == RevealPasswordProperty)
             {
                 UpdateCommandStates();
-            }
-            else if (change.Property == CaretIndexProperty)
-            {
-                OnCaretIndexChanged(change);
-            }
-            else if (change.Property == SelectionStartProperty)
-            {
-                OnSelectionStartChanged(change);
-            }
-            else if (change.Property == SelectionEndProperty)
-            {
-                OnSelectionEndChanged(change);
             }
             else if (change.Property == MaxLinesProperty)
             {
@@ -1217,6 +1489,8 @@ namespace Avalonia.Controls
                 return;
             }
 
+            using var change = BeginChange();
+
             _selectedTextChangesMadeSinceLastUndoSnapshot++;
             SnapshotUndoRedo(ignoreChangeCount: false);
 
@@ -1250,7 +1524,7 @@ namespace Avalonia.Controls
 
                 var text = StringBuilderCache.GetStringAndRelease(textBuilder);
 
-                SetTextFromEdit(text);
+                SetTextFromEdit(text, caretIndex);
 
                 ClearSelection();
 
@@ -1432,7 +1706,7 @@ namespace Avalonia.Controls
 
             var keymap = Application.Current!.PlatformSettings!.HotkeyConfiguration;
 
-            using var _ = _imClient.BeginChange();
+            using var _ = BeginChange();
 
             bool Match(List<KeyGesture> gestures) => gestures.Any(g => g.Matches(e));
             bool DetectSelection() => e.KeyModifiers.HasAllFlags(keymap.SelectionModifiers);
@@ -1651,7 +1925,7 @@ namespace Avalonia.Controls
                                     sb.Append(text);
                                     sb.Remove(start, end - start);
 
-                                    SetTextFromEdit(StringBuilderCache.GetStringAndRelease(sb));
+                                    SetTextFromEdit(StringBuilderCache.GetStringAndRelease(sb), start);
 
                                     SetCurrentValue(CaretIndexProperty, start);
 
@@ -1690,7 +1964,7 @@ namespace Avalonia.Controls
                                     sb.Append(text);
                                     sb.Remove(start, end - start);
 
-                                    SetTextFromEdit(StringBuilderCache.GetStringAndRelease(sb));
+                                    SetTextFromEdit(StringBuilderCache.GetStringAndRelease(sb), start);
                                 }
                             }
 
@@ -1769,7 +2043,7 @@ namespace Avalonia.Controls
 
             var text = Text;
 
-            using var _ = _imClient.BeginChange();
+            using var _ = BeginChange();
 
             if (text != null)
             {
@@ -1839,7 +2113,7 @@ namespace Avalonia.Controls
             var text = Text;
             var clickInfo = e.GetCurrentPoint(this);
 
-            using var _ = _imClient.BeginChange();
+            using var _ = BeginChange();
 
             _isInTouchMode = false;
             _isInTouchSelectionMode = false;
@@ -1958,7 +2232,7 @@ namespace Avalonia.Controls
             {
                 return;
             }
-            using var _ = _imClient.BeginChange();
+            using var _ = BeginChange();
             var point = e.GetPosition(_presenter);
 
             if (e.Pointer.Type == PointerType.Mouse)
@@ -2101,7 +2375,7 @@ namespace Avalonia.Controls
                 return;
             }
 
-            using var change = _imClient.BeginChange();
+            using var change = BeginChange();
 
             if (e.Pointer.Type != PointerType.Mouse && !_isInTouchSelectionMode)
             {
@@ -2219,7 +2493,7 @@ namespace Avalonia.Controls
                 return;
             }
 
-            using var _ = _imClient.BeginChange();
+            using var _ = BeginChange();
 
             var text = Text ?? string.Empty;
             var selectionStart = SelectionStart;
@@ -2436,7 +2710,7 @@ namespace Avalonia.Controls
         /// </summary>
         public void SelectAll()
         {
-            using var _ = _imClient.BeginChange();
+            using var _ = BeginChange();
 
             SetCurrentValue(SelectionStartProperty, 0);
             SetCurrentValue(SelectionEndProperty, Text?.Length ?? 0);
@@ -2455,7 +2729,7 @@ namespace Avalonia.Controls
             if (IsReadOnly)
                 return true;
 
-            using var _ = _imClient.BeginChange();
+            using var _ = BeginChange();
 
             var (start, end) = GetSelectionRange();
 
@@ -2467,7 +2741,7 @@ namespace Avalonia.Controls
                 textBuilder.Append(text);
                 textBuilder.Remove(start, end - start);
 
-                SetTextFromEdit(StringBuilderCache.GetStringAndRelease(textBuilder));
+                SetTextFromEdit(StringBuilderCache.GetStringAndRelease(textBuilder), start);
 
                 _presenter?.MoveCaretToTextPosition(start);
 
@@ -2523,7 +2797,19 @@ namespace Avalonia.Controls
             return text.Substring(start, end - start);
         }
 
-        internal void SetTextFromEdit(string? value) => SetTextCore(value, TextMutationKind.Edit);
+        internal void SetTextFromEdit(string? value, int? editStart = null)
+        {
+            _editStart = editStart;
+
+            try
+            {
+                SetTextCore(value, TextMutationKind.Edit);
+            }
+            finally
+            {
+                _editStart = null;
+            }
+        }
 
         internal void SetTextFromInternalSynchronization(string? value) =>
             SetTextCore(value, TextMutationKind.InternalSynchronization);
@@ -2603,7 +2889,7 @@ namespace Avalonia.Controls
             var text = Text ?? string.Empty;
             var selectionStart = CaretIndex;
 
-            using var _ = _imClient.BeginChange();
+            using var _ = BeginChange();
 
             MoveHorizontal(-1, true, false, false);
 
@@ -2624,7 +2910,7 @@ namespace Avalonia.Controls
                 return;
             }
 
-            using var _ = _imClient.BeginChange();
+            using var _ = BeginChange();
 
             SetCurrentValue(SelectionStartProperty, CaretIndex);
 
@@ -2649,6 +2935,8 @@ namespace Avalonia.Controls
             get => new UndoRedoState(Text, CaretIndex);
             set
             {
+                using var _ = BeginChange();
+
                 SetCurrentValue(TextProperty, value.Text);
                 SetCurrentValue(CaretIndexProperty, value.CaretPosition);
                 ClearSelection();
