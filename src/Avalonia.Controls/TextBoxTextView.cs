@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Input.TextInput;
@@ -12,7 +13,7 @@ namespace Avalonia.Controls
     /// The view of a <see cref="TextBox"/> that the automation peer and the accessibility text providers read.
     /// Its document holds the text as drawn, so a masked password stays hidden.
     /// </summary>
-    internal sealed class TextBoxTextView : IAccessibleText
+    internal sealed class TextBoxTextView : IAccessibleText, IAccessibleTextViewport
     {
         private readonly TextBox _textBox;
         private readonly StringTextStore _store;
@@ -83,13 +84,20 @@ namespace Avalonia.Controls
             LogicalDirection gravity)
         {
             var index = 0;
+            var last = lines.Count - 1;
 
-            while (index + 1 < lines.Count &&
-                   (gravity == LogicalDirection.Forward
-                       ? lines[index + 1].Start <= offset
-                       : lines[index + 1].Start < offset))
+            while (index < last)
             {
-                index++;
+                var middle = index + (last - index + 1) / 2;
+
+                if (gravity == LogicalDirection.Forward ? lines[middle].Start <= offset : lines[middle].Start < offset)
+                {
+                    index = middle;
+                }
+                else
+                {
+                    last = middle - 1;
+                }
             }
 
             return index;
@@ -127,6 +135,8 @@ namespace Avalonia.Controls
             return _textBox.GetTextRangeBounds(start, end - start);
         }
 
+        public Rect? GetViewport() => _textBox.GetTextViewport();
+
         public ITextPointer? GetPositionFromPoint(Point point)
         {
             var offset = _textBox.GetOffsetFromTopLevelPoint(point);
@@ -152,7 +162,7 @@ namespace Avalonia.Controls
 
             var attributes = new Dictionary<TextAttribute, object?>
             {
-                [TextAttribute.FontFamily] = _textBox.FontFamily?.Name,
+                [TextAttribute.FontFamily] = GetFontFamilyName(),
                 [TextAttribute.FontSize] = _textBox.FontSize,
                 [TextAttribute.FontWeight] = _textBox.FontWeight,
                 [TextAttribute.FontStyle] = _textBox.FontStyle,
@@ -170,6 +180,18 @@ namespace Avalonia.Controls
             }
 
             return (attributes, _document.DocumentRange);
+        }
+
+        // The font the text is drawn with. FontFamily names what was asked for, which can be the "$Default"
+        // placeholder or a font that is not installed.
+        private string? GetFontFamilyName()
+        {
+            var typeface = new Typeface(
+                _textBox.FontFamily, _textBox.FontStyle, _textBox.FontWeight, _textBox.FontStretch);
+
+            return FontManager.Current.TryGetGlyphTypeface(typeface, out var glyphTypeface)
+                ? glyphTypeface.FamilyName
+                : _textBox.FontFamily?.Name;
         }
 
         private (int Anchor, int Active, int Caret) CurrentSelection()

@@ -1,20 +1,69 @@
-﻿using Avalonia.Automation.Provider;
+﻿using System;
+using System.Collections.Generic;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Input.TextInput;
 
 namespace Avalonia.Automation.Peers
 {
-    public class TextBoxAutomationPeer : ControlAutomationPeer, IValueProvider
+    public class TextBoxAutomationPeer : ControlAutomationPeer, IValueProvider, ITextProvider2
     {
+        private readonly TextBoxTextView _textView;
+
         public TextBoxAutomationPeer(TextBox owner)
             : base(owner)
         {
             Owner.PropertyChanged += OwnerPropertyChanged;
+
+            _textView = new TextBoxTextView(owner);
+            _textView.Document.TextChanged += (_, _) => RaiseTextChangedEvent();
+            _textView.SelectionChanged += (_, _) => RaiseTextSelectionChangedEvent();
         }
 
         public new TextBox Owner => (TextBox)base.Owner;
         public bool IsReadOnly => Owner.IsReadOnly;
         public string? Value => GetDisplayedText(Owner.Text, Owner.PasswordChar, Owner.RevealPassword);
         public void SetValue(string? value) => Owner.SetCurrentValue(TextBox.TextProperty, value);
+
+        public SupportedTextSelection SupportedTextSelection => SupportedTextSelection.Single;
+
+        public ITextRangeProvider DocumentRange
+            => AutomationTextRange.ForDocument(_textView);
+
+        public IReadOnlyList<ITextRangeProvider> GetSelection()
+        {
+            var selection = _textView.GetSelection();
+            return new ITextRangeProvider[] { new AutomationTextRange(_textView, selection.Start, selection.End) };
+        }
+
+        public ITextRangeProvider? RangeFromPoint(Point point)
+        {
+            var position = _textView.GetPositionFromPoint(point);
+            return position is null ? null : new AutomationTextRange(_textView, position, position);
+        }
+
+        public IReadOnlyList<ITextRangeProvider> GetVisibleRanges()
+        {
+            var visible = _textView.GetVisibleRange();
+            return visible is null
+                ? Array.Empty<ITextRangeProvider>()
+                : new ITextRangeProvider[] { new AutomationTextRange(_textView, visible.Start, visible.End) };
+        }
+
+        // A plain TextBox has uniform text with no embedded automation elements.
+        public ITextRangeProvider? RangeFromChild(AutomationPeer childElement) => null;
+
+        public ITextRangeProvider? GetCaretRange(out bool isActive)
+        {
+            isActive = HasKeyboardFocus();
+
+            var caret = _textView.GetCaret();
+            return new AutomationTextRange(_textView, caret.Start, caret.End);
+        }
+
+        // AT-SPI reads the control through IAccessibleText, which the view implements.
+        protected override object? GetProviderCore(Type providerType)
+            => providerType == typeof(IAccessibleText) ? _textView : base.GetProviderCore(providerType);
 
         protected override AutomationControlType GetAutomationControlTypeCore()
         {

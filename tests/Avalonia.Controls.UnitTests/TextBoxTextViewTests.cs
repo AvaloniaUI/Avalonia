@@ -1,9 +1,10 @@
-#nullable enable
-
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls.Presenters;
 using Avalonia.Harfbuzz;
@@ -1142,6 +1143,219 @@ namespace Avalonia.Controls.UnitTests
             textBox.Text = "abcd";
 
             Assert.Equal(1, count);
+        }
+
+        [Fact]
+        public void Moving_An_Empty_Range_Keeps_It_Empty()
+        {
+            var nav = CreateNavigation("abc");
+            var caret = new AutomationTextRange(nav, nav.Document.DocumentEnd, nav.Document.DocumentEnd);
+
+            Assert.Equal(0, caret.Move(TextUnit.Character, 1));
+            Assert.Equal((3, 3), Span(nav, caret));
+
+            Assert.Equal(-1, caret.Move(TextUnit.Character, -1));
+            Assert.Equal((2, 2), Span(nav, caret));
+
+            Assert.Equal(-2, caret.Move(TextUnit.Character, -5));
+            Assert.Equal((0, 0), Span(nav, caret));
+        }
+
+        [Theory]
+        [InlineData(int.MinValue, 0)]
+        [InlineData(int.MaxValue, 5)]
+        public void Ranges_Move_As_Far_As_Possible_For_Extreme_Counts(int count, int expected)
+        {
+            var nav = CreateNavigation("ab cd");
+            var expectedMoved = count < 0 ? -2 : 3;
+
+            var endpoint = new AutomationTextRange(nav, At(nav, 2), At(nav, 2));
+            Assert.Equal(expectedMoved, endpoint.MoveEndpointByUnit(TextRangeEndpoint.Start, TextUnit.Character, count));
+            Assert.Equal((Math.Min(expected, 5), count < 0 ? 2 : 5), Span(nav, endpoint));
+
+            var range = new AutomationTextRange(nav, At(nav, 2), At(nav, 3));
+            Assert.Equal(count < 0 ? -2 : 2, range.Move(TextUnit.Character, count));
+            Assert.Equal(count < 0 ? (0, 1) : (4, 5), Span(nav, range));
+        }
+
+        [Fact]
+        public void Large_Moves_Do_Not_Rescan_The_Text_For_Every_Unit()
+        {
+            const int lineCount = 1000;
+            var text = string.Concat(Enumerable.Repeat("aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjj\n", lineCount));
+            var nav = CreateNavigation(text);
+            var stopwatch = Stopwatch.StartNew();
+
+            var range = new AutomationTextRange(nav, nav.Document.DocumentEnd, nav.Document.DocumentEnd);
+            Assert.Equal(-text.Length, range.MoveEndpointByUnit(TextRangeEndpoint.Start, TextUnit.Character, -text.Length));
+            Assert.Equal((0, text.Length), Span(nav, range));
+
+            range = new AutomationTextRange(nav, nav.Document.DocumentStart, At(nav, 1));
+            Assert.Equal(text.Length - 1, range.Move(TextUnit.Character, text.Length));
+            Assert.Equal(1 - text.Length, range.Move(TextUnit.Character, -text.Length));
+
+            Assert.Equal(lineCount, range.Move(TextUnit.Paragraph, int.MaxValue));
+            Assert.Equal(lineCount, -new AutomationTextRange(nav, nav.Document.DocumentEnd, nav.Document.DocumentEnd)
+                .MoveEndpointByUnit(TextRangeEndpoint.Start, TextUnit.Paragraph, int.MinValue));
+
+            range = new AutomationTextRange(nav, nav.Document.DocumentStart, At(nav, 1));
+            Assert.Equal(lineCount * 10 - 1, range.Move(TextUnit.Word, int.MaxValue));
+
+            const int wordCount = 10000;
+            nav = CreateNavigation(string.Concat(Enumerable.Repeat("aaaa ", wordCount)));
+            range = new AutomationTextRange(nav, nav.Document.DocumentStart, At(nav, 1));
+            Assert.Equal(wordCount - 1, range.Move(TextUnit.Word, int.MaxValue));
+            Assert.Equal(1 - wordCount, range.Move(TextUnit.Word, int.MinValue));
+
+            // Takes about two seconds in a debug build; scanning from the start for every unit takes minutes.
+            Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(40), $"Took {stopwatch.Elapsed}.");
+        }
+
+        [Theory]
+        [InlineData(TextUnit.Line)]
+        [InlineData(TextUnit.Paragraph)]
+        public void Line_Ranges_Include_Their_Line_Break(TextUnit unit)
+        {
+            using var _ = UnitTestApplication.Start(LayoutServices);
+            var nav = new TextBoxTextView(CreateLaidOutTextBox("abc\r\n\ndef\n"));
+
+            var range = new AutomationTextRange(nav, At(nav, 1), At(nav, 1));
+            range.ExpandToEnclosingUnit(unit);
+            Assert.Equal((0, 5), Span(nav, range));
+
+            var twoLines = range.Clone();
+            Assert.Equal(1, twoLines.MoveEndpointByUnit(TextRangeEndpoint.End, unit, 1));
+            Assert.Equal("abc\r\n\n", twoLines.GetText(-1));
+
+            // Every line is visited once, including the blank one and the empty last one.
+            Assert.Equal(1, range.Move(unit, 1));
+            Assert.Equal((5, 6), Span(nav, range));
+            Assert.Equal(1, range.Move(unit, 1));
+            Assert.Equal((6, 10), Span(nav, range));
+            Assert.Equal(-2, range.Move(unit, -2));
+            Assert.Equal((0, 5), Span(nav, range));
+            Assert.Equal(3, range.Move(unit, 9));
+            Assert.Equal((10, 10), Span(nav, range));
+        }
+
+        [Fact]
+        public void Range_Rectangles_Cover_Only_Visible_Text()
+        {
+            using var _ = UnitTestApplication.Start(LayoutServices);
+
+            var text = string.Join("\n", Enumerable.Range(0, 100).Select(i => "line" + i.ToString("00")));
+            var textBox = CreateLaidOutTextBox(text, height: 60);
+            var nav = new TextBoxTextView(textBox);
+
+            Assert.NotEmpty(new AutomationTextRange(nav, At(nav, 0), At(nav, 6)).GetBoundingRectangles());
+            Assert.Empty(new AutomationTextRange(nav, At(nav, text.Length - 6), nav.Document.DocumentEnd).GetBoundingRectangles());
+
+            var viewport = new Rect(0, 0, 200, 60);
+            var all = new AutomationTextRange(nav, nav.Document.DocumentStart, nav.Document.DocumentEnd).GetBoundingRectangles();
+            Assert.InRange(all.Length, 1, 10);
+            Assert.All(all, x => Assert.Equal(x, x.Intersect(viewport)));
+        }
+
+        [Fact]
+        public void A_Held_Caret_Range_Stays_Empty_When_Text_Is_Typed_At_It()
+        {
+            var textBox = new TextBox { Text = "ab", CaretIndex = 2 };
+            var peer = (ITextProvider2)ControlAutomationPeer.CreatePeerForElement(textBox);
+            var caret = peer.GetCaretRange(out var _)!;
+            var selection = peer.GetSelection()[0];
+
+            Type(textBox, "c");
+
+            Assert.Equal(string.Empty, caret.GetText(-1));
+            Assert.Equal(string.Empty, selection.GetText(-1));
+            Assert.True(peer.GetCaretRange(out var _)!.CompareEndpoints(
+                TextRangeEndpoint.Start, caret, TextRangeEndpoint.Start) > 0);
+        }
+
+        [Fact]
+        public void The_Document_Range_Of_An_Empty_Text_Grows_With_The_Text()
+        {
+            var textBox = new TextBox();
+            var document = ((ITextProvider)ControlAutomationPeer.CreatePeerForElement(textBox)).DocumentRange;
+            var clone = document.Clone();
+
+            Type(textBox, "abc");
+
+            Assert.Equal("abc", document.GetText(-1));
+            Assert.Equal("abc", clone.GetText(-1));
+        }
+
+        [Theory]
+        [InlineData("$Default")]
+        [InlineData("Missing Font, $Default")]
+        public void The_Font_Attribute_Names_The_Font_That_Is_Drawn(string family)
+        {
+            using var _ = UnitTestApplication.Start(LayoutServices);
+            var nav = new TextBoxTextView(new TextBox { Text = "abc", FontFamily = new FontFamily(family) });
+
+            Assert.Equal("Inter", new AutomationTextRange(nav, nav.Document.DocumentStart, nav.Document.DocumentEnd)
+                .GetAttributeValue(TextAttribute.FontFamily, out var _));
+        }
+
+        [Theory]
+        [InlineData(0, 3, TextAttribute.FontSize, 10d, false)]
+        [InlineData(0, 6, TextAttribute.FontSize, null, true)]
+        [InlineData(0, 6, TextAttribute.IsReadOnly, false, false)]
+        [InlineData(0, 6, TextAttribute.StyleId, null, true)]
+        [InlineData(0, 3, TextAttribute.StyleId, null, false)]
+        [InlineData(0, 6, TextAttribute.Background, null, false)]
+        public void An_Attribute_Is_Mixed_Only_When_It_Varies_Across_The_Range(
+            int start, int end, TextAttribute attribute, object? expected, bool expectedMixed)
+        {
+            // The runs differ in font size and style, and agree on being editable.
+            var nav = WithTwoRuns(new TextBoxTextView(new TextBox { Text = "abcdef" }), 3,
+                new() { [TextAttribute.FontSize] = 10d, [TextAttribute.IsReadOnly] = false },
+                new()
+                {
+                    [TextAttribute.FontSize] = 20d,
+                    [TextAttribute.IsReadOnly] = false,
+                    [TextAttribute.StyleId] = TextStyleId.Heading1
+                });
+
+            var value = new AutomationTextRange(nav, At(nav, start), At(nav, end))
+                .GetAttributeValue(attribute, out var isMixed);
+
+            Assert.Equal(expected, value);
+            Assert.Equal(expectedMixed, isMixed);
+
+            static ITextPointer At(IAccessibleText nav, int offset)
+                => nav.Document.GetPosition(nav.Document.DocumentStart, TextUnit.Character, offset);
+        }
+
+        private static IAccessibleText WithTwoRuns(IAccessibleText nav, int boundary,
+            Dictionary<TextAttribute, object?> first, Dictionary<TextAttribute, object?> second)
+        {
+            var middle = nav.Document.GetPosition(nav.Document.DocumentStart, TextUnit.Character, boundary);
+            var text = new Mock<IAccessibleText>();
+            text.Setup(x => x.Document.DocumentStart).Returns(nav.Document.DocumentStart);
+            text.Setup(x => x.Document.DocumentEnd).Returns(nav.Document.DocumentEnd);
+            text.Setup(x => x.Document.TrackRange(It.IsAny<ITextRange>())).Returns<ITextRange>(nav.Document.TrackRange);
+            text.Setup(x => x.Document.GetRange(It.IsAny<ITextPointer>(), It.IsAny<ITextPointer>()))
+                .Returns<ITextPointer, ITextPointer>(nav.Document.GetRange);
+            text.Setup(x => x.Document.WithGravity(It.IsAny<ITextPointer>(), It.IsAny<LogicalDirection>()))
+                .Returns<ITextPointer, LogicalDirection>(nav.Document.WithGravity);
+            text.Setup(x => x.Document.GetPosition(It.IsAny<ITextPointer>(), It.IsAny<TextUnit>(), It.IsAny<int>()))
+                .Returns<ITextPointer, TextUnit, int>(nav.Document.GetPosition);
+            text.Setup(x => x.GetTextAttributes(It.IsAny<ITextPointer>()))
+                .Returns<ITextPointer>(position => position.CompareTo(middle) < 0
+                    ? (first, nav.Document.GetRange(nav.Document.DocumentStart, middle))
+                    : (second, nav.Document.GetRange(middle, nav.Document.DocumentEnd)));
+            return text.Object;
+        }
+
+        private static (int Start, int End) Span(IAccessibleText nav, ITextRangeProvider range)
+        {
+            // The text before an endpoint is as long as its offset.
+            var before = new AutomationTextRange(nav, nav.Document.DocumentStart, nav.Document.DocumentStart);
+            before.MoveEndpointByRange(TextRangeEndpoint.End, range, TextRangeEndpoint.Start);
+            var start = before.GetText(-1).Length;
+            before.MoveEndpointByRange(TextRangeEndpoint.End, range, TextRangeEndpoint.End);
+            return (start, before.GetText(-1).Length);
         }
 
         private static TestServices LayoutServices => TestServices.MockThreadingInterface.With(

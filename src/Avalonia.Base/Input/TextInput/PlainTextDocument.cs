@@ -82,22 +82,8 @@ namespace Avalonia.Input.TextInput
                 return GetPosition(offset, origin.Gravity);
             }
 
-            var forward = count > 0;
-            var text = GetText();
-
-            for (var remaining = Math.Abs((long)count); remaining > 0; remaining--)
-            {
-                var next = TextSegmentation.MoveByUnit(offset, unit, forward, text);
-
-                if (next == offset)
-                {
-                    break;
-                }
-
-                offset = next;
-            }
-
-            return GetPosition(offset, forward ? LogicalDirection.Forward : LogicalDirection.Backward);
+            offset = TextSegmentation.MoveByUnits(offset, unit, count, GetText());
+            return GetPosition(offset, count > 0 ? LogicalDirection.Forward : LogicalDirection.Backward);
         }
 
         /// <inheritdoc/>

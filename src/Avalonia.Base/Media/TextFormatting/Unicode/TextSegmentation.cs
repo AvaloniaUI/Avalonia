@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Avalonia.Input.TextInput;
 
 namespace Avalonia.Media.TextFormatting.Unicode
@@ -278,7 +279,8 @@ namespace Avalonia.Media.TextFormatting.Unicode
             }
         }
 
-        // UAX-29 word segmentation; enumerates from the document start, so O(offset).
+        // UAX-29 word segmentation, enumerated from the closest position before the offset that is a unit
+        // boundary whatever precedes it.
         // A word unit is the word together with its trailing spaces and tabs, the extent
         // both UIA ("word plus trailing whitespace") and AT-SPI define for the word unit, so
         // expanding inside a gap resolves to the preceding word and stepping stops once
@@ -292,57 +294,54 @@ namespace Avalonia.Media.TextFormatting.Unicode
             }
 
             var clamped = Math.Clamp(offset, 0, text.Length);
-            var units = new WordUnitEnumerator(text);
+            var origin = clamped;
+            while (origin > 0 && !IsCertainWordBoundary(origin, text))
+            {
+                origin--;
+            }
+
+            var units = new WordUnitEnumerator(text.Slice(origin));
             while (units.MoveNext(out var start, out var end))
             {
-                if (clamped < end)
+                if (clamped < origin + end)
                 {
-                    return (start, end);
+                    return (origin + start, origin + end);
                 }
             }
 
             return (text.Length, text.Length);
         }
 
+        // Whether a word unit starts here no matter what the text further back is. That holds after a line
+        // feed, and after a space or a character without a word break class (such as an ideograph) unless
+        // the next one attaches to it: no UAX-29 rule joins across such a pair or looks back past it.
+        private static bool IsCertainWordBoundary(int offset, ReadOnlySpan<char> text)
+        {
+            var previous = text[offset - 1];
+
+            if (previous == '\n')
+            {
+                return true;
+            }
+
+            if (offset == text.Length || text[offset] is ' ' or '\t' || char.IsSurrogate(previous))
+            {
+                return false;
+            }
+
+            return new Codepoint(previous).WordBreakClass is WordBreakClass.WSegSpace or WordBreakClass.Other &&
+                Codepoint.ReadAt(text, offset, out _).WordBreakClass is not (WordBreakClass.WSegSpace
+                    or WordBreakClass.Extend or WordBreakClass.Format or WordBreakClass.ZWJ);
+        }
+
         public static int WordBoundary(int offset, bool forward, ReadOnlySpan<char> text)
         {
             if (forward)
             {
-                if (offset >= text.Length)
-                {
-                    return text.Length;
-                }
-
-                var units = new WordUnitEnumerator(text);
-                while (units.MoveNext(out _, out var end))
-                {
-                    if (end > offset)
-                    {
-                        return end;
-                    }
-                }
-
-                return text.Length;
+                return offset < text.Length ? WordBounds(offset, text).End : text.Length;
             }
 
-            if (offset <= 0)
-            {
-                return 0;
-            }
-
-            var previous = 0;
-            var backward = new WordUnitEnumerator(text);
-            while (backward.MoveNext(out _, out var end))
-            {
-                if (end >= offset)
-                {
-                    break;
-                }
-
-                previous = end;
-            }
-
-            return previous;
+            return offset > 0 ? WordBounds(offset - 1, text).Start : 0;
         }
 
         // Enumerates word units over the UAX-29 segments: a word segment absorbs the
@@ -562,6 +561,123 @@ namespace Avalonia.Media.TextFormatting.Unicode
 
                 default:
                     return LineBoundary(offset, forward, text);
+            }
+        }
+
+        /// <summary>
+        /// Moves by <paramref name="count"/> units, with the result of that many <see cref="MoveByUnit"/>
+        /// calls. The text is segmented once per call, not once per unit.
+        /// </summary>
+        public static int MoveByUnits(int offset, TextUnit unit, int count, ReadOnlySpan<char> text)
+        {
+            var forward = count > 0;
+            var steps = Math.Abs((long)count);
+
+            if (steps > 1)
+            {
+                switch (unit)
+                {
+                    case TextUnit.Character when !forward:
+                        return MoveBackwardByGraphemes(offset, steps, text);
+
+                    case TextUnit.Word:
+                    case TextUnit.Line:
+                    case TextUnit.Paragraph:
+                        return MoveByBoundaries(offset, steps, forward, GetUnitEnds(unit, text), text.Length);
+                }
+            }
+
+            for (; steps > 0; steps--)
+            {
+                var next = MoveByUnit(offset, unit, forward, text);
+
+                if (next == offset)
+                {
+                    break;
+                }
+
+                offset = next;
+            }
+
+            return offset;
+        }
+
+        // Graphemes can only be enumerated forward. A line feed always ends one, so each line is enumerated
+        // on its own, going back from the offset.
+        private static int MoveBackwardByGraphemes(int offset, long steps, ReadOnlySpan<char> text)
+        {
+            while (steps > 0 && offset > 0)
+            {
+                var lineStart = text.Slice(0, offset - 1).LastIndexOf('\n') + 1;
+                var line = text.Slice(lineStart, offset - lineStart);
+
+                var length = 0L;
+                var counter = new GraphemeEnumerator(line);
+                while (counter.MoveNext(out _))
+                {
+                    length++;
+                }
+
+                if (length <= steps)
+                {
+                    steps -= length;
+                    offset = lineStart;
+                    continue;
+                }
+
+                var enumerator = new GraphemeEnumerator(line);
+                for (var remaining = length - steps; remaining > 0; remaining--)
+                {
+                    enumerator.MoveNext(out var grapheme);
+                    lineStart += grapheme.Length;
+                }
+
+                return lineStart;
+            }
+
+            return offset;
+        }
+
+        private static List<int> GetUnitEnds(TextUnit unit, ReadOnlySpan<char> text)
+        {
+            var ends = new List<int>();
+
+            if (unit == TextUnit.Word)
+            {
+                var words = new WordUnitEnumerator(text);
+                while (words.MoveNext(out _, out var end))
+                {
+                    ends.Add(end);
+                }
+
+                return ends;
+            }
+
+            var lineBreaks = new LineBreakEnumerator(text);
+            while (lineBreaks.MoveNext(out var lineBreak))
+            {
+                if (lineBreak.Required)
+                {
+                    ends.Add(lineBreak.PositionWrap);
+                }
+            }
+
+            return ends;
+        }
+
+        private static int MoveByBoundaries(int offset, long steps, bool forward, List<int> boundaries, int textLength)
+        {
+            var index = boundaries.BinarySearch(offset);
+
+            if (forward)
+            {
+                var target = (index < 0 ? ~index : index + 1) + steps - 1;
+                return target < boundaries.Count ? boundaries[(int)target] : textLength;
+            }
+            else
+            {
+                var target = (index < 0 ? ~index : index) - steps;
+                return target >= 0 ? boundaries[(int)target] : 0;
             }
         }
 

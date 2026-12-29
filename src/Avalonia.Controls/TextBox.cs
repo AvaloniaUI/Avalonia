@@ -1076,6 +1076,20 @@ namespace Avalonia.Controls
             return result.ToArray();
         }
 
+        // The part of the presenter that no ancestor clips away, in top-level coordinates, or null when
+        // nothing is visible.
+        internal Rect? GetTextViewport()
+        {
+            if (_presenter?.GetTransformedBounds() is not { } bounds)
+            {
+                return null;
+            }
+
+            var visible = bounds.Bounds.TransformToAABB(bounds.Transform).Intersect(bounds.Clip);
+
+            return visible.Width > 0 && visible.Height > 0 ? visible : null;
+        }
+
         // Nearest character offset for a point in top-level coordinates (the inverse of
         // GetTextRangeBounds), used by the automation text provider for hit-testing. Returns -1 when
         // there is no layout.
