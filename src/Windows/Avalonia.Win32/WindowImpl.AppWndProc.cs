@@ -161,6 +161,11 @@ namespace Avalonia.Win32
                             Imm32InputMethod.Current.ClearLanguageAndWindow();
                         }
 
+                        // The TSF association can outlive the IMM current window (it
+                        // tracks the last structured focus), so release it for this
+                        // window independently.
+                        TsfThreadManager.Existing?.NotifyWindowDestroyed(_hwnd);
+
                         // Cleanup render targets
                         (_glSurface as IDisposable)?.Dispose();
 
@@ -230,10 +235,22 @@ namespace Avalonia.Win32
                     return LoadIcon(requestIcon, requestDpi)?.Handle ?? default;
 
                 case WindowsMessage.WM_KEYDOWN:
+                    // The active text service gets first claim on the key; an eaten key must
+                    // not be dispatched, and its already-translated WM_CHAR is suppressed.
+                    if (TsfThreadManager.Existing?.FilterKeyMessage(_hwnd, message, wParam, lParam) == true)
+                    {
+                        _ignoreWmChar = true;
+                        return IntPtr.Zero;
+                    }
                     e = TryCreateKeyDownEventArgs(timestamp, wParam, lParam, false);
                     break;
 
                 case WindowsMessage.WM_SYSKEYDOWN:
+                    if (TsfThreadManager.Existing?.FilterKeyMessage(_hwnd, message, wParam, lParam) == true)
+                    {
+                        _ignoreWmChar = true;
+                        return IntPtr.Zero;
+                    }
                     e = TryCreateKeyDownEventArgs(timestamp, wParam, lParam, true);
                     break;
 
@@ -257,11 +274,21 @@ namespace Avalonia.Win32
                     }
 
                 case WindowsMessage.WM_KEYUP:
+                    if (TsfThreadManager.Existing?.FilterKeyMessage(_hwnd, message, wParam, lParam) == true)
+                    {
+                        _ignoreWmChar = false;
+                        return IntPtr.Zero;
+                    }
                     e = TryCreateRawKeyEventArgs(RawKeyEventType.KeyUp, timestamp, wParam, lParam, true);
                     _ignoreWmChar = false;
                     break;
 
                 case WindowsMessage.WM_SYSKEYUP:
+                    if (TsfThreadManager.Existing?.FilterKeyMessage(_hwnd, message, wParam, lParam) == true)
+                    {
+                        _ignoreWmChar = false;
+                        return IntPtr.Zero;
+                    }
                     e = TryCreateRawKeyEventArgs(RawKeyEventType.KeyUp, timestamp, wParam, lParam, false);
                     _ignoreWmChar = false;
                     break;
@@ -819,6 +846,7 @@ namespace Avalonia.Win32
                 case WindowsMessage.WM_MOVE:
                     {
                         PositionChanged?.Invoke(Position);
+                        TsfThreadManager.Existing?.NotifyLayoutChange(_hwnd);
                         return IntPtr.Zero;
                     }
 
@@ -1055,11 +1083,13 @@ namespace Avalonia.Win32
 
                     // Ctrl+Backspace is not an IME key, so the IME never offers reconversion for it. Drive it
                     // ourselves when the application has no use for the key and there is a selection the active
-                    // IME can reconvert.
+                    // IME can reconvert: through the TSF function provider when TSF owns the focus, through the
+                    // IMM reconvert-string path otherwise.
                     if (!e.Handled
                         && message == WindowsMessage.WM_KEYDOWN
                         && keyDownArgs is { Key: Key.Back, Modifiers: RawInputModifiers.Control }
-                        && Imm32InputMethod.Current.TryReconvert())
+                        && (TsfThreadManager.Existing?.TryReconvert() == true
+                            || Imm32InputMethod.Current.TryReconvert()))
                     {
                         _ignoreWmChar = true;
                         return IntPtr.Zero;

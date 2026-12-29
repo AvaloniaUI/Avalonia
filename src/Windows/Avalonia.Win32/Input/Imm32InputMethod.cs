@@ -8,6 +8,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Input.TextInput;
 using Avalonia.Logging;
 using Avalonia.Threading;
+using Avalonia.Win32.Input.Tsf;
 
 using static Avalonia.Win32.Interop.UnmanagedMethods;
 
@@ -40,6 +41,10 @@ namespace Avalonia.Win32.Input
         private int _reconversionOffset;
         private ITrackedTextRange? _pendingReconversion;
         private bool _isSensitive;
+        private TextInputContentType _contentType;
+
+        // The focused client is routed to the TSF text store instead of IMM.
+        private bool _tsfOwnsFocus;
         private int? _compositionCursorPosition;
 
         public TextInputMethodClient? Client { get; private set; }
@@ -104,7 +109,9 @@ namespace Avalonia.Win32.Input
 
             var langId = PRIMARYLANGID(LGID(HKL));
 
-            if (IsActive)
+            // Under TSF ownership the window deliberately has no IMM context, so a layout
+            // change must not re-associate one.
+            if (IsActive && !_tsfOwnsFocus)
             {
                 if (langId != _langId)
                 {
@@ -118,6 +125,12 @@ namespace Avalonia.Win32.Input
 
         public void ClearLanguageAndWindow()
         {
+            // The window is going away: release its TSF association (when one exists)
+            // alongside the IMM context.
+            TsfThreadManager.Existing?.NotifyWindowDestroyed(Hwnd);
+
+            _tsfOwnsFocus = false;
+
             DisableImm();
             ClearReconversion();
 
@@ -180,9 +193,34 @@ namespace Avalonia.Win32.Input
 
             Client = client;
 
+            // The focus router: with the experimental TSF integration active, a structured
+            // client is driven through the TSF text store and the window keeps no IMM
+            // context, so CUAS cannot deliver the same composition a second time through
+            // WM_IME_* messages. Every other client is routed to IMM, and so is one that
+            // TSF could not take.
+            var tsfOwnsFocus = false;
+
+            if (TsfThreadManager.Current is { } tsfManager)
+            {
+                // Published before TSF gets the focus, because the text service looks at the scope then.
+                // Any other client must not inherit the scope of a previous one (e.g. Password).
+                TsfInputScope.Apply(
+                    Hwnd, client is IStructuredTextInput ? _contentType : TextInputContentType.Normal);
+
+                tsfOwnsFocus = tsfManager.NotifyClient(Hwnd, _parent, client, _isSensitive);
+            }
+
+            _tsfOwnsFocus = tsfOwnsFocus;
+
             Dispatcher.UIThread.Post(() =>
             {
-                if (IsActive)
+                if (tsfOwnsFocus)
+                {
+                    // Completes any in-flight IMM composition (Reset inside) before the
+                    // context is dropped, then TSF alone drives this focus.
+                    DisableImm();
+                }
+                else if (IsActive)
                 {
                     EnableImm();
                 }
@@ -205,6 +243,12 @@ namespace Avalonia.Win32.Input
 
             if (!focused)
             {
+                return;
+            }
+
+            if (_tsfOwnsFocus)
+            {
+                TsfThreadManager.Existing?.NotifyLayoutChange(Hwnd);
                 return;
             }
 
@@ -290,6 +334,9 @@ namespace Avalonia.Win32.Input
             // IMM has no use for the options themselves, but the text of a sensitive field must not reach the IME.
             _isSensitive = options.IsSensitive ||
                 options.ContentType is TextInputContentType.Password or TextInputContentType.Pin;
+
+            // The options arrive before the client they belong to, so TSF gets them together with it.
+            _contentType = options.ContentType;
         }
 
         // Sink-gated diagnostics for the whole IMM conversation; enable the TextInput log
