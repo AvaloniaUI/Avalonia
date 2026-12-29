@@ -69,6 +69,8 @@ internal sealed class D3D11AngleWin32PlatformGraphics : IPlatformGraphics, IPlat
     private sealed class IdleFeature(AngleWin32EglDisplay display, IDXGIDevice3 device)
         : IPlatformGraphicsContextIdleFeature, IDisposable
     {
+        private IDXGIDevice3? _device = device;
+
         public static IdleFeature? TryCreate(AngleWin32EglDisplay display)
         {
             var egl = display.EglInterface;
@@ -94,11 +96,17 @@ internal sealed class D3D11AngleWin32PlatformGraphics : IPlatformGraphics, IPlat
         public void OnAllTargetsIdle()
         {
             using var guard = display.Lock();
-            if (!display.IsLost)
-                device.Trim();
+            if (_device != null && !display.IsLost)
+                _device.Trim();
         }
 
-        public void Dispose() => device.Dispose();
+        public void Dispose()
+        {
+            using var guard = display.Lock();
+            var current = _device;
+            _device = null;
+            current?.Dispose();
+        }
     }
 
     public IGlContext CreateContext(IEnumerable<GlVersion>? versions)

@@ -300,48 +300,61 @@ namespace Avalonia.Rendering.Composition.Server
                 if (target.IsWaitingForReadyRenderTarget && !target.IsWaitingForRenderLoopWakeup)
                     return true;
             
-            return ProcessGraphicsIdle();
-        }
-
-        // Let the render loop sleep unless a new batch requires another tick.
-        private bool ProcessGraphicsIdle()
-        {
-            if (!_graphicsIdleNotificationPending || _activeTargets.Count != 0)
-                return false;
-
-            if (RenderInterface.GpuContext is not { IsLost: false } context ||
-                context.TryGetFeature<IPlatformGraphicsContextIdleFeature>() is not { } idle)
-                return false;
-
-            if (_graphicsIdleTimer == null)
-            {
-                _graphicsIdleTimer = new DispatcherTimer(idle.IdleTimeout,
-                    DispatcherPriority.Background, _dispatcher, OnGraphicsIdleTimeout);
-                return false;
-            }
-
-            // A late wakeup from a cancelled timer must respect the current deadline.
-            if (_dispatcher.Now < _graphicsIdleTimer.DueTimeInMs)
-                return false;
-
-            CancelGraphicsIdleTimer();
-            // A batch may have arrived since ApplyPendingBatches. Commit the idle
-            // transition under the queue lock, but never hold it across a driver call.
-            lock (_batches)
-            {
-                if (_batches.Count != 0)
-                    return true;
-                _graphicsIdleNotificationPending = false;
-            }
-
-            idle.OnAllTargetsIdle();
+            ScheduleGraphicsIdleNotification();
             return false;
         }
 
-        private void OnGraphicsIdleTimeout(object? sender, EventArgs e)
+        private void ScheduleGraphicsIdleNotification()
         {
-            ((DispatcherTimer)sender!).Stop();
-            _renderLoop.Wakeup();
+            if (!_graphicsIdleNotificationPending || _activeTargets.Count != 0 || _graphicsIdleTimer != null)
+                return;
+
+            if (RenderInterface.GpuContext is not { IsLost: false } context ||
+                context.TryGetFeature<IPlatformGraphicsContextIdleFeature>() is not { } idle)
+            {
+                _graphicsIdleNotificationPending = false;
+                return;
+            }
+
+            // Bind this deadline to its original device, not the context current when it expires.
+            var timer = new DispatcherTimer(idle.IdleTimeout, DispatcherPriority.Background, _dispatcher);
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                ThreadPool.QueueUserWorkItem(_ => TryNotifyGraphicsIdle(timer, idle));
+            };
+            _graphicsIdleTimer = timer;
+            timer.Start();
+        }
+
+        private void TryNotifyGraphicsIdle(DispatcherTimer timer, IPlatformGraphicsContextIdleFeature idle)
+        {
+            try
+            {
+                // Serialize with rendering without waking the shared render loop.
+                lock (_lock)
+                {
+                    if (_graphicsIdleTimer != timer)
+                        return;
+                    _graphicsIdleTimer = null;
+
+                    // Submissions don't take the render lock. Never hold the queue lock
+                    // across a driver call.
+                    lock (_batches)
+                    {
+                        if (_batches.Count != 0)
+                            return;
+                        _graphicsIdleNotificationPending = false;
+                    }
+
+                    idle.OnAllTargetsIdle();
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.TryGet(LogEventLevel.Error, LogArea.Visual)
+                    ?.Log(this, "Graphics idle notification failed: {Error}", e);
+            }
         }
 
         private void CancelGraphicsIdleTimer()

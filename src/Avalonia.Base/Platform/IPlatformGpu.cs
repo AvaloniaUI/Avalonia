@@ -27,6 +27,9 @@ public interface IPlatformGraphicsReadyStateFeature
 internal interface IPlatformGraphicsContextIdleFeature
 {
     TimeSpan IdleTimeout { get; }
+
+    // Runs on the thread pool without a current context. Implementations must tolerate
+    // device loss and serialize with disposal, including callbacks arriving after disposal.
     void OnAllTargetsIdle();
 }
 
