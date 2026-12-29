@@ -24,6 +24,11 @@ public interface IPlatformGraphicsReadyStateFeature
     bool UsesContexts { get; }
 }
 
+internal interface IPlatformGraphicsContextIdleFeature
+{
+    void OnAllTargetsIdle();
+}
+
 [Unstable]
 public interface IPlatformGraphicsContext : IDisposable, IOptionalFeatureProvider
 {
