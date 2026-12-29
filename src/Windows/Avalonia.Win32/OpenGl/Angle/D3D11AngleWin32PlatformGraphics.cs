@@ -49,7 +49,7 @@ internal sealed class D3D11AngleWin32PlatformGraphics : IPlatformGraphics, IPlat
                 {
                     [typeof(IGlPlatformSurfaceRenderTargetFactory)] = _ => new AngleD3DTextureFeature(),
                     [typeof(IGlContextExternalObjectsFeature)] = context => new AngleExternalObjectsFeature(context),
-                    [typeof(IPlatformGraphicsContextIdleFeature)] = context => new IdleFeature(context, display.GetDirect3DDevice())
+                    [typeof(IPlatformGraphicsContextIdleFeature)] = _ => new IdleFeature(display)
                 }
             });
             success = true;
@@ -62,16 +62,22 @@ internal sealed class D3D11AngleWin32PlatformGraphics : IPlatformGraphics, IPlat
         }
     }
 
-    private sealed class IdleFeature(EglContext context, IntPtr device) : IPlatformGraphicsContextIdleFeature
+    private sealed class IdleFeature(AngleWin32EglDisplay display) : IPlatformGraphicsContextIdleFeature
     {
         public void OnAllTargetsIdle()
         {
-            using var guard = context.EnsureLocked();
-            var iid = MicroComRuntime.GetGuidFor(typeof(IDXGIDevice3));
-            if (Marshal.QueryInterface(device, in iid, out var ptr) >= 0)
+            using var guard = display.Lock();
+            if (display.IsLost || display.D3D11Device is not { } device)
+                return;
+
+            try
             {
-                using var dxgi = MicroComRuntime.CreateProxyFor<IDXGIDevice3>(ptr, true);
+                using var dxgi = device.QueryInterface<IDXGIDevice3>();
                 dxgi.Trim();
+            }
+            catch (COMException e) when (e.HResult == unchecked((int)0x80004002))
+            {
+                // E_NOINTERFACE: IDXGIDevice3 is unavailable before DXGI 1.3.
             }
         }
     }

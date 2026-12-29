@@ -31,6 +31,7 @@ namespace Avalonia.Rendering.Composition.Server
         public TimeSpan ServerNow { get; private set; }
         private readonly List<ServerCompositionTarget> _activeTargets = new();
         private bool _hadActiveTargets;
+        private DispatcherTimer? _graphicsIdleTimer;
         internal BatchStreamObjectPool<object?> BatchObjectPool;
         internal BatchStreamMemoryPool BatchMemoryPool;
         public CompositorPools Pools { get; } = new();
@@ -264,7 +265,10 @@ namespace Avalonia.Rendering.Composition.Server
             try
             {
                 if (!RenderInterface.IsReady)
+                {
+                    CancelGraphicsIdleTimer();
                     return true;
+                }
                 RenderInterface.EnsureValidBackendContext();
                 ExecuteServerJobs(_receivedJobQueue);
 
@@ -285,7 +289,10 @@ namespace Avalonia.Rendering.Composition.Server
             
             // Request a tick if we have active animations or if there are recent batches
             if (Animations.NeedNextTick || _ticksSinceLastCommit < CommitGraceTicks)
+            {
+                CancelGraphicsIdleTimer();
                 return true;
+            }
             
             // Request a tick if we had unready targets in the last tick, to check if they are ready next time
             // But skip targets that are waiting for a render loop wakeup from the platform
@@ -293,20 +300,49 @@ namespace Avalonia.Rendering.Composition.Server
                 if (target.IsWaitingForReadyRenderTarget && !target.IsWaitingForRenderLoopWakeup)
                     return true;
             
-            // Wait out the commit grace period so switching between windows doesn't evict driver caches.
-            if (_hadActiveTargets && _activeTargets.Count == 0)
+            if (_hadActiveTargets && _activeTargets.Count == 0 &&
+                RenderInterface.GpuContext is { IsLost: false } context &&
+                context.TryGetFeature<IPlatformGraphicsContextIdleFeature>() is { } idle)
             {
-                _hadActiveTargets = false;
-                if (RenderInterface.GpuContext is { IsLost: false } context)
-                    context.TryGetFeature<IPlatformGraphicsContextIdleFeature>()?.OnAllTargetsIdle();
+                // Let the render loop sleep immediately. The timer only requests a tick; even a
+                // late wakeup from a cancelled timer must respect the current idle deadline.
+                if (_graphicsIdleTimer == null)
+                    _graphicsIdleTimer = new DispatcherTimer(TimeSpan.FromSeconds(5),
+                        DispatcherPriority.Background, _dispatcher, OnGraphicsIdleTimeout);
+                else if (_dispatcher.Now >= _graphicsIdleTimer.DueTimeInMs)
+                {
+                    CancelGraphicsIdleTimer();
+                    // A batch may have arrived since ApplyPendingBatches. Commit the idle
+                    // transition under the queue lock, but never hold it across a driver call.
+                    lock (_batches)
+                    {
+                        if (_batches.Count != 0)
+                            return true;
+                        _hadActiveTargets = false;
+                    }
+                    idle.OnAllTargetsIdle();
+                }
             }
 
             // Otherwise there is no need to waste CPU cycles, tell the timer to pause
             return false;
         }
 
+        private void OnGraphicsIdleTimeout(object? sender, EventArgs e)
+        {
+            ((DispatcherTimer)sender!).Stop();
+            _renderLoop.Wakeup();
+        }
+
+        private void CancelGraphicsIdleTimer()
+        {
+            _graphicsIdleTimer?.Stop();
+            _graphicsIdleTimer = null;
+        }
+
         public void AddCompositionTarget(ServerCompositionTarget target)
         {
+            CancelGraphicsIdleTimer();
             _activeTargets.Add(target);
             _hadActiveTargets = true;
         }
