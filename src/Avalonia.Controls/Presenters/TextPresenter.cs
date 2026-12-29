@@ -408,6 +408,166 @@ namespace Avalonia.Controls.Presenters
         }
 
         /// <summary>
+        /// One rendered composition clause: offsets into <see cref="Text"/>, optional
+        /// explicit colors, and the underline the input method requested (None means
+        /// the default single underline; emphasized clauses draw thick).
+        /// </summary>
+        /// <param name="Start">The clause start offset into <see cref="Text"/>.</param>
+        /// <param name="End">The clause end offset into <see cref="Text"/>.</param>
+        /// <param name="Foreground">An explicit text and underline color, or null for the text's own.</param>
+        /// <param name="Background">An explicit background, or null for none.</param>
+        /// <param name="Underline">The requested underline style.</param>
+        /// <param name="Emphasized">Whether the clause is the conversion target and draws thick.</param>
+        internal readonly record struct CompositionHighlight(
+            int Start,
+            int End,
+            Color? Foreground,
+            Color? Background,
+            Avalonia.Input.TextInput.TextInputUnderline Underline,
+            bool Emphasized);
+
+        private IReadOnlyList<CompositionHighlight>? _compositionHighlights;
+
+        /// <summary>
+        /// Sets the clause highlights rendered over the in-document composition, or null
+        /// to clear. The composition region always renders decorated; the hosting client
+        /// supplies the resolved offsets.
+        /// </summary>
+        internal void SetCompositionRegion(IReadOnlyList<CompositionHighlight>? highlights)
+        {
+            var hadForeground = HasForeground(_compositionHighlights);
+            _compositionHighlights = highlights is { Count: > 0 } ? highlights : null;
+
+            if (hadForeground || HasForeground(_compositionHighlights))
+            {
+                // The text color is part of the layout.
+                InvalidateTextLayout();
+            }
+            else
+            {
+                InvalidateVisual();
+            }
+
+            static bool HasForeground(IReadOnlyList<CompositionHighlight>? highlights)
+            {
+                if (highlights is not null)
+                {
+                    foreach (var highlight in highlights)
+                    {
+                        if (highlight.Foreground is not null)
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            }
+        }
+
+        // The text colors of the selection and the composition clauses as ordered spans that do not overlap.
+        // Selected text keeps the selection's color, or it could be unreadable on the selection's background.
+        private IReadOnlyList<ValueSpan<TextRunProperties>>? CreateForegroundOverrides(
+            Typeface typeface, int selectionStart, int selectionLength, int textLength)
+        {
+            List<ValueSpan<TextRunProperties>>? result = null;
+            var selectionEnd = selectionStart;
+
+            if (ShowSelectionHighlight && selectionLength > 0 && SelectionForegroundBrush is { } selectionForeground)
+            {
+                selectionEnd = selectionStart + selectionLength;
+                Add(selectionStart, selectionEnd, selectionForeground);
+            }
+
+            if (_compositionHighlights is { } highlights)
+            {
+                foreach (var highlight in highlights)
+                {
+                    if (highlight.Foreground is not { } color)
+                    {
+                        continue;
+                    }
+
+                    var brush = new ImmutableSolidColorBrush(color);
+
+                    // The highlights can be older than the text while a change is being applied.
+                    var end = Math.Min(highlight.End, textLength);
+
+                    if (selectionStart == selectionEnd)
+                    {
+                        Add(highlight.Start, end, brush);
+                    }
+                    else
+                    {
+                        Add(highlight.Start, Math.Min(end, selectionStart), brush);
+                        Add(Math.Max(highlight.Start, selectionEnd), end, brush);
+                    }
+                }
+            }
+
+            result?.Sort(static (a, b) => a.Start.CompareTo(b.Start));
+
+            return result;
+
+            void Add(int start, int end, IBrush brush)
+            {
+                if (start < end)
+                {
+                    (result ??= new()).Add(new ValueSpan<TextRunProperties>(start, end - start,
+                        new GenericTextRunProperties(
+                            typeface,
+                            FontSize,
+                            foregroundBrush: brush,
+                            fontFeatures: FontFeatures)));
+                }
+            }
+        }
+
+        // One wave every four pixels, between y - 1 and y + 1.
+        private static StreamGeometry CreateWavyLine(double left, double right, double y)
+        {
+            var geometry = new StreamGeometry();
+
+            using (var context = geometry.Open())
+            {
+                context.BeginFigure(new Point(left, y), false);
+
+                var up = true;
+                for (var x = left; x < right; x += 2)
+                {
+                    // The curve reaches half the height of its control point.
+                    var end = Math.Min(x + 2, right);
+                    context.QuadraticBezierTo(new Point((x + end) / 2, up ? y - 2 : y + 2), new Point(end, y));
+                    up = !up;
+                }
+
+                context.EndFigure(false);
+            }
+
+            return geometry;
+        }
+
+        private ImmutablePen CreateCompositionUnderlinePen(in CompositionHighlight highlight)
+        {
+            var foreground = highlight.Foreground is { } color
+                ? new ImmutableSolidColorBrush(color)
+                : Foreground?.ToImmutable() ?? new ImmutableSolidColorBrush(Colors.Black);
+
+            var thickness = highlight.Emphasized || highlight.Underline == Avalonia.Input.TextInput.TextInputUnderline.Thick
+                ? 2.0
+                : 1.0;
+
+            ImmutableDashStyle? dashStyle = highlight.Underline switch
+            {
+                Avalonia.Input.TextInput.TextInputUnderline.Dotted => new ImmutableDashStyle(new[] { 1.0, 2.0 }, 0),
+                Avalonia.Input.TextInput.TextInputUnderline.Dashed => new ImmutableDashStyle(new[] { 3.0, 3.0 }, 0),
+                _ => null,
+            };
+
+            return new ImmutablePen(foreground, thickness, dashStyle);
+        }
+
+        /// <summary>
         /// Renders the <see cref="TextPresenter"/> to a drawing context.
         /// </summary>
         /// <param name="context">The drawing context.</param>
@@ -461,6 +621,25 @@ namespace Avalonia.Controls.Presenters
                 }
             }
 
+            // Clause backgrounds fill before the text so an opaque IME background stays behind it.
+            if (_compositionHighlights is { } highlights)
+            {
+                foreach (var highlight in highlights)
+                {
+                    if (highlight.Background is not { } backgroundColor)
+                    {
+                        continue;
+                    }
+
+                    var highlightBrush = new ImmutableSolidColorBrush(backgroundColor);
+
+                    foreach (var rect in TextLayout.HitTestTextRange(highlight.Start, highlight.End - highlight.Start))
+                    {
+                        context.FillRectangle(highlightBrush, PixelRect.FromRect(rect, 1).ToRect(1));
+                    }
+                }
+            }
+
             if (VisualRoot is Visual root)
             {
                 var offset = this.TranslatePoint(Bounds.Position, root);
@@ -472,6 +651,29 @@ namespace Avalonia.Controls.Presenters
             }
 
             RenderInternal(context);
+
+            // Composition underlines draw over the text so the in-document composition is
+            // always visibly marked, clause by clause when the IME supplied decorations.
+            if (_compositionHighlights is { } underlines)
+            {
+                foreach (var highlight in underlines)
+                {
+                    var pen = CreateCompositionUnderlinePen(highlight);
+
+                    foreach (var rect in TextLayout.HitTestTextRange(highlight.Start, highlight.End - highlight.Start))
+                    {
+                        if (highlight.Underline == Avalonia.Input.TextInput.TextInputUnderline.Wavy)
+                        {
+                            context.DrawGeometry(null, pen,
+                                CreateWavyLine(rect.Left, rect.Right, Math.Round(rect.Bottom) - 1 - pen.Thickness / 2));
+                            continue;
+                        }
+
+                        var y = Math.Round(rect.Bottom) - pen.Thickness / 2;
+                        context.DrawLine(pen, new Point(rect.Left, y), new Point(rect.Right, y));
+                    }
+                }
+            }
 
             if ((selectionStart != selectionEnd || !_caretBlink))
             {
@@ -616,18 +818,7 @@ namespace Avalonia.Controls.Presenters
             }
             else
             {
-                if (ShowSelectionHighlight && length > 0 && SelectionForegroundBrush != null)
-                {
-                    textStyleOverrides = new[]
-                    {
-                        new ValueSpan<TextRunProperties>(start, length,
-                        new GenericTextRunProperties(
-                            typeface,
-                            FontSize,
-                            foregroundBrush: SelectionForegroundBrush,
-                            fontFeatures: FontFeatures))
-                    };
-                }
+                textStyleOverrides = CreateForegroundOverrides(typeface, start, length, text?.Length ?? 0);
             }
 
             if (PasswordChar != default(char) && !RevealPassword)

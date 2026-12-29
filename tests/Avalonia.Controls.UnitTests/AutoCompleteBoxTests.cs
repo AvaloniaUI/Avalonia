@@ -15,6 +15,7 @@ using System.Runtime.CompilerServices;
 using Avalonia.Headless;
 using Avalonia.Harfbuzz;
 using Avalonia.Input;
+using Avalonia.Input.TextInput;
 using Avalonia.Platform;
 using Moq;
 
@@ -143,6 +144,50 @@ namespace Avalonia.Controls.UnitTests
                 Assert.True(control.IsDropDownOpen);
                 Assert.True(Math.Abs(textbox.SelectionEnd - textbox.SelectionStart) > 2);
             });
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("ac")]
+        public void Text_Completion_Waits_For_The_End_Of_A_Composition(string? result)
+        {
+            using var app = UnitTestApplication.Start(TestServices.FocusableWindow);
+
+            var control = new AutoCompleteBox
+            {
+                ItemsSource = new[] { "accept", "banana" },
+                FilterMode = AutoCompleteFilterMode.StartsWith,
+                IsTextCompletionEnabled = true,
+                Width = 200
+            };
+
+            var window = new Window { Content = control };
+            window.Show();
+            Dispatcher.UIThread.RunJobs(null, TestContext.Current.CancellationToken);
+
+            var textbox = GetTextBox(control);
+            Assert.True(textbox.Focus());
+
+            var args = new TextInputMethodClientRequestedEventArgs
+            {
+                RoutedEvent = InputElement.TextInputMethodClientRequestedEvent
+            };
+            textbox.RaiseEvent(args);
+            var client = (IStructuredTextInput)args.Client!;
+
+            client.SetCompositionText("a", 1);
+            Dispatcher.UIThread.RunJobs(null, TestContext.Current.CancellationToken);
+            client.SetCompositionText("ac", 2);
+            Dispatcher.UIThread.RunJobs(null, TestContext.Current.CancellationToken);
+
+            Assert.Equal("ac", textbox.Text);
+            Assert.NotNull(client.CompositionRange);
+
+            client.CommitComposition(result);
+            Dispatcher.UIThread.RunJobs(null, TestContext.Current.CancellationToken);
+
+            Assert.Equal("accept", textbox.Text);
+            Assert.Equal((2, 6), (textbox.SelectionStart, textbox.SelectionEnd));
         }
 
         [Fact]

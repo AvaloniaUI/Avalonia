@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reactive.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -13,6 +14,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Input.TextInput;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.UnitTests;
@@ -2456,17 +2458,19 @@ namespace Avalonia.Controls.UnitTests
             topLevel.ApplyTemplate();
             topLevel.LayoutManager.ExecuteInitialLayoutPass();
 
-            var client = GetInputMethodClient(textBox);
             var presenter = textBox.FindDescendantOfType<TextPresenter>();
             Assert.NotNull(presenter);
 
             // A CaretBoundsChanged subscriber may synchronously invalidate the text layout
             // (the IME candidate window or a caret-following overlay forcing a layout pass
             // does exactly that). The preedit update must still complete against the layout
-            // it computed with instead of dereferencing the reentrantly cleared field.
+            // it computed with instead of dereferencing the reentrantly cleared field. The
+            // TextBox composes in its document, so the presenter's preedit overlay is driven
+            // directly here.
             presenter.CaretBoundsChanged += (_, _) => presenter.HideCaret();
 
-            client.SetPreeditText("かん", 2);
+            presenter.SetCurrentValue(TextPresenter.PreeditTextCursorPositionProperty, 2);
+            presenter.SetCurrentValue(TextPresenter.PreeditTextProperty, "かん");
 
             Assert.Equal("かん", presenter.PreeditText);
         }
@@ -2837,6 +2841,791 @@ namespace Avalonia.Controls.UnitTests
             return TestServices.StyledWindow.With(
                 windowingPlatform: new MockWindowingPlatform(() => windowImpl.Object));
         }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_Can_Read_Document_Range()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "Line1\nLine2", CaretIndex = 0 };
+            textBox.ApplyTemplate();
+
+            var structured = GetStructured(textBox);
+
+            Assert.Equal(0, ImeOffset(structured, structured.Document.DocumentStart));
+            Assert.Equal(textBox.Text!.Length, ImeOffset(structured, structured.Document.DocumentEnd));
+            Assert.Equal(textBox.Text, structured.Document.GetText(structured.Document.DocumentRange));
+
+            var backward = structured.Document.GetLinearScope(structured.Document.DocumentStart).GetPosition(2, LogicalDirection.Backward);
+            Assert.Equal(2, ImeOffset(structured, backward));
+            Assert.Equal(LogicalDirection.Backward, backward.Gravity);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_Composition_Mutates_Text_And_Commits()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "Hello", CaretIndex = 5 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            structured.SetCompositionText("!", 1);
+
+            Assert.Equal("Hello!", textBox.Text);
+            Assert.NotNull(structured.CompositionRange);
+            Assert.Equal((5, 6), ImeSpan(structured, structured.CompositionRange!));
+
+            structured.CommitComposition(null);
+
+            Assert.Null(structured.CompositionRange);
+            Assert.Equal("Hello!", textBox.Text);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_Commit_With_A_Result_Replaces_The_Composition_Once()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "x", CaretIndex = 1 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            structured.SetCompositionText("かな", 2);
+
+            var changes = 0;
+            structured.Document.TextChanged += (_, _) => changes++;
+
+            structured.CommitComposition("仮名");
+
+            Assert.Equal("x仮名", textBox.Text);
+            Assert.Equal(1, changes);
+            Assert.Equal(3, textBox.CaretIndex);
+            Assert.Null(structured.CompositionRange);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_Commit_Without_A_Composition_Inserts_At_The_Selection()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "abcd", SelectionStart = 1, SelectionEnd = 3 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            structured.CommitComposition("X");
+
+            Assert.Equal("aXd", textBox.Text);
+            Assert.Equal(2, textBox.CaretIndex);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_ReplaceText_Replaces_Selection()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "abcde", SelectionStart = 1, SelectionEnd = 4 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            var selection = structured.GetSelection();
+            structured.ReplaceText(structured.Document.GetRange(selection.Start, selection.End), "ZZ");
+
+            Assert.Equal("aZZe", textBox.Text);
+            Assert.Equal(3, textBox.SelectionStart);
+            Assert.Equal(3, textBox.SelectionEnd);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_ReplaceText_Raises_TextChanged()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "abc", CaretIndex = 3 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            var eventCount = 0;
+            structured.Document.TextChanged += (_, _) => eventCount++;
+
+            var end = structured.Document.DocumentEnd;
+            structured.ReplaceText(structured.Document.GetRange(end, end), "!");
+
+            Assert.Equal("abc!", textBox.Text);
+            Assert.Equal(1, eventCount);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_Edits_Follow_The_Input_Rules()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "ab", CaretIndex = 2, MaxLength = 4 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            // As with typed text, input stops at a line break when the box does not accept returns.
+            structured.SetCompositionText("x\nyz", 4);
+            Assert.Equal("abx", textBox.Text);
+
+            // And it is cut to fit MaxLength.
+            structured.SetCompositionText("xyz", 3);
+            Assert.Equal("abxy", textBox.Text);
+
+            structured.CommitComposition(null);
+            textBox.IsReadOnly = true;
+
+            structured.SetCompositionText("q", 1);
+            structured.ReplaceText(structured.Document.DocumentRange, "gone");
+            structured.CommitComposition("r");
+
+            Assert.Equal("abxy", textBox.Text);
+            Assert.Null(structured.CompositionRange);
+            Assert.True(structured.IsReadOnly);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_Reports_ReadOnly_Changes()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "ab" };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            var changes = 0;
+            structured.IsReadOnlyChanged += (_, _) => changes++;
+
+            Assert.False(structured.IsReadOnly);
+            textBox.IsReadOnly = true;
+
+            Assert.True(structured.IsReadOnly);
+            Assert.Equal(1, changes);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_A_Composition_Undoes_As_One_Step()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "", CaretIndex = 0 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            // Text typed earlier stays undoable once a composition has been committed after it.
+            textBox.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "a" });
+
+            structured.SetCompositionText("k", 1);
+            structured.SetCompositionText("か", 1);
+            structured.SetCompositionText("かn", 2);
+            structured.CommitComposition("かん");
+            Assert.Equal("aかん", textBox.Text);
+
+            textBox.Undo();
+            Assert.Equal("a", textBox.Text);
+
+            textBox.Undo();
+            Assert.Equal(string.Empty, textBox.Text);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_A_First_Composition_Undoes_As_One_Step()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            // Setting Text clears the history, so the composition is the first edit to be recorded.
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "ab", CaretIndex = 2 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            structured.SetCompositionText("k", 1);
+            structured.SetCompositionText("か", 1);
+            structured.SetCompositionText("かn", 2);
+            structured.CommitComposition("かん");
+            Assert.Equal("abかん", textBox.Text);
+
+            textBox.Undo();
+            Assert.Equal("ab", textBox.Text);
+
+            // A cancelled first composition leaves nothing to undo.
+            textBox.Text = "ab";
+            textBox.CaretIndex = 1;
+            structured.SetCompositionText("か", 1);
+            structured.SetCompositionText(null, 0);
+            Assert.Equal("ab", textBox.Text);
+
+            textBox.Undo();
+            Assert.Equal("ab", textBox.Text);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_Commit_Collapses_A_Clause_Selection()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "x", CaretIndex = 1 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            // An input method selects the clause it converts, here the last one, so the selection's active
+            // end already sits where the commit puts the caret.
+            structured.SetCompositionText("漢字を書く", 3);
+            var scope = structured.Document.GetLinearScope(structured.Document.DocumentStart);
+            structured.SetSelection(new TextSelectionRange(scope.GetPosition(4, LogicalDirection.Forward),
+                scope.GetPosition(6, LogicalDirection.Forward)));
+            Assert.Equal((4, 6), (textBox.SelectionStart, textBox.SelectionEnd));
+
+            structured.CommitComposition("漢字を書く");
+
+            Assert.Equal("x漢字を書く", textBox.Text);
+            Assert.Equal(6, textBox.CaretIndex);
+            Assert.Equal((6, 6), (textBox.SelectionStart, textBox.SelectionEnd));
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_Cancelling_Restores_What_The_Composition_Replaced()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "a word here", CaretIndex = 0 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            // Reconversion makes committed text the composition; cancelling must give it back, not delete it.
+            structured.CompositionRange = structured.Document.GetLinearScope(structured.Document.DocumentStart).GetRange(2, 4);
+            structured.SetCompositionText("ワード", 3);
+            Assert.Equal("a ワード here", textBox.Text);
+
+            structured.SetCompositionText(null, 0);
+
+            Assert.Equal("a word here", textBox.Text);
+            Assert.Null(structured.CompositionRange);
+
+            // A fresh composition that is cancelled leaves nothing behind.
+            textBox.CaretIndex = 0;
+            structured.SetCompositionText("x", 1);
+            structured.SetCompositionText(null, 0);
+            Assert.Equal("a word here", textBox.Text);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_The_Composition_Follows_Edits_Before_It()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "ab", CaretIndex = 2 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            structured.SetCompositionText("cd", 2);
+            Assert.Equal((2, 4), ImeSpan(structured, structured.CompositionRange!));
+
+            // The composition grows with each update and keeps covering exactly its own text.
+            structured.SetCompositionText("cde", 3);
+            Assert.Equal((2, 5), ImeSpan(structured, structured.CompositionRange!));
+            Assert.Equal("cde", structured.Document.GetText(structured.CompositionRange!));
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_An_Outside_Edit_Ends_The_Composition()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "ab", CaretIndex = 2 };
+            textBox.ApplyTemplate();
+            var client = GetInputMethodClient(textBox);
+            var structured = (IStructuredTextInput)client;
+
+            var resets = 0;
+            client.ResetRequested += (_, _) => resets++;
+
+            structured.SetCompositionText("cd", 2);
+            textBox.Text = "replaced";
+
+            Assert.Null(structured.CompositionRange);
+            Assert.Equal(1, resets);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_SetCompositionText_Raises_CompositionChanged()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "text", CaretIndex = 4 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            var eventCount = 0;
+            structured.CompositionChanged += (_, _) => eventCount++;
+
+            structured.SetCompositionText("!", 1);
+            structured.CommitComposition(null);
+
+            Assert.Equal("text!", textBox.Text);
+            Assert.Equal(2, eventCount);
+            Assert.Null(structured.CompositionRange);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_ReplaceText_Raises_One_CaretPositionChanged()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "abc", CaretIndex = 3 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            var eventCount = 0;
+            structured.SelectionChanged += (_, _) => eventCount++;
+
+            var end = structured.Document.DocumentEnd;
+            structured.ReplaceText(structured.Document.GetRange(end, end), "!");
+
+            Assert.Equal("abc!", textBox.Text);
+            Assert.Equal(1, eventCount);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_Selection_Keeps_Its_Direction()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "abcdef", CaretIndex = 6 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            var eventCount = 0;
+            structured.SelectionChanged += (_, _) => eventCount++;
+
+            var scope = structured.Document.GetLinearScope(structured.Document.DocumentStart);
+            structured.SetSelection(new TextSelectionRange(scope.GetPosition(4, LogicalDirection.Forward), scope.GetPosition(1, LogicalDirection.Forward)));
+
+            Assert.Equal(4, textBox.SelectionStart);
+            Assert.Equal(1, textBox.SelectionEnd);
+            Assert.Equal(1, textBox.CaretIndex);
+            Assert.True(structured.GetSelection().IsReversed);
+            Assert.Equal(1, eventCount);
+        }
+
+        [Fact]
+        public void InputMethodClient_StructuredTextInput_Character_Hit_Covers_A_Whole_Character()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "\U0001F600" };
+
+            var impl = CreateMockTopLevelImpl();
+            var topLevel = new TestTopLevel(impl.Object) { Template = CreateTopLevelTemplate() };
+            topLevel.Content = textBox;
+            topLevel.ApplyTemplate();
+            topLevel.LayoutManager.ExecuteInitialLayoutPass();
+            textBox.Focus();
+            var structured = GetStructured(textBox);
+
+            var rect = structured.GetFirstRectForRange(structured.Document.DocumentRange);
+            var hit = structured.GetCharacterRangeAtPoint(new Point(rect.X + 1, rect.Center.Y));
+
+            Assert.NotNull(hit);
+            Assert.Equal((0, 2), ImeSpan(structured, hit!));
+
+            // The trailing half still belongs to the character under the point.
+            textBox.Text = "ab";
+            topLevel.LayoutManager.ExecuteLayoutPass();
+            rect = structured.GetFirstRectForRange(structured.Document.GetLinearScope(structured.Document.DocumentStart).GetRange(0, 1));
+            hit = structured.GetCharacterRangeAtPoint(new Point(rect.X + rect.Width * 0.75, rect.Center.Y));
+
+            Assert.Equal((0, 1), ImeSpan(structured, hit!));
+        }
+
+        [Fact]
+        public void Text_Input_During_A_Composition_Replaces_It()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "ab", CaretIndex = 2 };
+            textBox.ApplyTemplate();
+            var client = GetInputMethodClient(textBox);
+
+            // Some input methods deliver the result as typed text before they clear the preedit.
+            client.SetPreeditText("zhong", 5);
+            RaiseTextInput(textBox, "中");
+            client.SetPreeditText(null, null);
+
+            Assert.Equal("ab中", textBox.Text);
+            Assert.Equal(3, textBox.CaretIndex);
+
+            textBox.Undo();
+            Assert.Equal("ab", textBox.Text);
+        }
+
+        [Fact]
+        public void Text_Input_Does_Not_Replace_Committed_Text_Marked_As_The_Composition()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "word", CaretIndex = 4 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            structured.CompositionRange = structured.Document.DocumentRange;
+            RaiseTextInput(textBox, "s");
+
+            Assert.Equal("words", textBox.Text);
+            Assert.Null(structured.CompositionRange);
+        }
+
+        [Theory]
+        [InlineData(1, 4)]
+        [InlineData(4, 1)]
+        public void Cancelling_A_Composition_Restores_The_Selection_It_Replaced(int anchor, int active)
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "afoob" };
+            textBox.ApplyTemplate();
+            textBox.SelectionStart = anchor;
+            textBox.SelectionEnd = active;
+            var client = GetInputMethodClient(textBox);
+
+            client.SetPreeditText("x", 1);
+            client.SetPreeditText(null, null);
+
+            Assert.Equal("afoob", textBox.Text);
+            Assert.Equal((anchor, active), (textBox.SelectionStart, textBox.SelectionEnd));
+
+            // A backend that clears the preedit and then types the result replaces the selection.
+            client.SetPreeditText("x", 1);
+            client.SetPreeditText(null, null);
+            RaiseTextInput(textBox, "y");
+
+            Assert.Equal("ayb", textBox.Text);
+        }
+
+        [Fact]
+        public void The_Surrounding_Text_Leaves_Out_The_Composition()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "afoob" };
+            textBox.ApplyTemplate();
+            textBox.SelectionStart = 1;
+            textBox.SelectionEnd = 4;
+            var client = GetInputMethodClient(textBox);
+
+            var textChanges = 0;
+            var selectionChanges = 0;
+            client.SurroundingTextChanged += (_, _) => textChanges++;
+            client.SelectionChanged += (_, _) => selectionChanges++;
+
+            client.SetPreeditText("か", 1);
+            client.SetPreeditText("かん", 2);
+
+            Assert.Equal("aかんb", textBox.Text);
+            Assert.Equal("afoob", client.SurroundingText);
+            Assert.Equal(new TextSelection(1, 4), client.Selection);
+            Assert.Equal((0, 0), (textChanges, selectionChanges));
+
+            ((IStructuredTextInput)client).CommitComposition("漢");
+
+            Assert.Equal("a漢b", client.SurroundingText);
+            Assert.Equal(new TextSelection(2, 2), client.Selection);
+            Assert.Equal((1, 1), (textChanges, selectionChanges));
+        }
+
+        [Fact]
+        public void Marking_Another_Range_While_Composing_Keeps_The_Composed_Text()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "ab", CaretIndex = 0 };
+            textBox.ApplyTemplate();
+            var client = GetInputMethodClient(textBox);
+            var structured = (IStructuredTextInput)client;
+
+            var textChanges = 0;
+            client.SurroundingTextChanged += (_, _) => textChanges++;
+
+            structured.SetCompositionText("xy", 2);
+            structured.CompositionRange = structured.Document.GetLinearScope(structured.Document.DocumentStart).GetRange(2, 2);
+
+            Assert.Equal("xyab", client.SurroundingText);
+            Assert.Equal(new TextSelection(2, 2), client.Selection);
+            Assert.Equal(1, textChanges);
+
+            structured.SetCompositionText("c", 1);
+            structured.SetCompositionText(null, 0);
+
+            Assert.Equal("xyab", textBox.Text);
+            Assert.Equal((2, 2), (textBox.SelectionStart, textBox.SelectionEnd));
+        }
+
+        [Fact]
+        public void Selecting_In_The_Surrounding_Text_Skips_The_Composition()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "abcd", CaretIndex = 2 };
+            textBox.ApplyTemplate();
+            var client = GetInputMethodClient(textBox);
+
+            client.SetPreeditText("xyz", 3);
+            client.Selection = new TextSelection(1, 3);
+
+            Assert.Equal("abxyzcd", textBox.Text);
+            Assert.Equal((1, 6), (textBox.SelectionStart, textBox.SelectionEnd));
+        }
+
+        [Fact]
+        public void A_Composition_Tracks_Only_What_The_Control_Kept_Of_It()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new DigitsTextBox { Template = CreateTemplate(), Text = "12", CaretIndex = 0 };
+            textBox.ApplyTemplate();
+            var client = GetInputMethodClient(textBox);
+            var structured = (IStructuredTextInput)client;
+
+            client.SetPreeditText("a", 1);
+            Assert.Equal("12", textBox.Text);
+            Assert.Equal((0, 0), ImeSpan(structured, structured.CompositionRange!));
+
+            client.SetPreeditText("a3b", 3);
+            Assert.Equal("312", textBox.Text);
+            Assert.Equal((0, 1), ImeSpan(structured, structured.CompositionRange!));
+
+            client.SetPreeditText(null, null);
+            Assert.Equal("12", textBox.Text);
+        }
+
+        [Theory]
+        [InlineData("abcdefgh", 5)]
+        [InlineData("a\nbdefgh", 0)]
+        public void Cancelling_A_Composition_Restores_Text_The_Input_Rules_Would_Cut(string text, int maxLength)
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), MaxLength = maxLength, Text = text };
+            textBox.ApplyTemplate();
+            textBox.SelectionStart = 0;
+            textBox.SelectionEnd = 3;
+            var client = GetInputMethodClient(textBox);
+
+            client.SetPreeditText("x", 1);
+            client.SetPreeditText(null, null);
+
+            Assert.Equal(text, textBox.Text);
+        }
+
+        [Fact]
+        public void Undo_Keeps_The_Original_Text_When_A_Candidate_Equals_It()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "", CaretIndex = 0 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            RaiseTextInput(textBox, "word");
+
+            structured.CompositionRange = structured.Document.DocumentRange;
+            structured.SetCompositionText("ワード", 3);
+            structured.SetCompositionText("word", 4);
+            structured.SetCompositionText("words", 5);
+            structured.CommitComposition(null);
+
+            textBox.Undo();
+            Assert.Equal("word", textBox.Text);
+        }
+
+        [Fact]
+        public void Undo_Works_When_The_First_Candidate_Equals_The_Original_Text()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "word", CaretIndex = 4 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            structured.CompositionRange = structured.Document.DocumentRange;
+            structured.SetCompositionText("word", 4);
+            structured.SetCompositionText("words", 5);
+            structured.CommitComposition(null);
+
+            textBox.Undo();
+            Assert.Equal("word", textBox.Text);
+        }
+
+        [Fact]
+        public void Changing_The_Composition_Text_Drops_The_Old_Clause_Decorations()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "tail", CaretIndex = 0 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+
+            structured.SetCompositionText("abcdef", 6);
+            structured.SetInputDecorations(new[]
+            {
+                new TextInputDecoration(structured.CompositionRange!, TextInputDecorationKind.Converted)
+            });
+
+            // Moving the caret alone keeps the clauses.
+            structured.SetCompositionText("abcdef", 2);
+            Assert.Single(structured.InputDecorations);
+
+            structured.SetCompositionText("ab", 2);
+            Assert.Empty(structured.InputDecorations);
+        }
+
+        [Fact]
+        public void A_Clause_Foreground_Colors_Its_Text()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "ab", CaretIndex = 2 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+            var presenter = GetPresenter(textBox);
+
+            structured.SetCompositionText("cd", 2);
+            structured.SetInputDecorations(new[]
+            {
+                new TextInputDecoration(structured.CompositionRange!, TextInputDecorationKind.ConvertedTarget,
+                    Foreground: Colors.White, Background: Colors.Navy)
+            });
+
+            Assert.Equal(("cd", Colors.White), ColoredRun(presenter));
+
+            structured.CommitComposition(null);
+            Assert.NotEqual(Colors.White, ColoredRun(presenter).Color);
+
+            static (string Text, Color? Color) ColoredRun(TextPresenter presenter)
+            {
+                var run = presenter.TextLayout.TextLines[0].TextRuns.OfType<ShapedTextRun>().Last();
+                return (run.Text.ToString(), (run.Properties.ForegroundBrush as ISolidColorBrush)?.Color);
+            }
+        }
+
+        [Theory]
+        [InlineData(TextInputDecorationKind.Input, TextInputUnderline.Wavy, true)]
+        [InlineData(TextInputDecorationKind.InputError, TextInputUnderline.None, true)]
+        [InlineData(TextInputDecorationKind.InputError, TextInputUnderline.Single, false)]
+        [InlineData(TextInputDecorationKind.Input, TextInputUnderline.None, false)]
+        public void Wavy_And_Error_Clauses_Draw_A_Wavy_Underline(
+            TextInputDecorationKind kind, TextInputUnderline underline, bool wavy)
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "", CaretIndex = 0 };
+            textBox.ApplyTemplate();
+            var structured = GetStructured(textBox);
+            var presenter = GetPresenter(textBox);
+
+            structured.SetCompositionText("cd", 2);
+            structured.SetInputDecorations(new[]
+            {
+                new TextInputDecoration(structured.CompositionRange!, kind, Underline: underline)
+            });
+
+            var drawing = new DrawingGroup();
+            using (var context = drawing.Open())
+            {
+                presenter.Render(context);
+            }
+
+            var underlines = drawing.Children.OfType<GeometryDrawing>().Where(x => x.Pen is not null).ToList();
+            Assert.Single(underlines);
+            Assert.Equal(wavy, underlines[0].Geometry!.Bounds.Height > 0);
+        }
+
+        private static void RaiseTextInput(TextBox textBox, string text)
+            => textBox.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = text });
+
+        private static TextPresenter GetPresenter(TextBox textBox)
+            => (TextPresenter)textBox.GetTemplateDescendants().OfType<ScrollViewer>().Single().Content!;
+
+        private sealed class DigitsTextBox : TextBox
+        {
+            protected override Type StyleKeyOverride => typeof(TextBox);
+
+            protected override string? CoerceText(string? value)
+                => base.CoerceText(value is null ? null : string.Concat(value.Where(char.IsDigit)));
+        }
+
+        [Fact]
+        public void SetPreeditText_Composes_In_Document()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "hello", CaretIndex = 5 };
+            textBox.ApplyTemplate();
+
+            var client = GetInputMethodClient(textBox);
+            var structured = Assert.IsAssignableFrom<IStructuredTextInput>(client);
+
+            client.SetPreeditText("かん", 2);
+
+            Assert.Equal("helloかん", textBox.Text);
+            Assert.Equal("かん", structured.Document.GetText(structured.CompositionRange!));
+            Assert.Equal((5, 7), ImeSpan(structured, structured.CompositionRange!));
+            Assert.Equal(7, textBox.CaretIndex);
+
+            client.SetPreeditText(null, null);
+
+            Assert.Equal("hello", textBox.Text);
+            Assert.Null(structured.CompositionRange);
+        }
+
+        [Fact]
+        public void Composition_Commit_Keeps_Text_And_Clears_The_Region()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "", CaretIndex = 0 };
+            textBox.ApplyTemplate();
+
+            var client = GetInputMethodClient(textBox);
+            var structured = Assert.IsAssignableFrom<IStructuredTextInput>(client);
+
+            client.SetPreeditText("かん", 2);
+            structured.CommitComposition(null);
+
+            Assert.Equal("かん", textBox.Text);
+            Assert.Null(structured.CompositionRange);
+        }
+
+        [Fact]
+        public void Composition_Events_Flow_Text_Then_Composition_Then_Caret()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox { Template = CreateTemplate(), Text = "hello", CaretIndex = 5 };
+            textBox.ApplyTemplate();
+
+            var client = GetInputMethodClient(textBox);
+            var structured = Assert.IsAssignableFrom<IStructuredTextInput>(client);
+
+            var events = new List<string>();
+            structured.Document.TextChanged += (_, _) => events.Add("text");
+            structured.CompositionChanged += (_, _) => events.Add("composition");
+            structured.SelectionChanged += (_, _) => events.Add("caret");
+
+            client.SetPreeditText("かん", 2);
+
+            // The document mutates first (so every subsequent reader sees consistent
+            // text), then the composition region reports, then the caret, once.
+            Assert.Equal(new[] { "text", "composition", "caret" }, events);
+        }
+
+        private static IStructuredTextInput GetStructured(TextBox textBox)
+            => Assert.IsAssignableFrom<IStructuredTextInput>(GetInputMethodClient(textBox));
+
+        private static int ImeOffset(ITextView nav, ITextPointer position)
+            => nav.Document.GetLinearScope(position).GetOffset(position);
+
+        private static (int Start, int End) ImeSpan(ITextView nav, ITextRange range)
+            => (ImeOffset(nav, range.Start), ImeOffset(nav, range.End));
 
         private static TestServices FocusServices => TestServices.MockThreadingInterface.With(
             keyboardDevice: () => new KeyboardDevice(),

@@ -141,6 +141,12 @@ namespace Avalonia.Controls
         private bool _ignoreTextSelectionChange;
 
         /// <summary>
+        /// Gets or sets a value indicating whether text completion waits for the
+        /// end of an input method composition.
+        /// </summary>
+        private bool _completionAwaitsComposition;
+
+        /// <summary>
         /// Gets or sets a value indicating whether to skip the text update
         /// processing when the selected item is updated.
         /// </summary>
@@ -527,6 +533,12 @@ namespace Avalonia.Controls
             set
             {
                 _textBoxSubscriptions?.Dispose();
+                if (_textBox != null)
+                {
+                    _textBox.CompositionEnded -= OnTextBoxCompositionEnded;
+                }
+
+                _completionAwaitsComposition = false;
                 _textBox = value;
 
                 // Attach handlers
@@ -536,6 +548,7 @@ namespace Avalonia.Controls
                         _textBox.GetObservable(TextBox.TextProperty)
                                 .Skip(1)
                                 .Subscribe(_ => OnTextBoxTextChanged());
+                    _textBox.CompositionEnded += OnTextBoxCompositionEnded;
 
                     if (Text != null)
                     {
@@ -1204,6 +1217,28 @@ namespace Avalonia.Controls
         }
 
         /// <summary>
+        /// Performs the text completion that was held back while an input method
+        /// composed. Ending a composition does not have to change the text.
+        /// </summary>
+        private void OnTextBoxCompositionEnded(object? sender, EventArgs e)
+        {
+            if (!_completionAwaitsComposition)
+            {
+                return;
+            }
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                // A box that lost the focus with its composition is not typed in any more, and a text change
+                // posted before this one can have completed the text already.
+                if (_completionAwaitsComposition && _textBox is { IsFocused: true, IsComposing: false } textBox)
+                {
+                    TextUpdated(textBox.Text, true);
+                }
+            });
+        }
+
+        /// <summary>
         /// Updates both the text box value and underlying text dependency
         /// property value if and when they change. Automatically fires the
         /// text changed events when there is a change.
@@ -1566,13 +1601,17 @@ namespace Avalonia.Controls
             object? newSelectedItem = null;
             string? text = Text;
 
+            // Completing the text would edit it under the input method and end its composition.
+            var isComposing = TextBox is { IsComposing: true };
+            _completionAwaitsComposition = isComposing && IsTextCompletionEnabled && userInitiated;
+
             // Text search is StartsWith explicit and only when enabled, in
             // line with WPF's ComboBox lookup. When in use it will associate
             // a Value with the Text if it is found in ItemsSource. This is
             // only valid when there is data and the user initiated the action.
             if (_view!.Count > 0)
             {
-                if (IsTextCompletionEnabled && TextBox != null && userInitiated)
+                if (IsTextCompletionEnabled && TextBox != null && userInitiated && !isComposing)
                 {
                     int currentLength = TextBox.Text?.Length ?? 0;
                     int selectionStart = TextBoxSelectionStart;
@@ -1633,7 +1672,7 @@ namespace Avalonia.Controls
             if (_ignoreTextSelectionChange)
             {
                 _ignoreTextSelectionChange = false;
-                if (TextBox != null)
+                if (TextBox != null && !isComposing)
                 {
                     _textSelectionStart = TextBoxSelectionStart;
                 }

@@ -9,19 +9,27 @@ using Avalonia.Media.TextFormatting;
 namespace Avalonia.Controls
 {
     /// <summary>
-    /// The view of a <see cref="TextBox"/> that the automation peer and the accessibility text providers read.
-    /// Its document holds the text as drawn, so a masked password stays hidden.
+    /// The view of a <see cref="TextBox"/>. The automation peer and the accessibility text providers read one
+    /// whose document holds the text as drawn, so a masked password stays hidden. The input method client uses
+    /// one with the real text.
     /// </summary>
     internal sealed class TextBoxTextView : IAccessibleText
     {
         private readonly TextBox _textBox;
+        private readonly bool _showsMask;
         private readonly StringTextStore _store;
         private readonly PlainTextDocument _document;
         private (int Anchor, int Active, int Caret) _reportedSelection;
 
-        public TextBoxTextView(TextBox textBox)
+        /// <param name="textBox">The control whose text is shown.</param>
+        /// <param name="showsMask">
+        /// Whether the document holds the text as drawn. Accessibility consumers need that, so a masked
+        /// password reveals nothing; an input method needs the real text it edits.
+        /// </param>
+        public TextBoxTextView(TextBox textBox, bool showsMask = true)
         {
             _textBox = textBox ?? throw new ArgumentNullException(nameof(textBox));
+            _showsMask = showsMask;
             _store = new StringTextStore(GetDrawnText());
             _document = new PlainTextDocument(_store);
             _reportedSelection = CurrentSelection();
@@ -30,7 +38,9 @@ namespace Avalonia.Controls
             _textBox.SelectionSettled += OnSelectionSettled;
         }
 
-        public ITextDocument Document => _document;
+        public PlainTextDocument Document => _document;
+
+        ITextDocument ITextView.Document => _document;
 
         public bool IsMasked => _textBox.PasswordChar != default && !_textBox.RevealPassword;
 
@@ -196,7 +206,9 @@ namespace Avalonia.Controls
         }
 
         private string GetDrawnText() =>
-            TextBoxAutomationPeer.GetDisplayedText(_textBox.Text, _textBox.PasswordChar, _textBox.RevealPassword)
+            (_showsMask
+                ? TextBoxAutomationPeer.GetDisplayedText(_textBox.Text, _textBox.PasswordChar, _textBox.RevealPassword)
+                : _textBox.Text)
             ?? string.Empty;
 
         // Masking replaces characters one for one, so positions keep their meaning.

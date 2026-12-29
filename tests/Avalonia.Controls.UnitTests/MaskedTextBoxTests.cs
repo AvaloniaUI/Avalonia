@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Reactive.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -12,6 +13,7 @@ using Avalonia.Harfbuzz;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Input.TextInput;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
@@ -24,6 +26,97 @@ namespace Avalonia.Controls.UnitTests
     [InvariantCulture]
     public class MaskedTextBoxTests : ScopedTestBase
     {
+        [Fact]
+        public void Composing_Leaves_The_Masked_Text_Alone_Until_The_Commit()
+        {
+            using var _ = Start(Services);
+
+            var target = new MaskedTextBox { Template = CreateTemplate(), Mask = "000", Text = "12" };
+            target.ApplyTemplate();
+            target.CaretIndex = 0;
+
+            var args = new TextInputMethodClientRequestedEventArgs
+            {
+                RoutedEvent = InputElement.TextInputMethodClientRequestedEvent
+            };
+            target.RaiseEvent(args);
+            var client = args.Client!;
+            var presenter = target.GetTemplateDescendants().OfType<TextPresenter>().Single();
+
+            // The preedit is drawn over the mask, which may reject it, and never edits the text.
+            client.SetPreeditText("か", 1);
+            Assert.Equal("12_", target.Text);
+            Assert.Equal("か", presenter.PreeditText);
+
+            client.SetPreeditText(null, null);
+            Assert.Equal("12_", target.Text);
+            Assert.True(string.IsNullOrEmpty(presenter.PreeditText));
+
+            // A commit follows the mask like typed text.
+            target.CaretIndex = 2;
+            client.SetPreeditText("さん", 2);
+            ((IStructuredTextInput)client).CommitComposition("x");
+            Assert.Equal("12_", target.Text);
+            Assert.True(string.IsNullOrEmpty(presenter.PreeditText));
+
+            client.SetPreeditText("さん", 2);
+            ((IStructuredTextInput)client).CommitComposition("3");
+            Assert.Equal("123", target.Text);
+        }
+
+        [Fact]
+        public void A_Masked_Composition_Is_Tracked_And_Its_Result_Replaces_The_Range()
+        {
+            using var _ = Start(Services);
+
+            var target = new MaskedTextBox { Template = CreateTemplate(), Mask = "0000", Text = "123" };
+            target.ApplyTemplate();
+            target.CaretIndex = 3;
+
+            var args = new TextInputMethodClientRequestedEventArgs
+            {
+                RoutedEvent = InputElement.TextInputMethodClientRequestedEvent
+            };
+            target.RaiseEvent(args);
+            var client = args.Client!;
+            var structured = (IStructuredTextInput)client;
+            var scope = structured.Document.GetLinearScope(structured.Document.DocumentStart);
+            var resets = 0;
+            client.ResetRequested += (_, _) => resets++;
+
+            // Backends read from the range whether a composition is active.
+            structured.SetCompositionText("よん", 2);
+            Assert.True(structured.CompositionRange is { IsEmpty: true });
+            Assert.Equal("123_", client.SurroundingText);
+
+            // The result can arrive as typed text first. That is no outside edit to reset the input method for.
+            target.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "4" });
+            client.SetPreeditText(null, null);
+            Assert.Equal("1234", target.Text);
+            Assert.Null(structured.CompositionRange);
+            Assert.Equal(0, resets);
+
+            // Emptying a composition leaves nothing to commit.
+            structured.SetCompositionText("よん", 2);
+            structured.CommitComposition(string.Empty);
+            structured.CommitComposition(null);
+            Assert.Equal("1234", target.Text);
+
+            // Marked text is replaced by the result, or stays when there is none.
+            structured.CompositionRange = scope.GetRange(0, 2);
+            structured.CommitComposition(null);
+            Assert.Equal("1234", target.Text);
+
+            structured.CompositionRange = scope.GetRange(0, 2);
+            structured.SetCompositionText("9", 1);
+            Assert.Equal("1234", target.Text);
+            structured.CommitComposition("9");
+            Assert.Equal("934_", target.Text);
+
+            structured.ReplaceText(structured.Document.GetLinearScope(structured.Document.DocumentStart).GetRange(0, 1), "8");
+            Assert.Equal("834_", target.Text);
+        }
+
         [Fact]
         public void Opening_Context_Menu_Does_not_Lose_Selection()
         {

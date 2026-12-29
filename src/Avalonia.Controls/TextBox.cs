@@ -12,6 +12,7 @@ using Avalonia.Controls.Utils;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
+using Avalonia.Input.TextInput;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Logging;
@@ -397,6 +398,7 @@ namespace Avalonia.Controls
         private (int Start, int End) _selectionAtPointerPress;
         private int _selectedTextChangesMadeSinceLastUndoSnapshot;
         private bool _hasDoneSnapshotOnce;
+        private bool _lastUndoStateFollowsInput;
         private int _currentClickCount;
         private bool _isDoubleTapped;
         private bool _isInTouchMode;
@@ -1005,7 +1007,7 @@ namespace Avalonia.Controls
 
         // The layout for the current text. The presenter's text is bound to Text and lags behind it while
         // a change is being reported.
-        private TextLayout? GetCurrentTextLayout()
+        internal TextLayout? GetCurrentTextLayout()
         {
             if (_presenter is null)
             {
@@ -1470,7 +1472,17 @@ namespace Avalonia.Controls
         {
             if (!e.Handled)
             {
-                HandleTextInput(e.Text);
+                // An input method can deliver its result as typed text before it clears the preedit, so
+                // text that arrives while it composes is that result.
+                if (_imClient.HasComposedText && !string.IsNullOrEmpty(SanitizeInputText(e.Text)))
+                {
+                    ((IStructuredTextInput)_imClient).CommitComposition(e.Text);
+                }
+                else
+                {
+                    HandleTextInput(e.Text);
+                }
+
                 e.Handled = true;
             }
         }
@@ -1544,6 +1556,118 @@ namespace Avalonia.Controls
                 SetCurrentValue(CaretIndexProperty, caretIndex);
             }
         }
+
+        /// <summary>
+        /// Replaces [<paramref name="start"/>, <paramref name="end"/>) with <paramref name="text"/> under
+        /// the rules typed text follows: nothing changes when the box is read-only, the text stops at its
+        /// first line break unless the box accepts returns, and it is cut to fit <see cref="MaxLength"/>.
+        /// </summary>
+        /// <param name="start">The start of the replaced text, clamped to the text.</param>
+        /// <param name="end">The end of the replaced text, exclusive, clamped to [start, text length].</param>
+        /// <param name="text">The text to insert.</param>
+        /// <param name="startsUndoStep">
+        /// Whether this edit begins a new undo step. An input method passes it for the first update of a
+        /// composition only, so the whole composition undoes at once.
+        /// </param>
+        /// <param name="verbatim">
+        /// Whether to insert the text as it is, without the rules for typed text. Used to put back text that
+        /// was in the box before.
+        /// </param>
+        /// <returns>
+        /// The end of the inserted text, or null when the edit was refused or the control changed text
+        /// outside the edit.
+        /// </returns>
+        internal int? ReplaceTextFromInput(int start, int end, string text, bool startsUndoStep, bool verbatim = false)
+        {
+            if (IsReadOnly)
+            {
+                return null;
+            }
+
+            var currentText = Text ?? string.Empty;
+            start = Math.Clamp(start, 0, currentText.Length);
+            end = Math.Clamp(end, start, currentText.Length);
+
+            var input = verbatim ? text : SanitizeInputText(text) ?? string.Empty;
+            var newLength = currentText.Length - (end - start) + input.Length;
+
+            if (!verbatim && MaxLength > 0 && newLength > MaxLength)
+            {
+                input = input.Remove(Math.Max(0, input.Length - (newLength - MaxLength)));
+            }
+
+            var newText = currentText.Remove(start, end - start).Insert(start, input);
+
+            if (startsUndoStep)
+            {
+                SnapshotUndoRedo();
+                SetTextFromEdit(newText, start);
+
+                if (IsUndoEnabled)
+                {
+                    _undoRedoHelper.DiscardRedo();
+                }
+
+                _lastUndoStateFollowsInput = newText != currentText && IsUndoEnabled &&
+                    _undoRedoHelper.TryGetLastState(out var recorded) && recorded.Text == Text;
+            }
+            else
+            {
+                // Later updates of one composition leave the undo history alone: the step taken when the
+                // composition began restores the text from before it.
+                SetTextFromInternalSynchronization(newText, start);
+
+                // With an empty history that step also recorded the text after it, the composition's first
+                // keystroke. That state follows the composition, or undo would stop at that keystroke. A
+                // state from before the composition stays, even when a candidate has the same text.
+                if (_lastUndoStateFollowsInput && IsUndoEnabled &&
+                    _undoRedoHelper.TryGetLastState(out var last) && last.Text == currentText)
+                {
+                    _undoRedoHelper.UpdateLastState();
+                }
+            }
+
+            // Coercion or a change handler can have kept something else than the requested text.
+            var result = Text ?? string.Empty;
+            _presenter?.SetCurrentValue(TextPresenter.TextProperty, result);
+
+            if (result == newText)
+            {
+                return start + input.Length;
+            }
+
+            var tailLength = currentText.Length - end;
+
+            return result.Length >= start + tailLength &&
+                string.CompareOrdinal(result, 0, currentText, 0, start) == 0 &&
+                string.CompareOrdinal(result, result.Length - tailLength, currentText, end, tailLength) == 0 ?
+                result.Length - tailLength :
+                null;
+        }
+
+        /// <summary>
+        /// Whether an input method composes in <see cref="Text"/>. A control that accepts only certain text,
+        /// so that a composition cannot be part of it, returns false: the preedit is then drawn over the text
+        /// and the result arrives as typed text.
+        /// </summary>
+        internal virtual bool ComposesInDocument => true;
+
+        /// <summary>
+        /// Drops a preedit that is drawn over the text, for a control that is about to take the result.
+        /// </summary>
+        internal void EndPreeditOverlay() => _imClient.EndPreeditOverlay();
+
+        /// <summary>
+        /// Whether an input method is composing in this box.
+        /// </summary>
+        internal bool IsComposing => _imClient.HasActiveComposition;
+
+        /// <summary>
+        /// Raised after an input method's composition ended, whatever became of its text.
+        /// </summary>
+        internal event EventHandler? CompositionEnded;
+
+        internal void OnCompositionEnded() => CompositionEnded?.Invoke(this, EventArgs.Empty);
 
         private string? SanitizeInputText(string? text)
         {
@@ -1692,7 +1816,9 @@ namespace Avalonia.Controls
                 return;
             }
 
-            if (!string.IsNullOrEmpty(_presenter.PreeditText))
+            // The IME owns the keyboard while a composition is active - both the
+            // in-document composition and a third-party presenter preedit overlay.
+            if (_imClient.HasActiveComposition || !string.IsNullOrEmpty(_presenter.PreeditText))
             {
                 return;
             }
@@ -2798,27 +2924,17 @@ namespace Avalonia.Controls
         }
 
         internal void SetTextFromEdit(string? value, int? editStart = null)
-        {
-            _editStart = editStart;
+            => SetTextCore(value, TextMutationKind.Edit, editStart);
 
-            try
-            {
-                SetTextCore(value, TextMutationKind.Edit);
-            }
-            finally
-            {
-                _editStart = null;
-            }
-        }
+        internal void SetTextFromInternalSynchronization(string? value, int? editStart = null)
+            => SetTextCore(value, TextMutationKind.InternalSynchronization, editStart);
 
-        internal void SetTextFromInternalSynchronization(string? value) =>
-            SetTextCore(value, TextMutationKind.InternalSynchronization);
-
-        private void SetTextCore(string? value, TextMutationKind mutationKind)
+        private void SetTextCore(string? value, TextMutationKind mutationKind, int? editStart)
         {
             // Stays set through the synchronous TwoWay source echo so it isn't mistaken for an external replacement.
             var previousMutationKind = _textMutationKind;
             _textMutationKind = mutationKind;
+            _editStart = editStart;
 
             try
             {
@@ -2827,6 +2943,7 @@ namespace Avalonia.Controls
             finally
             {
                 _textMutationKind = previousMutationKind;
+                _editStart = null;
             }
         }
 

@@ -191,6 +191,9 @@ namespace Avalonia.Controls
 
         protected override Type StyleKeyOverride => typeof(TextBox);
 
+        // The mask decides about every character, so uncommitted text cannot be part of the masked text.
+        internal override bool ComposesInDocument => MaskProvider is null;
+
         /// <inheritdoc />
         protected override void OnGotFocus(FocusChangedEventArgs e)
         {
@@ -378,6 +381,10 @@ namespace Avalonia.Controls
                     base.OnTextInput(e);
                     return;
                 }
+
+                // Text that arrives while an input method composes is its result.
+                EndPreeditOverlay();
+
                 if ((MaskProvider.ResetOnSpace && e.Text == " " || MaskProvider.ResetOnPrompt && e.Text == MaskProvider.PromptChar.ToString()) && !string.IsNullOrEmpty(SelectedText))
                 {
                     if (SelectionStart > SelectionEnd ? MaskProvider.RemoveAt(SelectionEnd, SelectionStart - 1) : MaskProvider.RemoveAt(SelectionStart, SelectionEnd - 1))
