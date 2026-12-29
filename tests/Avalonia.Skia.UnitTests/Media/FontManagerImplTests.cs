@@ -41,12 +41,12 @@ namespace Avalonia.Skia.UnitTests.Media
         }
 
         [Theory]
-        [InlineData(SkFontStyle.Slant.Italic, (int)FontSelectionFlags.ITALIC)]
-        [InlineData(SkFontStyle.Slant.Oblique, (int)FontSelectionFlags.OBLIQUE)]
-        public void Should_Not_Report_A_Platform_Oblique_For_A_Static_Face_Designed_Slanted(SkFontStyle.Slant slant,
+        [InlineData((int)SkFontStyle.Slant.Italic, (int)FontSelectionFlags.ITALIC)]
+        [InlineData((int)SkFontStyle.Slant.Oblique, (int)FontSelectionFlags.OBLIQUE)]
+        public void Should_Not_Report_A_Platform_Oblique_For_A_Static_Face_Designed_Slanted(int slant,
             int fsSelection)
         {
-            Assert.Equal(FontSimulations.None, FontManagerImpl.GetPlatformSimulations(400, slant, 400, (FontSelectionFlags)fsSelection,
+            Assert.Equal(FontSimulations.None, FontManagerImpl.GetPlatformSimulations(400, (SkFontStyle.Slant)slant, 400, (FontSelectionFlags)fsSelection,
                 isVariable: false, hasSlantAxis: false));
         }
 
@@ -69,12 +69,12 @@ namespace Avalonia.Skia.UnitTests.Media
         }
 
         [Theory]
-        [InlineData(SkFontStyle.Slant.Italic)]
-        [InlineData(SkFontStyle.Slant.Oblique)]
+        [InlineData((int)SkFontStyle.Slant.Italic)]
+        [InlineData((int)SkFontStyle.Slant.Oblique)]
         public void Should_Not_Report_A_Platform_Oblique_For_A_Variable_Face_With_A_Slant_Axis(
-            SkFontStyle.Slant slant)
+            int slant)
         {
-            Assert.Equal(FontSimulations.None, FontManagerImpl.GetPlatformSimulations(400, slant, 400, Regular,
+            Assert.Equal(FontSimulations.None, FontManagerImpl.GetPlatformSimulations(400, (SkFontStyle.Slant)slant, 400, Regular,
                 isVariable: true, hasSlantAxis: true));
         }
 

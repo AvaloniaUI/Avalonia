@@ -12,7 +12,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia.NSkia" />
+    <PackageReference Include="Avalonia.NSkia" Condition="'$(AvaloniaPrivateNSkia)' == 'false'" />
+    <PackageReference Include="Avalonia.Skia.NSkia.Sources" PrivateAssets="all" Condition="'$(AvaloniaPrivateNSkia)' != 'false'" />
+    <PackageReference Include="Avalonia.Skia.Native" Condition="'$(AvaloniaPrivateNSkia)' != 'false'" />
     <PackageReference Include="SkiaSharp" ExcludeAssets="native" />
   </ItemGroup>
 
@@ -21,6 +23,7 @@
   <Import Project="..\..\..\build\NullableEnable.props" />
 
   <ItemGroup Label="InternalsVisibleTo">
+    <InternalsVisibleTo Include="Avalonia.Browser, PublicKey=$(AvaloniaPublicKey)" />
     <InternalsVisibleTo Include="Avalonia.Skia.RenderTests, PublicKey=$(AvaloniaPublicKey)" />
     <InternalsVisibleTo Include="Avalonia.Skia.UnitTests, PublicKey=$(AvaloniaPublicKey)" />
     <InternalsVisibleTo Include="Avalonia.Benchmarks, PublicKey=$(AvaloniaPublicKey)" />
