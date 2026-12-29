@@ -81,10 +81,15 @@ public class CompositorIdleTests : CompositorTestsBase
     public void A_Context_Without_The_Feature_Does_Not_Wake_The_Render_Loop()
     {
         _context.Setup(x => x.TryGetFeature(typeof(IPlatformGraphicsContextIdleFeature))).Returns((object?)null);
-        _services.TopLevel.StopRendering();
-        Drain();
-        Advance(6000);
-        Assert.Null(_services.Timer.Tick);
+        for (var cycle = 0; cycle < 2; cycle++)
+        {
+            _services.TopLevel.StopRendering();
+            Drain();
+            Advance(6000);
+            Assert.Null(_services.Timer.Tick);
+            _services.TopLevel.StartRendering();
+            Drain();
+        }
     }
 
     [Fact]

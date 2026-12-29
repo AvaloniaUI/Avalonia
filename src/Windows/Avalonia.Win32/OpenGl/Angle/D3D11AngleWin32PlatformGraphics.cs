@@ -39,57 +39,66 @@ internal sealed class D3D11AngleWin32PlatformGraphics : IPlatformGraphics, IPlat
 
     private static EglContext CreateContextForDisplay(AngleWin32EglDisplay display)
     {
-        var success = false;
+        IdleFeature? idle = null;
         try
         {
-            var context = display.CreateContext(new EglContextOptions
+            var features = new Dictionary<Type, Func<EglContext, object>>
+            {
+                [typeof(IGlPlatformSurfaceRenderTargetFactory)] = _ => new AngleD3DTextureFeature(),
+                [typeof(IGlContextExternalObjectsFeature)] = context => new AngleExternalObjectsFeature(context)
+            };
+            idle = IdleFeature.TryCreate(display);
+            if (idle != null)
+                features[typeof(IPlatformGraphicsContextIdleFeature)] = _ => idle;
+
+            return display.CreateContext(new EglContextOptions
             {
                 DisposeCallback = display.Dispose,
-                ExtraFeatures = new Dictionary<Type, Func<EglContext, object>>
-                {
-                    [typeof(IGlPlatformSurfaceRenderTargetFactory)] = _ => new AngleD3DTextureFeature(),
-                    [typeof(IGlContextExternalObjectsFeature)] = context => new AngleExternalObjectsFeature(context),
-                    [typeof(IPlatformGraphicsContextIdleFeature)] = _ => new IdleFeature(display)
-                }
+                ExtraFeatures = features
             });
-            success = true;
-            return context;
         }
-        finally
+        catch
         {
-            if (!success)
-                display.Dispose();
+            // Only a successfully created context takes ownership of its features.
+            idle?.Dispose();
+            display.Dispose();
+            throw;
         }
     }
 
-    private sealed class IdleFeature(AngleWin32EglDisplay display) : IPlatformGraphicsContextIdleFeature
+    private sealed class IdleFeature(AngleWin32EglDisplay display, IDXGIDevice3 device)
+        : IPlatformGraphicsContextIdleFeature, IDisposable
     {
+        public static IdleFeature? TryCreate(AngleWin32EglDisplay display)
+        {
+            var egl = display.EglInterface;
+            if (!egl.IsQueryDisplayAttribExtAvailable || !egl.IsQueryDeviceAttribExtAvailable)
+                return null;
+
+            try
+            {
+                using var d3d = MicroComRuntime.CreateProxyOrNullFor<ID3D11Device>(
+                    display.GetDirect3DDevice(), ownsHandle: false);
+                return d3d == null ? null : new IdleFeature(display, d3d.QueryInterface<IDXGIDevice3>());
+            }
+            catch (Exception e) when (e is OpenGlException or COMException)
+            {
+                Logger.TryGet(LogEventLevel.Debug, "OpenGL")
+                    ?.Log(null, "ANGLE idle trimming is unavailable: {Error}", e);
+                return null;
+            }
+        }
+
         public TimeSpan IdleTimeout => TimeSpan.FromSeconds(5);
 
         public void OnAllTargetsIdle()
         {
             using var guard = display.Lock();
-            var egl = display.EglInterface;
-            if (display.IsLost || !egl.IsQueryDisplayAttribExtAvailable || !egl.IsQueryDeviceAttribExtAvailable)
-                return;
-
-            try
-            {
-                using var device = MicroComRuntime.CreateProxyOrNullFor<ID3D11Device>(
-                    display.GetDirect3DDevice(), ownsHandle: false);
-                using var dxgi = device?.QueryInterface<IDXGIDevice3>();
-                dxgi?.Trim();
-            }
-            catch (OpenGlException e)
-            {
-                Logger.TryGet(LogEventLevel.Debug, "OpenGL")
-                    ?.Log(this, "Unable to query the ANGLE device for idle trimming: {Error}", e);
-            }
-            catch (COMException e) when (e.HResult == unchecked((int)0x80004002))
-            {
-                // E_NOINTERFACE: IDXGIDevice3 is unavailable before DXGI 1.3.
-            }
+            if (!display.IsLost)
+                device.Trim();
         }
+
+        public void Dispose() => device.Dispose();
     }
 
     public IGlContext CreateContext(IEnumerable<GlVersion>? versions)
