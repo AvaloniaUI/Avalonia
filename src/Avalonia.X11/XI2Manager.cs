@@ -420,6 +420,7 @@ namespace Avalonia.X11
             if (ev.Type == XiEventType.XI_Motion)
             {
                 Vector scrollDelta = default;
+                Vector rawScrollDelta = default;
                 var rawPointerPoint = new RawPointerPoint() { Position = ev.Position };
                 IInputDevice device = _pointerDevice.IsPen ? client.PenDevice : client.MouseDevice;
 
@@ -434,10 +435,17 @@ namespace Avalonia.X11
                             if (old == 0)
                                 continue;
                             var diff = (old - v.Value) / scroller.Increment;
+                            var rawDiff = v.Value - old;
                             if (scroller.ScrollType == XiScrollType.Horizontal)
+                            {
                                 scrollDelta = scrollDelta.WithX(scrollDelta.X + diff);
+                                rawScrollDelta = rawScrollDelta.WithX(rawScrollDelta.X + rawDiff);
+                            }
                             else
+                            {
                                 scrollDelta = scrollDelta.WithY(scrollDelta.Y + diff);
+                                rawScrollDelta = rawScrollDelta.WithY(rawScrollDelta.Y + rawDiff);
+                            }
 
                         }
                     }
@@ -447,7 +455,12 @@ namespace Avalonia.X11
 
                 if (scrollDelta != default)
                     client.ScheduleXI2Input(new RawMouseWheelEventArgs(device, ev.Timestamp,
-                        client.InputRoot, ev.Position, scrollDelta, eventModifiers));
+                        client.InputRoot, ev.Position, scrollDelta, eventModifiers)
+                    {
+                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                            KnownPointerWheelPlatformDeltaFormats.X11,
+                            rawScrollDelta, PointerWheelPlatformDeltaUnit.DeviceUnits)
+                    });
                 if (_pointerDevice.HasMotion(ev))
                     client.ScheduleXI2Input(new RawPointerEventArgs(device, ev.Timestamp, client.InputRoot,
                         RawPointerEventType.Move, rawPointerPoint, eventModifiers));
@@ -466,7 +479,12 @@ namespace Avalonia.X11
                 
                 if (scrollDelta.HasValue)
                     client.ScheduleXI2Input(new RawMouseWheelEventArgs(client.MouseDevice, ev.Timestamp,
-                        client.InputRoot, ev.Position, scrollDelta.Value, eventModifiers));
+                        client.InputRoot, ev.Position, scrollDelta.Value, eventModifiers)
+                    {
+                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                            KnownPointerWheelPlatformDeltaFormats.X11,
+                            scrollDelta.Value, PointerWheelPlatformDeltaUnit.Detents)
+                    });
             }
 
             if (ev.Type == XiEventType.XI_ButtonPress || ev.Type == XiEventType.XI_ButtonRelease)

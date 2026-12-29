@@ -27,6 +27,9 @@
     NSMutableArray* _accessibilityChildren;
     NSString* _keyboardInputSourceId;
     bool _keyboardInputSourceComposes;
+    float _pressure;
+    int _pressureStage;
+    bool _isPainting;
 }
 
 - (void)onClosed
@@ -135,6 +138,18 @@
     return true;
 }
 
+- (void)layout
+{
+    [super layout];
+
+    // Runs after AppKit has laid out the titlebar and before the window is displayed.
+    auto window = _parent.tryGetWithCast<WindowImpl>();
+    if (window != nullptr)
+    {
+        window->UpdateTrafficLightsLayout();
+    }
+}
+
 -(void)setFrameSize:(NSSize)newSize
 {
     [super setFrameSize:newSize];
@@ -170,7 +185,15 @@
         return;
     }
 
+    auto wasPainting = _isPainting;
+    _isPainting = true;
     parent->TopLevelEvents->Paint();
+    _isPainting = wasPainting;
+}
+
+- (bool)isPainting
+{
+    return _isPainting;
 }
 
 - (void)drawRect:(NSRect)dirtyRect
@@ -239,6 +262,19 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
     *yTilt = -tilt.y * 90;
 }
 
+static AvnGesturePhase ToAvnGesturePhase(NSEventPhase phase)
+{
+    if (phase & NSEventPhaseBegan)
+        return AvnGesturePhaseBegan;
+    if (phase & NSEventPhaseChanged)
+        return AvnGesturePhaseChanged;
+    if (phase & NSEventPhaseEnded)
+        return AvnGesturePhaseEnded;
+    if (phase & NSEventPhaseCancelled)
+        return AvnGesturePhaseCancelled;
+    return AvnGesturePhaseNone;
+}
+
 - (void)mouseEvent:(NSEvent *)event withType:(AvnRawMouseEventType) type
 {
     bool triggerInputWhenDisabled = type != Move && type != LeaveWindow;
@@ -260,6 +296,10 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
     
     auto point = ToAvnPoint(localPoint);
     AvnVector delta = { 0, 0};
+    AvnGesturePhase phase = AvnGesturePhaseNone;
+    AvnGesturePhase momentumPhase = AvnGesturePhaseNone;
+    AvnVector rawDelta = { 0, 0};
+    bool hasPreciseScrollingDeltas = false;
 
     if(type == Wheel)
     {
@@ -268,31 +308,35 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
         if([event hasPreciseScrollingDeltas])
         {
             speed = 50;
+            hasPreciseScrollingDeltas = true;
         }
 
-        delta.X = [event scrollingDeltaX] / speed;
-        delta.Y = [event scrollingDeltaY] / speed;
-
-        if(delta.X == 0 && delta.Y == 0)
-        {
-            return;
-        }
+        rawDelta.X = [event scrollingDeltaX];
+        rawDelta.Y = [event scrollingDeltaY];
+        delta.X = rawDelta.X / speed;
+        delta.Y = rawDelta.Y / speed;
+        phase = ToAvnGesturePhase([event phase]);
+        momentumPhase = ToAvnGesturePhase([event momentumPhase]);
     }
     else if (type == Magnify)
     {
         delta.X = delta.Y = [event magnification];
+        phase = ToAvnGesturePhase([event phase]);
     }
     else if (type == Rotate)
     {
         delta.X = delta.Y = [event rotation];
+        phase = ToAvnGesturePhase([event phase]);
     }
     else if (type == Swipe)
     {
         delta.X = [event deltaX];
         delta.Y = [event deltaY];
+        phase = ToAvnGesturePhase([event phase]);
     }
 
-    float pressure = 0.5f;
+    float pressure = 0.0f;
+    int pressureStage = 0;
     float xTilt = 0.0f;
     float yTilt = 0.0f;
     AvnPointerDeviceType pointerType = AvnPointerDeviceType::Mouse;
@@ -317,6 +361,7 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
                     pressure = 0.0f;
                     break;
                 default:
+                    pressure = event.pressure;
                     break;
             }
             break;
@@ -336,11 +381,21 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
                     pressure = 0.0f;
                     break;
                 default:
+                    pressure = event.pressure;
                     break;
             }
             break;
         default:
             break;
+    }
+
+    // Only the pressure events have a stage and an accurate pressure.
+    // During a pressure gesture, the other events report the last known values.
+    // Otherwise, the mouse events report their own pressure, and the events without any pressure report 0.
+    if (pointerType == AvnPointerDeviceType::Mouse && (event.type == NSEventTypePressure || _pressureStage > 0))
+    {
+        pressure = _pressure;
+        pressureStage = _pressureStage;
     }
 
     uint64_t timestamp = static_cast<uint64_t>([event timestamp] * 1000);
@@ -383,7 +438,7 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
     auto parent = _parent.tryGet();
     if(parent != nullptr)
     {
-        parent->TopLevelEvents->RawMouseEvent(type, pointerType, timestamp, modifiers, point, delta, pressure, xTilt, yTilt);
+        parent->TopLevelEvents->RawMouseEvent(type, pointerType, timestamp, modifiers, point, delta, pressure, pressureStage, xTilt, yTilt, phase, momentumPhase, rawDelta, hasPreciseScrollingDeltas);
     }
 
     // This handler is shared by all mouse event types. Only real mouse-moved
@@ -553,6 +608,28 @@ static void ConvertTilt(NSPoint tilt, float* xTilt, float* yTilt)
 {
     [self mouseEvent:event withType:Swipe];
     [super swipeWithEvent:event];
+}
+
+- (void)smartMagnifyWithEvent:(NSEvent *)event
+{
+    [self mouseEvent:event withType:SmartMagnify];
+    [super smartMagnifyWithEvent:event];
+}
+
+- (void)quickLookWithEvent:(NSEvent *)event
+{
+    [self mouseEvent:event withType:QuickLook];
+    [super quickLookWithEvent:event];
+}
+
+- (void)pressureChangeWithEvent:(NSEvent *)event
+{
+    _pressure = event.pressure;
+    _pressureStage = (int)event.stage;
+
+    // A change of pressure is reported as a move (this is also how the pressure of a pen is reported)
+    [self mouseEvent:event withType:Move];
+    [super pressureChangeWithEvent:event];
 }
 
 - (void)mouseEntered:(NSEvent *)event

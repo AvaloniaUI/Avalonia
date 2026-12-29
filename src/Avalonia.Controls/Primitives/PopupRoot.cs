@@ -124,6 +124,22 @@ namespace Avalonia.Controls.Primitives
 
         public TopLevel ParentTopLevel { get; }
 
+        /// <summary>
+        /// Gets a value indicating whether the popup descends from the specified top-level,
+        /// either directly or through its chain of parent top-levels.
+        /// </summary>
+        /// <param name="topLevel">The top-level.</param>
+        internal bool IsDescendantOf(TopLevel topLevel)
+        {
+            for (var parent = ParentTopLevel; parent is not null; parent = (parent as PopupRoot)?.ParentTopLevel)
+            {
+                if (parent == topLevel)
+                    return true;
+            }
+
+            return false;
+        }
+
         public override IReadOnlyList<Popup> OpenedPopups => (Parent as Popup)?.OpenedPopups ?? [];
 
         /// <inheritdoc/>

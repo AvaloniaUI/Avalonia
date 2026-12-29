@@ -40,9 +40,22 @@ namespace Avalonia.Headless
             var clipboardImpl = new HeadlessClipboardImplStub();
             var clipboard = new Clipboard(clipboardImpl);
 
-            s_renderTimer = opts.ShouldRenderOnUIThread
-                ? new HeadlessRenderTimer(opts.Fps)
-                : new SleepLoopRenderTimer(opts.Fps);
+            if (opts.ShouldRenderOnUIThread)
+                s_renderTimer = new HeadlessRenderTimer(opts.Fps);
+            else
+            {
+                var timer = new SleepLoopRenderTimer(opts.Fps);
+                s_renderTimer = timer;
+
+                var uiThread = Dispatcher.UIThread;
+                uiThread.ShutdownFinished += UIThreadShutdownFinished;
+
+                void UIThreadShutdownFinished(object? sender, EventArgs e)
+                {
+                    uiThread.ShutdownFinished -= UIThreadShutdownFinished;
+                    timer.Dispose();
+                }
+            }
 
             AvaloniaLocator.CurrentMutable
                 .Bind<IClipboardImpl>().ToConstant(clipboardImpl)
@@ -102,7 +115,7 @@ namespace Avalonia.Headless
         /// <summary>
         /// Render directly on the UI thread instead of using a dedicated render thread.
         /// This can be usable if your device doesn't have multiple cores to begin with.
-        /// This setting is false by default.
+        /// This setting is true by default.
         /// </summary>
         public bool ShouldRenderOnUIThread { get; set; } = true;
 
@@ -146,6 +159,13 @@ namespace Avalonia.Headless
         /// The default value is false: screen coordinates are physical pixels, as on Windows and X11.
         /// </summary>
         public bool UseLogicalDesktopCoordinates { get; set; }
+
+        /// <summary>
+        /// When true, the input methods in <see cref="HeadlessWindowExtensions"/> run pending dispatcher jobs
+        /// and render before and after the input, which suits unit tests. When false, they only raise the input.
+        /// Set it to false in an app that runs its own dispatcher loop. The default value is true.
+        /// </summary>
+        public bool RunJobsOnInput { get; set; } = true;
     }
 
     public static class AvaloniaHeadlessPlatformExtensions

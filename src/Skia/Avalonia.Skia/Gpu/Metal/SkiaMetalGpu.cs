@@ -159,18 +159,24 @@ internal class SkiaMetalGpu : ISkiaGpu
 
         public void Dispose()
         {
-            if (_surface != null)
-                _gpu._context?.Flush(_surface);
-            _gpu._context?.FlushAndSubmit();
+            try
+            {
+                if (_surface != null)
+                    _gpu._context?.Flush(_surface);
+                _gpu._context?.FlushAndSubmit();
 
-            _surface?.Dispose();
-            _surface = null;
-            _session?.Dispose();
-            _session = null;
-            _backendTarget?.Dispose();
-            _backendTarget = null;
+                _surface?.Dispose();
+                _surface = null;
+                _session?.Dispose();
+            }
+            finally
+            {
+                _session = null;
+                _backendTarget?.Dispose();
+                _backendTarget = null;
 
-            _autoReleasePool.Dispose();
+                _autoReleasePool.Dispose();
+            }
         }
 
         public GrDirectContext GrContext => _gpu._context!;

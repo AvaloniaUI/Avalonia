@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using Avalonia.Controls;
+using Avalonia.Utilities;
 
 namespace Avalonia.Styling.Activators
 {
@@ -9,16 +10,16 @@ namespace Avalonia.Styling.Activators
     /// </summary>
     internal sealed class StyleClassActivator : StyleActivatorBase, IClassesChangedListener
     {
-        private readonly IList<string> _match;
+        private readonly List<string> _match;
         private readonly Classes _classes;
 
-        public StyleClassActivator(Classes classes, IList<string> match)
+        public StyleClassActivator(Classes classes, List<string> match)
         {
             _classes = classes;
             _match = match;
         }
 
-        public static bool AreClassesMatching(IReadOnlyList<string> classes, IList<string> toMatch)
+        public static bool AreClassesMatching(Classes classes, List<string> toMatch)
         {
             int remainingMatches = toMatch.Count;
             int classesCount = classes.Count;
@@ -31,9 +32,7 @@ namespace Avalonia.Styling.Activators
 
             for (var i = 0; i < classesCount; i++)
             {
-                var c = classes[i];
-
-                if (toMatch.Contains(c))
+                if (StringListHelpers.ContainsOrdinal(toMatch, classes[i]))
                 {
                     --remainingMatches;
 

@@ -182,6 +182,8 @@ namespace Avalonia.X11
         public IntPtr _NET_WM_WINDOW_TYPE_SPLASH;
         public IntPtr _NET_WM_WINDOW_TYPE_DIALOG;
         public IntPtr _NET_WM_WINDOW_TYPE_NORMAL;
+        public IntPtr _NET_WM_WINDOW_TYPE_POPUP_MENU;
+        public IntPtr _NET_WM_WINDOW_TYPE_TOOLTIP;
         public IntPtr CLIPBOARD;
         public IntPtr CLIPBOARD_MANAGER;
         public IntPtr SAVE_TARGETS;
@@ -192,6 +194,7 @@ namespace Avalonia.X11
         public IntPtr ATOM_PAIR;
         public IntPtr MANAGER;
         public IntPtr _KDE_NET_WM_BLUR_BEHIND_REGION;
+        public IntPtr _GTK_WORKAREAS;
         public IntPtr INCR;
         public IntPtr _NET_WM_STATE_FOCUSED;
         public IntPtr AVALONIA_SAVE_TARGETS_PROPERTY_ATOM;

@@ -6,7 +6,6 @@
         MinWidth="430"
         MinHeight="475"
         Title="About Avalonia"
-        FontFamily="/Assets/Roboto-Light.ttf#Roboto"
         x:Class="Avalonia.Dialogs.AboutAvaloniaDialog"
         x:DataType="dialogs:AboutAvaloniaDialog">
 
