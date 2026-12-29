@@ -13,18 +13,17 @@ namespace Avalonia.Win32.OpenGl.Angle;
 internal class AngleExternalObjectsFeature : IGlContextExternalObjectsFeature, IDisposable
 {
     private readonly EglContext _context;
-    private readonly ID3D11Device _device;
-    private readonly ID3D11Device1 _device1;
+    private readonly ID3D11Device1 _device;
 
     public AngleExternalObjectsFeature(EglContext context)
     {
         _context = context;
         var angle = (AngleWin32EglDisplay)context.Display;
-        _device = MicroComRuntime.CreateProxyFor<ID3D11Device>(angle.GetDirect3DDevice(), false).CloneReference();
-        _device1 = _device.QueryInterface<ID3D11Device1>();
-        using var dxgiDevice = _device.QueryInterface<IDXGIDevice>();
+        using var device = MicroComRuntime.CreateProxyFor<ID3D11Device>(angle.GetDirect3DDevice(), ownsHandle: false);
+        using var dxgiDevice = device.QueryInterface<IDXGIDevice>();
         using var adapter = dxgiDevice.Adapter;
         DeviceLuid = BitConverter.GetBytes(adapter.Desc.AdapterLuid);
+        _device = device.QueryInterface<ID3D11Device1>();
     }
 
     public IReadOnlyList<string> SupportedImportableExternalImageTypes { get; } = new[]
@@ -84,7 +83,7 @@ internal class AngleExternalObjectsFeature : IGlContextExternalObjectsFeature, I
                 handle.HandleDescriptor ==
                 KnownPlatformGraphicsExternalImageHandleTypes.D3D11TextureGlobalSharedHandle ?
                     _device.OpenSharedResource(handle.Handle, &guid) :
-                    _device1.OpenSharedResource1(handle.Handle, &guid);
+                    _device.OpenSharedResource1(handle.Handle, &guid);
             using var texture = opened.QueryInterface<ID3D11Texture2D>();
             return new AngleExternalMemoryD3D11Texture2D(_context, texture, properties);
         }
