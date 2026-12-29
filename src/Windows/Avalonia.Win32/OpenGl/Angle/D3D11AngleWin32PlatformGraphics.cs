@@ -67,13 +67,21 @@ internal sealed class D3D11AngleWin32PlatformGraphics : IPlatformGraphics, IPlat
         public void OnAllTargetsIdle()
         {
             using var guard = display.Lock();
-            if (display.IsLost || display.D3D11Device is not { } device)
+            var egl = display.EglInterface;
+            if (display.IsLost || !egl.IsQueryDisplayAttribExtAvailable || !egl.IsQueryDeviceAttribExtAvailable)
                 return;
 
             try
             {
-                using var dxgi = device.QueryInterface<IDXGIDevice3>();
-                dxgi.Trim();
+                using var device = MicroComRuntime.CreateProxyOrNullFor<ID3D11Device>(
+                    display.GetDirect3DDevice(), ownsHandle: false);
+                using var dxgi = device?.QueryInterface<IDXGIDevice3>();
+                dxgi?.Trim();
+            }
+            catch (OpenGlException e)
+            {
+                Logger.TryGet(LogEventLevel.Debug, "OpenGL")
+                    ?.Log(this, "Unable to query the ANGLE device for idle trimming: {Error}", e);
             }
             catch (COMException e) when (e.HResult == unchecked((int)0x80004002))
             {

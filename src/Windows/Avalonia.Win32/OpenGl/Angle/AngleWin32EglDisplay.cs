@@ -168,7 +168,7 @@ namespace Avalonia.Win32.OpenGl.Angle
 
                 var rv = new AngleWin32EglDisplay(display, egl,
                     GetDisplayOptions(egl, () => d3dDevice.DeviceRemovedReason != 0, Cleanup),
-                    AngleOptions.PlatformApi.DirectX11) { D3D11Device = d3dDevice };
+                    AngleOptions.PlatformApi.DirectX11);
                 success = true;
                 return rv;
             }
@@ -191,9 +191,6 @@ namespace Avalonia.Win32.OpenGl.Angle
         }
 
         public AngleOptions.PlatformApi PlatformApi { get; }
-
-        // Borrowed from this display; its cleanup callback owns the COM reference.
-        public ID3D11Device? D3D11Device { get; private init; }
 
         public IntPtr GetDirect3DDevice()
         {
