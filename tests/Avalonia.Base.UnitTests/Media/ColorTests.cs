@@ -337,6 +337,24 @@ namespace Avalonia.Base.UnitTests.Media
             }
         }
 
+        // As in CSS, an out-of-range alpha or percentage is clamped. Without the clamp, the result
+        // depended on how the runtime converts an out-of-range double to byte: it wrapped on
+        // .NET 10 and earlier (rgba(255,0,0,255) was almost transparent) and saturates on .NET 11.
+        [Theory]
+        [InlineData("rgba(0,0,0,2)", 0xFF000000u)]
+        [InlineData("rgba(255,0,0,255)", 0xFFFF0000u)]
+        [InlineData("rgba(0,0,0,128)", 0xFF000000u)]
+        [InlineData("rgba(0,0,0,-1)", 0x00000000u)]
+        [InlineData("rgba(0,0,0,200%)", 0xFF000000u)]
+        [InlineData("rgba(0,0,0,-50%)", 0x00000000u)]
+        [InlineData("rgb(200%,0,0)", 0xFFFF0000u)]
+        [InlineData("rgb(-10%,0,0)", 0xFF000000u)]
+        public void Try_Parse_Clamps_Out_Of_Range_Css_Values(string input, uint expected)
+        {
+            Assert.True(Color.TryParse(input, out var color));
+            Assert.Equal(expected.ToString("X8"), color.ToUInt32().ToString("X8"));
+        }
+
         [Fact]
         public void Hsv_To_From_Hsl_Conversion()
         {

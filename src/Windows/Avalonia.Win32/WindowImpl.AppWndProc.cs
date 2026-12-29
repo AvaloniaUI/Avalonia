@@ -173,6 +173,7 @@ namespace Avalonia.Win32
 
                         _framebuffer.Dispose();
                         _inputPane?.Dispose();
+                        CancelPendingDrag();
 
                         //Window doesn't exist anymore
                         _hwnd = IntPtr.Zero;
@@ -297,6 +298,7 @@ namespace Avalonia.Win32
                             if (message == WindowsMessage.WM_LBUTTONDOWN && _pendingDrag is { } pendingDrag)
                             {
                                 _pendingDrag = null;
+                                _cancelPendingDrag = null;
                                 Dispatcher.UIThread.Post(pendingDrag, DispatcherPriority.Send);
                             }
 
@@ -419,13 +421,19 @@ namespace Avalonia.Win32
                         {
                             break;
                         }
+                        var rawDelta = ToInt32(wParam) >> 16;
                         e = new RawMouseWheelEventArgs(
                             _mouseDevice,
                             timestamp,
                             Owner,
                             PointToClient(PointFromLParam(lParam)),
-                            new Vector(0, (ToInt32(wParam) >> 16) / wheelDelta),
-                            GetMouseModifiers(wParam));
+                            new Vector(0, rawDelta / wheelDelta),
+                            GetMouseModifiers(wParam))
+                        {
+                            PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                                KnownPointerWheelPlatformDeltaFormats.Win32,
+                                new Vector(0, rawDelta), PointerWheelPlatformDeltaUnit.Value120)
+                        };
                         break;
                     }
 
@@ -435,13 +443,19 @@ namespace Avalonia.Win32
                         {
                             break;
                         }
+                        var rawDelta = ToInt32(wParam) >> 16;
                         e = new RawMouseWheelEventArgs(
                             _mouseDevice,
                             timestamp,
                             Owner,
                             PointToClient(PointFromLParam(lParam)),
-                            new Vector(-(ToInt32(wParam) >> 16) / wheelDelta, 0),
-                            GetMouseModifiers(wParam));
+                            new Vector(-rawDelta / wheelDelta, 0),
+                            GetMouseModifiers(wParam))
+                        {
+                            PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                                KnownPointerWheelPlatformDeltaFormats.Win32,
+                                new Vector(rawDelta, 0), PointerWheelPlatformDeltaUnit.Value120)
+                        };
                         break;
                     }
 
@@ -587,11 +601,15 @@ namespace Avalonia.Win32
                         {
                             break;
                         }
-                        if (message is WindowsMessage.WM_POINTERUP or WindowsMessage.WM_NCPOINTERUP)
-                        {
-                            _pendingDrag = null;
-                        }
                         GetDevicePointerInfo(wParam, out var device, out var info, out var point, out var modifiers, ref timestamp);
+
+                        // A pending drag ends when its own contact lifts, which is how a tap stays a tap, while another contact going down means a gesture such as a pinch.
+                        if (message is WindowsMessage.WM_POINTERDOWN or WindowsMessage.WM_NCPOINTERDOWN
+                            || (message is WindowsMessage.WM_POINTERUP or WindowsMessage.WM_NCPOINTERUP
+                                && info.pointerFlags.HasFlag(PointerFlags.POINTER_FLAG_PRIMARY)))
+                        {
+                            CancelPendingDrag();
+                        }
                         var eventType = GetEventType(message, info);
 
                         var args = CreatePointerArgs(device, timestamp, eventType, point, modifiers, info.pointerId);
@@ -616,7 +634,7 @@ namespace Avalonia.Win32
                         {
                             break;
                         }
-                        _pendingDrag = null;
+                        CancelPendingDrag();
                         GetDevicePointerInfo(wParam, out var device, out var info, out var point, out var modifiers, ref timestamp);
                         var eventType = device is TouchDevice ? RawPointerEventType.TouchCancel : RawPointerEventType.CancelCapture;
                         e = CreatePointerArgs(device, timestamp, eventType, point, modifiers, info.pointerId);
@@ -631,11 +649,17 @@ namespace Avalonia.Win32
                         }
                         GetDevicePointerInfo(wParam, out var device, out var info, out var point, out var modifiers, ref timestamp);
 
-                        var val = (ToInt32(wParam) >> 16) / wheelDelta;
-                        var delta = message == WindowsMessage.WM_POINTERWHEEL ? new Vector(0, val) : new Vector(val, 0);
+                        var rawVal = ToInt32(wParam) >> 16;
+                        var val = rawVal / wheelDelta;
+                        var isVertical = message == WindowsMessage.WM_POINTERWHEEL;
+                        var delta = isVertical ? new Vector(0, val) : new Vector(val, 0);
                         e = new RawMouseWheelEventArgs(device, timestamp, Owner, point.Position, delta, modifiers)
                         {
-                            RawPointerId = info.pointerId
+                            RawPointerId = info.pointerId,
+                            PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                                KnownPointerWheelPlatformDeltaFormats.Win32,
+                                isVertical ? new Vector(0, rawVal) : new Vector(rawVal, 0),
+                                PointerWheelPlatformDeltaUnit.Value120)
                         };
                         break;
                     }

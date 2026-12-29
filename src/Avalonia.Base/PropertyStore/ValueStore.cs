@@ -436,7 +436,6 @@ namespace Avalonia.PropertyStore
 
         public void SetInheritanceParent(AvaloniaObject? newParent)
         {
-            var values = AvaloniaPropertyDictionaryPool<OldNewValue>.Get();
             var oldAncestor = InheritanceAncestor;
             var newAncestor = newParent?.GetValueStore();
 
@@ -446,6 +445,8 @@ namespace Avalonia.PropertyStore
             // The old and new inheritance ancestors are the same, nothing to do here.
             if (oldAncestor == newAncestor)
                 return;
+
+            var values = AvaloniaPropertyDictionaryPool<OldNewValue>.Get();
 
             // First get the old values from the old inheritance ancestor.
             var f = oldAncestor;

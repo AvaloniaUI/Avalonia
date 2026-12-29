@@ -61,7 +61,7 @@ public enum Win32CompositionMode
     /// Render Avalonia to a texture inside the Windows.UI.Composition tree.
     /// </summary>
     /// <remarks>
-    /// Supported on Windows 10 build 17134 and above. Ignored on other versions.
+    /// Supported on Windows 10 build 18362 (version 1903) and above. Ignored on other versions.
     /// This is recommended option, as it allows window acrylic effects and high refresh rate rendering.<br/>
     /// Can only be applied with <see cref="Win32PlatformOptions.RenderingMode"/>=<see cref="Win32RenderingMode.AngleEgl"/>.
     /// </remarks>

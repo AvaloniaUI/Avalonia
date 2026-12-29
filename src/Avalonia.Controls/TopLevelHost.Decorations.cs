@@ -54,7 +54,11 @@ internal partial class TopLevelHost
     /// When non-null (including <see cref="DrawnWindowDecorationParts.None"/>), the decoration
     /// infrastructure is kept alive and parts/fullscreen state are updated.
     /// </summary>
-    internal void UpdateDrawnDecorations(DrawnWindowDecorationParts? parts, WindowState windowState, ControlTheme? theme)
+    internal void UpdateDrawnDecorations(
+        DrawnWindowDecorationParts? parts,
+        WindowState windowState,
+        bool hasFullscreenPopover,
+        ControlTheme? theme)
     {
         if (parts == null)
         {
@@ -121,7 +125,7 @@ internal partial class TopLevelHost
             InvalidateMeasure();
         }
 
-        ApplyFullscreenState(windowState == WindowState.FullScreen);
+        ApplyFullscreenState(windowState == WindowState.FullScreen, hasFullscreenPopover);
     }
 
     /// <summary>
@@ -210,24 +214,24 @@ internal partial class TopLevelHost
     }
 
     /// <summary>
-    /// Applies fullscreen-specific layer visibility: hides overlay/underlay and enables
+    /// Applies fullscreen-specific layer visibility: hides overlay/underlay and optionally enables
     /// popover hover detection, or restores normal state.
     /// </summary>
-    private void ApplyFullscreenState(bool isFullscreen)
+    private void ApplyFullscreenState(bool isFullscreen, bool hasFullscreenPopover)
     {
         if (_fullscreenPopover == null)
             return;
 
         if (isFullscreen)
         {
-            // In fullscreen mode, hide overlay and underlay, enable popover hover detection
+            // In fullscreen mode, hide overlay and underlay
             if (_overlay != null)
                 _overlay.IsVisible = false;
             if (_underlay != null)
                 _underlay.IsVisible = false;
-            // Popover starts hidden, will show on hover at top edge
+            // Popover starts hidden, will show on hover at top edge if enabled
             _fullscreenPopover.IsVisible = false;
-            _fullscreenPopoverEnabled = true;
+            _fullscreenPopoverEnabled = hasFullscreenPopover;
         }
         else
         {

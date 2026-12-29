@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Utilities;
 using Avalonia.VisualTree;
 
@@ -13,7 +14,8 @@ namespace Avalonia.Automation.Peers
     public class ControlAutomationPeer : AutomationPeer
     {
         private IReadOnlyList<AutomationPeer>? _children;
-        private bool _childrenValid;
+        private bool _hadChildren;
+        private List<WeakReference<AutomationPeer>>? _previousExternalChildren;
         private AutomationPeer? _parent;
         private bool _parentValid;
 
@@ -61,25 +63,63 @@ namespace Avalonia.Automation.Peers
 
         protected override IReadOnlyList<AutomationPeer> GetOrCreateChildrenCore()
         {
-            var children = _children ?? Array.Empty<AutomationPeer>();
+            if (_children is not null)
+                return _children;
 
-            if (_childrenValid)
-                return children;
+            var children = GetChildrenCore() ?? [];
 
-            var newChildren = GetChildrenCore() ?? Array.Empty<AutomationPeer>();
-
-            foreach (var peer in children.Except(newChildren))
+            if (_hadChildren)
             {
-                if (peer.GetParent() == this)
-                    peer.TrySetParent(null);
+                _hadChildren = false;
+                UnlinkRemovedChildren(children);
             }
 
-            foreach (var peer in newChildren)
+            foreach (var peer in children)
                 peer.TrySetParent(this);
 
-            _childrenValid = true;
-            return _children = newChildren;
+            return _children = children;
         }
+
+        /// <summary>
+        /// Clears the parent of the previous children that aren't in <paramref name="children"/>.
+        /// </summary>
+        private void UnlinkRemovedChildren(IReadOnlyList<AutomationPeer> children)
+        {
+            var externalChildren = _previousExternalChildren;
+            _previousExternalChildren = null;
+            var current = new HashSet<AutomationPeer>(children);
+
+            // Unlink visual children who aren't automation children anymore (e.g. they're now hidden)
+            foreach (var visualChild in Owner.TypedVisualChildren)
+            {
+                if (visualChild is Control control && FromElement(control) is { } peer)
+                    UnlinkIfRemoved(peer);
+            }
+
+            // Unlink any previous external child that isn't current anymore
+            if (externalChildren is not null)
+            {
+                foreach (var reference in externalChildren)
+                {
+                    if (reference.TryGetTarget(out var peer))
+                        UnlinkIfRemoved(peer);
+                }
+            }
+
+            void UnlinkIfRemoved(AutomationPeer peer)
+            {
+                if (!current.Contains(peer) && IsParentOf(peer))
+                    peer.TrySetParent(null);
+            }
+        }
+
+        private bool IsParentOf(AutomationPeer peer)
+            => (peer is ControlAutomationPeer controlPeer ? controlPeer._parent : peer.GetParent()) == this;
+
+        private bool IsVisualChildPeer(AutomationPeer peer)
+            => peer is ControlAutomationPeer { Owner: var peerOwner } &&
+               peerOwner.GetVisualParent() == Owner &&
+               FromElement(peerOwner) == peer;
 
         protected virtual IReadOnlyList<AutomationPeer>? GetChildrenCore()
         {
@@ -171,7 +211,23 @@ namespace Avalonia.Automation.Peers
         /// </summary>
         protected void InvalidateChildren()
         {
-            _childrenValid = false;
+            // Clients may never query the children again: reference the existing peers that aren't visual children weakly.
+            // We can't unlink their parent (this peer) right now as they might still be used.
+            // The next call to GetOrCreateChildrenCore is going to remove them if needed.
+            if (_children is { Count: > 0 } children)
+            {
+                _hadChildren = true;
+
+                for (var i = 0; i < children.Count; ++i)
+                {
+                    var child = children[i];
+
+                    if (!IsVisualChildPeer(child))
+                        (_previousExternalChildren ??= new()).Add(new WeakReference<AutomationPeer>(child));
+                }
+            }
+
+            _children = null;
             RaiseChildrenChangedEvent();
         }
 
@@ -184,22 +240,20 @@ namespace Avalonia.Automation.Peers
             _parentValid = false;
         }
 
+        internal bool HasContextMenu
+        {
+            get
+            {
+                using var route = Owner.BuildEventRoute(InputElement.ContextRequestedEvent);
+                return route.HasHandlers;
+            }
+        }
+
         protected override bool ShowContextMenuCore()
         {
-            var c = Owner;
-
-            while (c is object)
-            {
-                if (c.ContextMenu is object)
-                {
-                    c.ContextMenu.Open(c);
-                    return true;
-                }
-
-                c = c.Parent as Control;
-            }
-
-            return false;
+            var args = new ContextRequestedEventArgs();
+            Owner.RaiseEvent(args);
+            return args.Handled;
         }
 
         protected override AutomationLiveSetting GetLiveSettingCore() => AutomationProperties.GetLiveSetting(Owner);
@@ -218,6 +272,8 @@ namespace Avalonia.Automation.Peers
         protected override string GetClassNameCore() => Owner.GetType().Name;
         protected override string? GetItemStatusCore() => AutomationProperties.GetItemStatus(Owner);
         protected override string? GetItemTypeCore() => AutomationProperties.GetItemType(Owner);
+        protected override int GetPositionInSetCore() => AutomationProperties.GetPositionInSet(Owner);
+        protected override int GetSizeOfSetCore() => AutomationProperties.GetSizeOfSet(Owner);
         protected override bool HasKeyboardFocusCore() => Owner.IsFocused;
         protected override bool IsContentElementCore() => true;
         protected override bool IsControlElementCore() => true;
@@ -322,6 +378,20 @@ namespace Avalonia.Automation.Peers
                     AutomationElementIdentifiers.AutomationIdProperty,
                     null,
                     GetAutomationId());
+            }
+            else if (e.Property == AutomationProperties.PositionInSetProperty)
+            {
+                RaisePropertyChangedEvent(
+                    AutomationElementIdentifiers.PositionInSetProperty,
+                    e.OldValue,
+                    e.NewValue);
+            }
+            else if (e.Property == AutomationProperties.SizeOfSetProperty)
+            {
+                RaisePropertyChangedEvent(
+                    AutomationElementIdentifiers.SizeOfSetProperty,
+                    e.OldValue,
+                    e.NewValue);
             }
         }
 

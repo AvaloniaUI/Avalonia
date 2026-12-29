@@ -39,6 +39,7 @@ namespace Avalonia.Controls
         private NotifyCollectionChangedEventHandler? _preCollectionChanged;
         private NotifyCollectionChangedEventHandler? _postCollectionChanged;
         private bool _listening;
+        private int _collectionChangingCount;
 
         /// <summary>
         /// Initializes a new instance of the ItemsSourceView class for the specified data source.
@@ -138,6 +139,9 @@ namespace Avalonia.Controls
             }
         }
 
+        internal bool IsCollectionChanging
+            => _collectionChangingCount > 0;
+
         /// <summary>
         /// Retrieves the item at the specified index.
         /// </summary>
@@ -232,6 +236,7 @@ namespace Avalonia.Controls
 
         void ICollectionChangedListener.PreChanged(INotifyCollectionChanged sender, NotifyCollectionChangedEventArgs e)
         {
+            ++_collectionChangingCount;
             _preCollectionChanged?.Invoke(this, e);
         }
 
@@ -242,7 +247,14 @@ namespace Avalonia.Controls
 
         void ICollectionChangedListener.PostChanged(INotifyCollectionChanged sender, NotifyCollectionChangedEventArgs e)
         {
-            _postCollectionChanged?.Invoke(this, e);
+            try
+            {
+                _postCollectionChanged?.Invoke(this, e);
+            }
+            finally
+            {
+                --_collectionChangingCount;
+            }
         }
 
         int IList.Add(object? value) => ThrowReadOnly();
@@ -259,9 +271,18 @@ namespace Avalonia.Controls
 
         private protected void RaiseCollectionChanged(NotifyCollectionChangedEventArgs e)
         {
-            _preCollectionChanged?.Invoke(this, e);
-            _collectionChanged?.Invoke(this, e);
-            _postCollectionChanged?.Invoke(this, e);
+            ++_collectionChangingCount;
+
+            try
+            {
+                _preCollectionChanged?.Invoke(this, e);
+                _collectionChanged?.Invoke(this, e);
+                _postCollectionChanged?.Invoke(this, e);
+            }
+            finally
+            {
+                --_collectionChangingCount;
+            }
         }
 
         [MemberNotNull(nameof(_source))]

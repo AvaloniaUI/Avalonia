@@ -85,6 +85,38 @@ namespace Avalonia.Base.UnitTests.Layout
         }
 
         [Fact]
+        public void Making_Control_Visible_During_Attachment_Lays_Out_Descendants_Without_Invalidating_Them_While_Detached()
+        {
+            var host = new Decorator();
+            var root = new LayoutTestRoot();
+            var layoutManager = new DetachedInvalidationRecordingLayoutManager(root);
+            root.LayoutManager = layoutManager;
+            root.Child = host;
+            root.LayoutManager.ExecuteInitialLayoutPass();
+
+            var descendant = new LayoutTestControl { Width = 10, Height = 10 };
+            var child = new LayoutTestControl { Child = descendant };
+            var parent = new Decorator
+            {
+                Child = child,
+                IsVisible = false
+            };
+            parent.AttachedToVisualTree += (_, _) => parent.IsVisible = true;
+
+            host.Child = parent;
+            root.LayoutManager.ExecuteLayoutPass();
+
+            Assert.Empty(layoutManager.DetachedInvalidations);
+            Assert.True(child.Measured);
+            Assert.True(child.Arranged);
+            Assert.True(descendant.Measured);
+            Assert.True(descendant.Arranged);
+            Assert.True(descendant.IsMeasureValid);
+            Assert.True(descendant.IsArrangeValid);
+            Assert.Equal(new Size(10, 10), descendant.Bounds.Size);
+        }
+
+        [Fact]
         public void Arranges_InvalidateArranged_Control()
         {
             var control = new LayoutTestControl();
@@ -614,6 +646,31 @@ namespace Avalonia.Base.UnitTests.Layout
             root.LayoutManager.ExecuteLayoutPass();
 
             Assert.Same(otherRoot, child.GetVisualRoot());
+        }
+
+        /// <summary>
+        /// A layout manager that records invalidation requests made for controls
+        /// that are detached from the visual tree, and ignores those requests.
+        /// </summary>
+        private sealed class DetachedInvalidationRecordingLayoutManager(ILayoutRoot owner) : LayoutManager(owner)
+        {
+            public List<Layoutable> DetachedInvalidations { get; } = [];
+
+            public override void InvalidateMeasure(Layoutable control)
+            {
+                if (control.IsAttachedToVisualTree)
+                    base.InvalidateMeasure(control);
+                else
+                    DetachedInvalidations.Add(control);
+            }
+
+            public override void InvalidateArrange(Layoutable control)
+            {
+                if (control.IsAttachedToVisualTree)
+                    base.InvalidateArrange(control);
+                else
+                    DetachedInvalidations.Add(control);
+            }
         }
     }
 }

@@ -23,5 +23,6 @@
 -(AvnPlatformResizeReason) getResizeReason;
 -(void) setResizeReason:(AvnPlatformResizeReason)reason;
 -(void) setRenderTarget:(NSObject<IRenderTarget>* _Nonnull)target;
+-(bool) isPainting;
 -(void) raiseAccessibilityChildrenChanged;
 @end

@@ -6,10 +6,14 @@ using Avalonia.Metadata;
 namespace Avalonia.Rendering
 {
     [PrivateApi]
-    public class SleepLoopRenderTimer : IRenderTimer
+    public class SleepLoopRenderTimer : IRenderTimer, IDisposable
     {
+        private const int Stopped = 0;
+        private const int Running = 1;
+        private const int Disposed = 2;
+
         private volatile Action<TimeSpan>? _tick;
-        private volatile bool _stopped = true;
+        private volatile int _state = Stopped;
         private bool _threadStarted;
         private readonly AutoResetEvent _wakeEvent = new(false);
         private readonly Stopwatch _st = Stopwatch.StartNew();
@@ -37,8 +41,10 @@ namespace Avalonia.Rendering
             {
                 if (value != null)
                 {
+                    if (Interlocked.CompareExchange(ref _state, Running, Stopped) == Disposed)
+                        return;
+
                     _tick = value;
-                    _stopped = false;
                     if (!_threadStarted)
                     {
                         _threadStarted = true;
@@ -51,7 +57,7 @@ namespace Avalonia.Rendering
                 }
                 else
                 {
-                    _stopped = true;
+                    Interlocked.CompareExchange(ref _state, Stopped, Running);
                     _tick = null;
                 }
             }
@@ -59,12 +65,23 @@ namespace Avalonia.Rendering
 
         public bool RunsInBackground => true;
 
+        public void Dispose()
+        {
+            _state = Disposed;
+            _tick = null;
+            _wakeEvent.Set();
+        }
+
         void LoopProc()
         {
             var lastTick = _st.Elapsed;
             while (true)
             {
-                if (_stopped)
+                var state = _state;
+                if (state == Disposed)
+                    return;
+
+                if (state == Stopped)
                     _wakeEvent.WaitOne();
 
                 var now = _st.Elapsed;

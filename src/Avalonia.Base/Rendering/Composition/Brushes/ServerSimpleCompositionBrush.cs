@@ -13,6 +13,16 @@ namespace Avalonia.Rendering.Composition.Server
     {
         ITransform? IBrush.Transform => Transform;
         ITransform? IBrush.RelativeTransform => RelativeTransform;
+
+        public override void Dispose()
+        {
+            // Shared transforms outlive the brush, don't stay in their observer list.
+            RemoveObserversFromProperty(ref _transform);
+            _transform = null;
+            RemoveObserversFromProperty(ref _relativeTransform);
+            _relativeTransform = null;
+            base.Dispose();
+        }
     }
 
     internal class ServerCompositionSimpleGradientBrush : ServerCompositionSimpleBrush, IGradientBrush
