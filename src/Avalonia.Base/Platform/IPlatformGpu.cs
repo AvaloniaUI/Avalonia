@@ -26,6 +26,7 @@ public interface IPlatformGraphicsReadyStateFeature
 
 internal interface IPlatformGraphicsContextIdleFeature
 {
+    TimeSpan IdleTimeout { get; }
     void OnAllTargetsIdle();
 }
 

@@ -64,6 +64,8 @@ internal sealed class D3D11AngleWin32PlatformGraphics : IPlatformGraphics, IPlat
 
     private sealed class IdleFeature(AngleWin32EglDisplay display) : IPlatformGraphicsContextIdleFeature
     {
+        public TimeSpan IdleTimeout => TimeSpan.FromSeconds(5);
+
         public void OnAllTargetsIdle()
         {
             using var guard = display.Lock();

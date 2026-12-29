@@ -20,6 +20,7 @@ public class CompositorIdleTests : CompositorTestsBase
 
     public CompositorIdleTests()
     {
+        _idle.SetupGet(x => x.IdleTimeout).Returns(TimeSpan.FromSeconds(5));
         _context.Setup(x => x.TryGetFeature(typeof(IPlatformGraphicsContextIdleFeature))).Returns(_idle.Object);
         _graphics.Setup(x => x.CreateContext()).Returns(_context.Object);
         _services = new CompositorTestServices(graphics: _graphics.Object);
@@ -34,9 +35,12 @@ public class CompositorIdleTests : CompositorTestsBase
         base.Dispose();
     }
 
-    [Fact]
-    public void Only_The_Last_Target_Stopping_Starts_The_Five_Second_Idle_Period()
+    [Theory]
+    [InlineData(250)]
+    [InlineData(5000)]
+    public void Only_The_Last_Target_Stopping_Starts_The_Backend_Idle_Timeout(int timeoutMs)
     {
+        _idle.SetupGet(x => x.IdleTimeout).Returns(TimeSpan.FromMilliseconds(timeoutMs));
         var second = _services.Compositor.CreateCompositionTarget(() => []);
         second.IsEnabled = true;
         _services.RunJobs();
@@ -47,7 +51,7 @@ public class CompositorIdleTests : CompositorTestsBase
 
         second.IsEnabled = false;
         Drain();
-        Advance(4999);
+        Advance(timeoutMs - 1);
         Assert.Null(_services.Timer.Tick);
         _idle.Verify(x => x.OnAllTargetsIdle(), Times.Never);
 

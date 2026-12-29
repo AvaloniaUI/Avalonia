@@ -30,7 +30,7 @@ namespace Avalonia.Rendering.Composition.Server
         public Stopwatch Clock { get; } = Stopwatch.StartNew();
         public TimeSpan ServerNow { get; private set; }
         private readonly List<ServerCompositionTarget> _activeTargets = new();
-        private bool _hadActiveTargets;
+        private bool _graphicsIdleNotificationPending;
         private DispatcherTimer? _graphicsIdleTimer;
         internal BatchStreamObjectPool<object?> BatchObjectPool;
         internal BatchStreamMemoryPool BatchMemoryPool;
@@ -300,31 +300,41 @@ namespace Avalonia.Rendering.Composition.Server
                 if (target.IsWaitingForReadyRenderTarget && !target.IsWaitingForRenderLoopWakeup)
                     return true;
             
-            if (_hadActiveTargets && _activeTargets.Count == 0 &&
-                RenderInterface.GpuContext is { IsLost: false } context &&
-                context.TryGetFeature<IPlatformGraphicsContextIdleFeature>() is { } idle)
+            return ProcessGraphicsIdle();
+        }
+
+        // Let the render loop sleep unless a new batch requires another tick.
+        private bool ProcessGraphicsIdle()
+        {
+            if (!_graphicsIdleNotificationPending || _activeTargets.Count != 0)
+                return false;
+
+            if (RenderInterface.GpuContext is not { IsLost: false } context ||
+                context.TryGetFeature<IPlatformGraphicsContextIdleFeature>() is not { } idle)
+                return false;
+
+            if (_graphicsIdleTimer == null)
             {
-                // Let the render loop sleep immediately. The timer only requests a tick; even a
-                // late wakeup from a cancelled timer must respect the current idle deadline.
-                if (_graphicsIdleTimer == null)
-                    _graphicsIdleTimer = new DispatcherTimer(TimeSpan.FromSeconds(5),
-                        DispatcherPriority.Background, _dispatcher, OnGraphicsIdleTimeout);
-                else if (_dispatcher.Now >= _graphicsIdleTimer.DueTimeInMs)
-                {
-                    CancelGraphicsIdleTimer();
-                    // A batch may have arrived since ApplyPendingBatches. Commit the idle
-                    // transition under the queue lock, but never hold it across a driver call.
-                    lock (_batches)
-                    {
-                        if (_batches.Count != 0)
-                            return true;
-                        _hadActiveTargets = false;
-                    }
-                    idle.OnAllTargetsIdle();
-                }
+                _graphicsIdleTimer = new DispatcherTimer(idle.IdleTimeout,
+                    DispatcherPriority.Background, _dispatcher, OnGraphicsIdleTimeout);
+                return false;
             }
 
-            // Otherwise there is no need to waste CPU cycles, tell the timer to pause
+            // A late wakeup from a cancelled timer must respect the current deadline.
+            if (_dispatcher.Now < _graphicsIdleTimer.DueTimeInMs)
+                return false;
+
+            CancelGraphicsIdleTimer();
+            // A batch may have arrived since ApplyPendingBatches. Commit the idle
+            // transition under the queue lock, but never hold it across a driver call.
+            lock (_batches)
+            {
+                if (_batches.Count != 0)
+                    return true;
+                _graphicsIdleNotificationPending = false;
+            }
+
+            idle.OnAllTargetsIdle();
             return false;
         }
 
@@ -344,7 +354,7 @@ namespace Avalonia.Rendering.Composition.Server
         {
             CancelGraphicsIdleTimer();
             _activeTargets.Add(target);
-            _hadActiveTargets = true;
+            _graphicsIdleNotificationPending = true;
         }
 
         public void RemoveCompositionTarget(ServerCompositionTarget target)
