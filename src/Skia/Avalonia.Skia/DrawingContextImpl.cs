@@ -908,6 +908,8 @@ namespace Avalonia.Skia
                 return new SkiaLeaseFeature(this);
             if (t == typeof(ISkiaSharpApiLeaseFeature))
                 return new SkiaSharpLeaseFeature(this);
+            if (t == typeof(ISkiaTextureLeaseFeature))
+                return new TextureLeaseFeature(this);
             return null;
         }
 

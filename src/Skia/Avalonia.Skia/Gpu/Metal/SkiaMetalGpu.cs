@@ -13,6 +13,7 @@ internal class SkiaMetalGpu : ISkiaGpu
     private GrDirectContext? _context;
     private readonly IMetalDevice _device;
     private MetalSkiaSharpGpuInterop? _skiaSharpInterop;
+    private MetalSkiaTextureInterop? _textureInterop;
     private readonly SkiaMetalExternalObjectsFeature? _externalObjects;
 
     internal GrDirectContext GrContext => _context ?? throw new ObjectDisposedException(nameof(SkiaMetalGpu));
@@ -36,6 +37,8 @@ internal class SkiaMetalGpu : ISkiaGpu
     {
         _skiaSharpInterop?.Dispose();
         _skiaSharpInterop = null;
+        _textureInterop?.Dispose();
+        _textureInterop = null;
         _context?.Dispose();
         _context = null;
     }
@@ -54,6 +57,8 @@ internal class SkiaMetalGpu : ISkiaGpu
     public IPlatformGraphicsContext? PlatformGraphicsContext => _device;
 
     public SkiaSharpGpuInterop? SkiaSharpInterop => _skiaSharpInterop ??= new MetalSkiaSharpGpuInterop(_device);
+
+    public SkiaTextureInterop? TextureInterop => _textureInterop ??= new MetalSkiaTextureInterop();
 
     public IScopedResource<GrDirectContext> TryGetGrContext() =>
         ScopedResource<GrDirectContext>.Create(GrContext, EnsureCurrent().Dispose);

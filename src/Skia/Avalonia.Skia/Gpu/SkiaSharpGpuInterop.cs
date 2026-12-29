@@ -1,6 +1,5 @@
 using System;
 using Avalonia.NSkia;
-using Avalonia.NSkia.Gpu;
 using Avalonia.NSkia.Gpu.Ganesh;
 using SkiaSharp;
 
@@ -13,9 +12,7 @@ namespace Avalonia.Skia
     {
         private GRContext? _context;
         private bool _contextFailed;
-        private GrDirectContext? _textureOwner;
-        private GrBackendTexture? _texture;
-        private PixelSize _textureSize;
+        private readonly SharedGpuTexture _texture = new();
 
         /// <summary>
         /// Gets the SkiaSharp context, or null when SkiaSharp cannot use the device.
@@ -66,25 +63,12 @@ namespace Avalonia.Skia
 
             nskiaContext.FlushAndSubmit();
 
-            if (_texture == null || _textureSize != size || _textureOwner != nskiaContext)
-            {
-                DeleteTexture();
+            var texture = _texture.GetOrCreate(nskiaContext, size, () => context.Submit(true));
 
-                var texture = nskiaContext.CreateBackendTexture(size.Width, size.Height, SkColorType.RGBA_8888,
-                    Mipmapped.No, Renderable.Yes);
+            if (texture == null)
+                return null;
 
-                if (!texture.IsValid)
-                {
-                    texture.Dispose();
-                    return null;
-                }
-
-                _texture = texture;
-                _textureOwner = nskiaContext;
-                _textureSize = size;
-            }
-
-            var backendTexture = WrapTexture(_texture, size);
+            var backendTexture = WrapTexture(texture, size);
 
             if (backendTexture == null)
                 return null;
@@ -99,20 +83,7 @@ namespace Avalonia.Skia
                 return null;
             }
 
-            return new Drawing(this, nskiaContext, _texture, backendTexture, surface);
-        }
-
-        private void DeleteTexture()
-        {
-            if (_texture == null)
-                return;
-
-            _context?.Submit(true);
-            _textureOwner!.FlushAndSubmit(GrSyncCpu.Yes);
-            _textureOwner.DeleteBackendTexture(_texture);
-            _texture.Dispose();
-            _texture = null;
-            _textureOwner = null;
+            return new Drawing(this, nskiaContext, texture, backendTexture, surface);
         }
 
         /// <summary>
@@ -120,9 +91,7 @@ namespace Avalonia.Skia
         /// </summary>
         public void Abandon()
         {
-            _texture?.Dispose();
-            _texture = null;
-            _textureOwner = null;
+            _texture.Release();
             _context?.AbandonContext();
             _context?.Dispose();
             _context = null;
@@ -130,7 +99,8 @@ namespace Avalonia.Skia
 
         public virtual void Dispose()
         {
-            DeleteTexture();
+            _context?.Submit(true);
+            _texture.Delete();
             _context?.Dispose();
             _context = null;
         }
@@ -167,8 +137,7 @@ namespace Avalonia.Skia
                 Surface.Flush(true);
                 _owner.OnSkiaSharpDrawn(_nskiaContext, _texture);
 
-                return SkImages.BorrowTextureFrom(_nskiaContext, _texture, GrSurfaceOrigin.TopLeft,
-                    SkColorType.RGBA_8888, SkAlphaType.Premul, null);
+                return SharedGpuTexture.ToImage(_nskiaContext, _texture);
             }
 
             public void Dispose()

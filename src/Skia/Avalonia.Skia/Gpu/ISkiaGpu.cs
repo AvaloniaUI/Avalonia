@@ -47,6 +47,11 @@ namespace Avalonia.Skia
         /// Gets the SkiaSharp interop for the GPU context, or null when the backend has none.
         /// </summary>
         SkiaSharpGpuInterop? SkiaSharpInterop => null;
+
+        /// <summary>
+        /// Gets the texture interop for the GPU context, or null when the backend has none.
+        /// </summary>
+        SkiaTextureInterop? TextureInterop => null;
     }
     
     [Obsolete("Avalonia no longer uses this interface.")]

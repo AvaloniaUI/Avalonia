@@ -13,6 +13,7 @@ internal class VulkanSkiaGpu : ISkiaGpu
     private readonly VulkanSkiaExternalObjectsFeature? _externalObjects;
     private readonly VulkanBackendContext _backend;
     private VulkanSkiaSharpGpuInterop? _skiaSharpInterop;
+    private VulkanSkiaTextureInterop? _textureInterop;
     public IVulkanPlatformGraphicsContext Vulkan { get; private set; }
     public GrDirectContext GrContext { get; private set; }
 
@@ -42,6 +43,7 @@ internal class VulkanSkiaGpu : ISkiaGpu
         if (Vulkan.IsLost)
         {
             _skiaSharpInterop?.Abandon();
+            _textureInterop?.Abandon();
             GrContext.AbandonContext();
             GrContext.Dispose();
         }
@@ -51,6 +53,7 @@ internal class VulkanSkiaGpu : ISkiaGpu
             using (Vulkan.EnsureCurrent())
             {
                 _skiaSharpInterop?.Dispose();
+                _textureInterop?.Dispose();
                 GrContext.ReleaseResourcesAndAbandonContext();
                 GrContext.Dispose();
             }
@@ -70,6 +73,8 @@ internal class VulkanSkiaGpu : ISkiaGpu
     public IPlatformGraphicsContext? PlatformGraphicsContext => Vulkan;
 
     public SkiaSharpGpuInterop? SkiaSharpInterop => _skiaSharpInterop ??= new VulkanSkiaSharpGpuInterop(Vulkan);
+
+    public SkiaTextureInterop? TextureInterop => _textureInterop ??= new VulkanSkiaTextureInterop();
 
     public IDisposable EnsureCurrent() => Vulkan.EnsureCurrent();
     

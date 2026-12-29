@@ -11,6 +11,7 @@
     </ItemGroup>
 
     <ItemGroup Label="InternalsVisibleTo">
+      <InternalsVisibleTo Include="Avalonia.Skia.NSkia.UnitTests, PublicKey=$(AvaloniaPublicKey)" />
       <InternalsVisibleTo Include="Avalonia.Skia.RenderTests, PublicKey=$(AvaloniaPublicKey)" />
     </ItemGroup>
 

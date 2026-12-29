@@ -254,6 +254,7 @@ partial class Build : NukeBuild
             RunCoreTest("Avalonia.Markup.UnitTests");
             RunCoreTest("Avalonia.Markup.Xaml.UnitTests");
             RunCoreTest("Avalonia.Skia.UnitTests");
+            RunCoreTest("Avalonia.Skia.NSkia.UnitTests");
             RunCoreTest("Avalonia.Themes.UnitTests");
             RunCoreTest("Avalonia.Headless.UnitTests");
 

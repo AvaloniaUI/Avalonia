@@ -21,6 +21,7 @@ namespace Avalonia.Skia
         private readonly List<Action> _postDisposeCallbacks = new();
         private bool? _canCreateSurfaces;
         private GlSkiaSharpGpuInterop? _skiaSharpInterop;
+        private GlSkiaTextureInterop? _textureInterop;
         private readonly IExternalObjectsRenderInterfaceContextFeature? _externalObjectsFeature;
 
         public GlSkiaGpu(IGlContext context, long? maxResourceBytes, bool? useStencilBuffers)
@@ -167,11 +168,13 @@ namespace Avalonia.Skia
             if (_glContext.IsLost)
             {
                 _skiaSharpInterop?.Abandon();
+                _textureInterop?.Abandon();
                 _grContext.AbandonContext();
             }
             else
             {
                 _skiaSharpInterop?.Dispose();
+                _textureInterop?.Dispose();
                 _grContext.ReleaseResourcesAndAbandonContext();
             }
             _grContext.Dispose();
@@ -185,6 +188,7 @@ namespace Avalonia.Skia
         public IDisposable EnsureCurrent() => _glContext.EnsureCurrent();
         public IPlatformGraphicsContext? PlatformGraphicsContext => _glContext;
         public SkiaSharpGpuInterop? SkiaSharpInterop => _skiaSharpInterop ??= new GlSkiaSharpGpuInterop(_glContext);
+        public SkiaTextureInterop? TextureInterop => _textureInterop ??= new GlSkiaTextureInterop();
         public IScopedResource<GrDirectContext> TryGetGrContext() =>
             ScopedResource<GrDirectContext>.Create(GrContext, EnsureCurrent().Dispose);
 
