@@ -1,12 +1,15 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Avalonia.Logging;
 using Avalonia.OpenGL;
 using Avalonia.OpenGL.Angle;
 using Avalonia.OpenGL.Egl;
 using Avalonia.Platform;
+using Avalonia.Win32.DirectX;
+using MicroCom.Runtime;
 
 namespace Avalonia.Win32.OpenGl.Angle;
 
@@ -45,7 +48,8 @@ internal sealed class D3D11AngleWin32PlatformGraphics : IPlatformGraphics, IPlat
                 ExtraFeatures = new Dictionary<Type, Func<EglContext, object>>
                 {
                     [typeof(IGlPlatformSurfaceRenderTargetFactory)] = _ => new AngleD3DTextureFeature(),
-                    [typeof(IGlContextExternalObjectsFeature)] = context => new AngleExternalObjectsFeature(context)
+                    [typeof(IGlContextExternalObjectsFeature)] = context => new AngleExternalObjectsFeature(context),
+                    [typeof(IPlatformGraphicsContextIdleFeature)] = context => new IdleFeature(context, display.GetDirect3DDevice())
                 }
             });
             success = true;
@@ -55,6 +59,20 @@ internal sealed class D3D11AngleWin32PlatformGraphics : IPlatformGraphics, IPlat
         {
             if (!success)
                 display.Dispose();
+        }
+    }
+
+    private sealed class IdleFeature(EglContext context, IntPtr device) : IPlatformGraphicsContextIdleFeature
+    {
+        public void OnAllTargetsIdle()
+        {
+            using var guard = context.EnsureLocked();
+            var iid = MicroComRuntime.GetGuidFor(typeof(IDXGIDevice3));
+            if (Marshal.QueryInterface(device, in iid, out var ptr) >= 0)
+            {
+                using var dxgi = MicroComRuntime.CreateProxyFor<IDXGIDevice3>(ptr, true);
+                dxgi.Trim();
+            }
         }
     }
 

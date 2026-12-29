@@ -30,6 +30,7 @@ namespace Avalonia.Rendering.Composition.Server
         public Stopwatch Clock { get; } = Stopwatch.StartNew();
         public TimeSpan ServerNow { get; private set; }
         private readonly List<ServerCompositionTarget> _activeTargets = new();
+        private bool _hadActiveTargets;
         internal BatchStreamObjectPool<object?> BatchObjectPool;
         internal BatchStreamMemoryPool BatchMemoryPool;
         public CompositorPools Pools { get; } = new();
@@ -292,6 +293,14 @@ namespace Avalonia.Rendering.Composition.Server
                 if (target.IsWaitingForReadyRenderTarget && !target.IsWaitingForRenderLoopWakeup)
                     return true;
             
+            // Wait out the commit grace period so switching between windows doesn't evict driver caches.
+            if (_hadActiveTargets && _activeTargets.Count == 0)
+            {
+                _hadActiveTargets = false;
+                if (RenderInterface.GpuContext is { IsLost: false } context)
+                    context.TryGetFeature<IPlatformGraphicsContextIdleFeature>()?.OnAllTargetsIdle();
+            }
+
             // Otherwise there is no need to waste CPU cycles, tell the timer to pause
             return false;
         }
@@ -299,6 +308,7 @@ namespace Avalonia.Rendering.Composition.Server
         public void AddCompositionTarget(ServerCompositionTarget target)
         {
             _activeTargets.Add(target);
+            _hadActiveTargets = true;
         }
 
         public void RemoveCompositionTarget(ServerCompositionTarget target)
