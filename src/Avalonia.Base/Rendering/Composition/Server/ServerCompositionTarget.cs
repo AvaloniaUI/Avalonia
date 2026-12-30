@@ -32,6 +32,7 @@ namespace Avalonia.Rendering.Composition.Server
         private Matrix _outputTransform = Matrix.Identity;
         private bool _updateRequested;
         private bool _redrawRequested;
+        private bool _paintRequested;
         private bool _fullRedrawRequested;
         private bool _disposed;
         private readonly HashSet<ServerCompositionVisual> _attachedVisuals = new();
@@ -110,10 +111,11 @@ namespace Avalonia.Rendering.Composition.Server
 
         partial void OnLastLayoutPassTimingChanged() => _overlays.OnLastLayoutPassTimingChanged(LastLayoutPassTiming);
 
-        partial void DeserializeChangesExtra(BatchStreamReader c)
+        partial void OnFieldsDeserialized(CompositionTargetChangedFields changed)
         {
             _redrawRequested = true;
-            _fullRedrawRequested = true;
+            _paintRequested = true;
+            _fullRedrawRequested |= changed != 0;
         }
         
         
@@ -275,7 +277,9 @@ namespace Avalonia.Rendering.Composition.Server
                     {
                         var recreateLayer = needLayer &&
                                             (PixelSize != _layerSize || _layer == null || _layer.IsCorrupted);
-                        if (_fullRedrawRequested || recreateLayer
+                        // A platform paint can present a clean retained layer without replaying the scene.
+                        var canReuseLayer = needLayer && !usePartialPresentation && DirtyRects.IsEmpty;
+                        if (_fullRedrawRequested || recreateLayer || (_paintRequested && !canReuseLayer)
                                                  || (!needLayer && !usePartialPresentation &&
                                                      !properties.PreviousFrameIsRetained))
                         {
@@ -382,6 +386,7 @@ namespace Avalonia.Rendering.Composition.Server
                 partialPresentationHistory?.AfterSuccessfulDraw();
                 // Reset state
                 _fullRedrawRequested = false;
+                _paintRequested = false;
                 _redrawRequested = false;
                 DirtyRects.Initialize(renderBounds);
 
