@@ -14,7 +14,7 @@ namespace Avalonia.Skia
         private readonly PixelSize _pixelSize;
         private int _fbo;
         private int _depthStencil;
-        private int _texture;
+        private int _color;
         private SKSurface? _surface;
 
         private static readonly bool[] TrueFalse = new[] { true, false };
@@ -24,28 +24,21 @@ namespace Avalonia.Skia
             _grContext = grContext;
             _glContext = glContext;
             _pixelSize = pixelSize;
-            var InternalFormat = glContext.Version.Type == GlProfileType.OpenGLES ? GL_RGBA : GL_RGBA8;
             var gl = glContext.GlInterface;
             
             // Save old bindings
             gl.GetIntegerv(GL_FRAMEBUFFER_BINDING, out var oldFbo);
             gl.GetIntegerv(GL_RENDERBUFFER_BINDING, out var oldRenderbuffer);
-            gl.GetIntegerv(GL_TEXTURE_BINDING_2D, out var oldTexture);
 
-            
             // Generate FBO
             _fbo = gl.GenFramebuffer();
             gl.BindFramebuffer(GL_FRAMEBUFFER, _fbo);
 
-            // Create a texture to render into
-            _texture = gl.GenTexture();
-            gl.BindTexture(GL_TEXTURE_2D, _texture);
-            gl.TexImage2D(GL_TEXTURE_2D, 0,
-                InternalFormat, pixelSize.Width, pixelSize.Height,
-                0, GL_RGBA, GL_UNSIGNED_BYTE, IntPtr.Zero);
-            gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            gl.FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _texture, 0);
+            // BlitFramebuffer reads the attachment directly; it doesn't need a sampleable texture.
+            _color = gl.GenRenderbuffer();
+            gl.BindRenderbuffer(GL_RENDERBUFFER, _color);
+            gl.RenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, pixelSize.Width, pixelSize.Height);
+            gl.FramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, _color);
 
             var success = false;
             foreach (var useStencil8 in TrueFalse)
@@ -79,13 +72,12 @@ namespace Avalonia.Skia
             }
             
             gl.BindRenderbuffer(GL_RENDERBUFFER, oldRenderbuffer);
-            gl.BindTexture(GL_TEXTURE_2D, oldTexture);
             gl.BindFramebuffer(GL_FRAMEBUFFER, oldFbo);
 
             if (!success)
             {
                 gl.DeleteFramebuffer(_fbo);
-                gl.DeleteTexture(_texture);
+                gl.DeleteRenderbuffer(_color);
                 throw new OpenGlException("Unable to create FBO with stencil");
             }
 
@@ -108,7 +100,7 @@ namespace Avalonia.Skia
                     if (_fbo != 0)
                     {
                         gl.DeleteFramebuffer(_fbo);
-                        gl.DeleteTexture(_texture);
+                        gl.DeleteRenderbuffer(_color);
                         gl.DeleteRenderbuffer(_depthStencil);
                     }
                 }
@@ -123,7 +115,7 @@ namespace Avalonia.Skia
             }
             finally
             {
-                _fbo = _texture = _depthStencil = 0;
+                _fbo = _color = _depthStencil = 0;
             }
         }
 
