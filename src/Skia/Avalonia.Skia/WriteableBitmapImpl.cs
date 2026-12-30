@@ -133,8 +133,49 @@ namespace Avalonia.Skia
                     _image = GetSnapshot();
                     _imageValid = true;
                 }
+
+                if (context.Surface != null && context.GrContext is { } gr &&
+                    sourceRect == SKRect.Create(PixelSize.Width, PixelSize.Height) &&
+                    samplingOptions.Mipmap == SKMipmapMode.None && !samplingOptions.UseCubic &&
+                    _bitmap.ByteCount > gr.GetResourceCacheLimit() &&
+                    TryDrawClipped(context.Canvas, destRect, samplingOptions, paint))
+                    return;
+
                 context.Canvas.DrawImage(_image, sourceRect, destRect, samplingOptions, paint);
             }
+        }
+
+        private bool TryDrawClipped(SKCanvas canvas, SKRect destination, SKSamplingOptions sampling, SKPaint paint)
+        {
+            // Skia may upload entire tiles for a tiny dirty region of an image too large to cache.
+            // Only use a raster subset when the device and source pixel coordinates coincide.
+            var clip = canvas.DeviceClipBounds;
+            if (clip.IsEmpty || clip.Width >= PixelSize.Width / 4 || clip.Height >= PixelSize.Height / 4)
+                return false;
+
+            var m = canvas.TotalMatrix;
+            if (m.SkewX != 0 || m.SkewY != 0 || m.ScaleX <= 0 || m.ScaleY <= 0 ||
+                m.Persp0 != 0 || m.Persp1 != 0 || m.Persp2 != 1 ||
+                m.MapRect(destination) != SKRect.Create(PixelSize.Width, PixelSize.Height))
+                return false;
+
+            // Keep the linear filter's neighbours. The view shares the locked bitmap's pixels and stride.
+            clip.Inflate(1, 1);
+            clip.Intersect(SKRectI.Create(PixelSize.Width, PixelSize.Height));
+            var dst = new SKRect(destination.Left + clip.Left / m.ScaleX, destination.Top + clip.Top / m.ScaleY,
+                destination.Left + clip.Right / m.ScaleX, destination.Top + clip.Bottom / m.ScaleY);
+            // Large translations can round away individual pixels even if the full bounds match.
+            if (m.MapRect(dst) != (SKRect)clip)
+                return false;
+
+            using var pixels = _bitmap.PeekPixels();
+            using var subset = pixels?.ExtractSubset(clip);
+            using var image = subset == null ? null : SKImage.FromPixels(subset);
+            if (image == null)
+                return false;
+
+            canvas.DrawImage(image, dst, sampling, paint);
+            return true;
         }
 
         /// <inheritdoc />
