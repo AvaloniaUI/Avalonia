@@ -185,6 +185,47 @@ public class RenderTargetPresentationTests : TestBase
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void RequestRedraw_Reuses_The_Layer_Only_For_Full_Presentation(bool partial, bool regions)
+    {
+        if (!MesaSoftwareRenderer.GlEnabled)
+            return;
+        using var fixture = new Fixture(false, regions, 8);
+        fixture.Surface.SupportsPartialPresentation = partial;
+        var target = fixture.Renderer.CompositionTarget;
+        var events = new DebugEvents();
+        target.Server.DebugEvents = events;
+        fixture.Pump();
+        var pixels = fixture.Surface.Snapshot();
+        var presented = fixture.Surface.Presented;
+        var full = events.RenderedVisuals;
+        Assert.True(full > 0);
+
+        events.RenderedVisuals = 0;
+        target.RequestRedraw();
+        fixture.Pump();
+        Assert.Equal(++presented, fixture.Surface.Presented);
+        Assert.Equal(pixels, fixture.Surface.Snapshot());
+        Assert.Equal(partial ? full : 0, events.RenderedVisuals);
+
+        events.RenderedVisuals = 0;
+        fixture.Rectangle.Fill = Brushes.Blue;
+        target.RequestRedraw();
+        fixture.Pump();
+        Assert.Equal(full, events.RenderedVisuals);
+        Assert.NotEqual(pixels, fixture.Surface.Snapshot());
+
+        events.RenderedVisuals = 0;
+        target.BackgroundColor = Colors.Green;
+        target.RequestRedraw();
+        fixture.Pump();
+        Assert.Equal(full, events.RenderedVisuals);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Retained_Layer_Is_Presented_Without_New_Scene_Dirty_Rects(bool regions)
