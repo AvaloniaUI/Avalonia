@@ -177,7 +177,9 @@ partial class ServerCompositionVisual
     
     protected void AddExtraDirtyRect(LtrbRect rect)
     {
-        _extraDirtyRect = _delayPropagateHasExtraDirtyRects ? _extraDirtyRect.Union(rect) : rect;
+        // A disabled target can receive several property passes before it consumes the damage.
+        _extraDirtyRect = _delayPropagateHasExtraDirtyRects || _needsToAddExtraDirtyRectToDirtyRegion
+            ? _extraDirtyRect.Union(rect) : rect;
         _delayPropagateHasExtraDirtyRects = true;
         EnqueueOwnPropertiesRecompute();
     }
