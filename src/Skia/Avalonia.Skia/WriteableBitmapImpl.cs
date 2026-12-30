@@ -17,6 +17,8 @@ namespace Avalonia.Skia
         private static readonly SKBitmapReleaseDelegate s_releaseDelegate = ReleaseProc;
         private SKBitmap _bitmap;
         private SKImage? _image;
+        private SKBitmap? _tileSource;
+        private WeakReference<GRContext>? _lastFullDrawContext;
         private bool _imageValid;
         private readonly object _lock = new();
         
@@ -121,33 +123,48 @@ namespace Avalonia.Skia
         /// <inheritdoc />
         public void Draw(DrawingContextImpl context, SKRect sourceRect, SKRect destRect, SKSamplingOptions samplingOptions, SKPaint paint)
         {
+            // A caller holding a writable framebuffer can draw and then keep writing.
+            // Don't reuse or populate either image cache until the write is complete.
+            if (Monitor.IsEntered(_lock))
+            {
+                using var snapshot = GetSnapshot();
+                context.Canvas.DrawImage(snapshot, sourceRect, destRect, samplingOptions, paint);
+                return;
+            }
+
             lock (_lock)
             {
-                if (_image == null || !_imageValid)
+                if (!_imageValid)
                 {
                     _image?.Dispose();
                     _image = null;
-                    // NOTE: this does a snapshot of the bitmap. If SKCanvas is not GPU-backed we might want to avoid
-                    // that by force-sharing the pixel data with SKBitmap, but that would require manual pixel
-                    // buffer management
-                    _image = GetSnapshot();
-                    _imageValid = true;
                 }
 
-                if (context.Surface != null && context.GrContext is { } gr &&
-                    sourceRect == SKRect.Create(PixelSize.Width, PixelSize.Height) &&
-                    samplingOptions.Mipmap == SKMipmapMode.None && !samplingOptions.UseCubic &&
-                    _bitmap.ByteCount > gr.GetResourceCacheLimit() &&
+                // A raster snapshot alone doesn't mean this GPU has seen the current pixels.
+                var gpu = context.Surface != null ? context.GrContext : null;
+                var fullSource = sourceRect == SKRect.Create(PixelSize.Width, PixelSize.Height);
+                if (gpu != null && fullSource && samplingOptions.Mipmap == SKMipmapMode.None &&
+                    !samplingOptions.UseCubic && (_lastFullDrawContext == null ||
+                    !_lastFullDrawContext.TryGetTarget(out var previous) || previous != gpu ||
+                    _bitmap.ByteCount > gpu.GetResourceCacheLimit()) &&
                     TryDrawClipped(context.Canvas, destRect, samplingOptions, paint))
                     return;
 
+                _image ??= GetSnapshot();
+                _imageValid = true;
                 context.Canvas.DrawImage(_image, sourceRect, destRect, samplingOptions, paint);
+                if (gpu != null && fullSource)
+                {
+                    if (_lastFullDrawContext == null)
+                        _lastFullDrawContext = new WeakReference<GRContext>(gpu);
+                    else
+                        _lastFullDrawContext.SetTarget(gpu);
+                }
             }
         }
 
         private bool TryDrawClipped(SKCanvas canvas, SKRect destination, SKSamplingOptions sampling, SKPaint paint)
         {
-            // Skia may upload entire tiles for a tiny dirty region of an image too large to cache.
             // Only use a raster subset when the device and source pixel coordinates coincide.
             var clip = canvas.DeviceClipBounds;
             if (clip.IsEmpty || clip.Width >= PixelSize.Width / 4 || clip.Height >= PixelSize.Height / 4)
@@ -168,9 +185,24 @@ namespace Avalonia.Skia
             if (m.MapRect(dst) != (SKRect)clip)
                 return false;
 
-            using var pixels = _bitmap.PeekPixels();
-            using var subset = pixels?.ExtractSubset(clip);
-            using var image = subset == null ? null : SKImage.FromPixels(subset);
+            // Ganesh keys cached tiles by pixel ref generation and subset bounds. Keep a
+            // read-only view until the next write; FromBitmap would copy a mutable subset.
+            if (_tileSource == null)
+            {
+                var source = new SKBitmap();
+                if (!source.InstallPixels(_bitmap.Info, _bitmap.GetPixels(), _bitmap.RowBytes))
+                {
+                    source.Dispose();
+                    return false;
+                }
+                source.SetImmutable();
+                _tileSource = source;
+            }
+
+            using var subset = new SKBitmap();
+            if (!_tileSource.ExtractSubset(subset, clip))
+                return false;
+            using var image = SKImage.FromBitmap(subset);
             if (image == null)
                 return false;
 
@@ -185,6 +217,8 @@ namespace Avalonia.Skia
             {
                 _image?.Dispose();
                 _image = null;
+                _tileSource?.Dispose();
+                _tileSource = null;
                 _bitmap.Dispose();
                 _bitmap = null!;
             }
@@ -242,6 +276,9 @@ namespace Avalonia.Skia
                 _parent = parent;
                 _bitmap = bitmap;
                 Monitor.Enter(parent._lock);
+                parent._tileSource?.Dispose();
+                parent._tileSource = null;
+                parent._lastFullDrawContext?.SetTarget(null!);
             }
 
             /// <inheritdoc />
