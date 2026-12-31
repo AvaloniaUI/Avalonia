@@ -114,6 +114,7 @@ namespace Avalonia.Input.TextInput
         }
     }
 
+    // TODO13: remove, replacing it with TextSelectionRange, which then takes over the name TextSelection.
     public record struct TextSelection(int Start, int End);
 
     public enum ContextMenuAction
