@@ -184,5 +184,82 @@ namespace Avalonia.Controls.UnitTests.Presenters
                 Assert.True(arrangedCaret.Item1.X > initialCaret.Item1.X);
             }
         }
+
+        [Fact]
+        public void Caret_Set_Inside_A_Cluster_Keeps_Its_Index_And_Is_Drawn_At_The_Previous_Stop()
+        {
+            using (UnitTestApplication.Start(TestServices.StyledWindow))
+            {
+                var presenter = new TextPresenter { Text = "a\U0001F600c" };
+                presenter.Measure(Size.Infinity);
+
+                presenter.CaretIndex = 2;
+
+                Assert.Equal(2, presenter.CaretIndex);
+                Assert.Equal(presenter.TextLayout.HitTestTextPosition(1).X, presenter.CursorRectangle.X, 3);
+            }
+        }
+
+        [Fact]
+        public void Caret_And_Selection_Set_Before_The_Text_Are_Applied_With_The_Text()
+        {
+            using (UnitTestApplication.Start(TestServices.StyledWindow))
+            {
+                var presenter = new TextPresenter { CaretIndex = 2, SelectionStart = 1, SelectionEnd = 2 };
+
+                presenter.Text = "abc";
+
+                Assert.Equal(2, presenter.CaretIndex);
+                Assert.Equal(1, presenter.SelectionStart);
+                Assert.Equal(2, presenter.SelectionEnd);
+            }
+        }
+
+        [Fact]
+        public void Preedit_Text_Can_Be_Set_After_The_Text_Shrinks()
+        {
+            using (UnitTestApplication.Start(TestServices.StyledWindow))
+            {
+                var presenter = new TextPresenter { Text = "abcde", CaretIndex = 4 };
+                presenter.Measure(Size.Infinity);
+
+                presenter.Text = "a";
+                presenter.PreeditText = "x";
+                presenter.Measure(Size.Infinity);
+
+                Assert.Equal(1, presenter.CaretIndex);
+                Assert.Equal(presenter.TextLayout.HitTestTextPosition(2).X, presenter.CursorRectangle.X, 3);
+            }
+        }
+
+        [Fact]
+        public void Caret_Stays_Behind_The_Preedit_Text_When_The_Password_Is_Revealed()
+        {
+            using (UnitTestApplication.Start(TestServices.StyledWindow))
+            {
+                var presenter = new TextPresenter { Text = "abc", PasswordChar = '*', CaretIndex = 1 };
+                presenter.PreeditText = "xy";
+                presenter.Measure(Size.Infinity);
+
+                presenter.RevealPassword = true;
+                presenter.Measure(Size.Infinity);
+
+                Assert.Equal(1, presenter.CaretIndex);
+                Assert.Equal(presenter.TextLayout.HitTestTextPosition(3).X, presenter.CursorRectangle.X, 3);
+            }
+        }
+
+        [Fact]
+        public void Moving_The_Caret_Of_A_Standalone_Presenter_Updates_Its_Caret_Index()
+        {
+            using (UnitTestApplication.Start(TestServices.StyledWindow))
+            {
+                var presenter = new TextPresenter { Text = "255", SelectionStart = 0, SelectionEnd = 3 };
+
+                presenter.MoveCaretHorizontal();
+
+                Assert.Equal(1, presenter.CaretIndex);
+            }
+        }
     }
 }
