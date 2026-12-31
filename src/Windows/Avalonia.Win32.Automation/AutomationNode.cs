@@ -309,6 +309,25 @@ namespace Avalonia.Win32.Automation
                 (int)UiaEventId.LiveRegionChanged);
         }
 
+        protected void RaiseSelectionChanged()
+        {
+            var selection = Peer.GetProvider<AAP.ISelectionProvider>()?.GetSelection();
+
+            // A single selected item is announced by its own event. Clients read any other selection again.
+            if (selection?.Count == 1)
+            {
+                UiaCoreProviderApi.UiaRaiseAutomationEvent(
+                    GetOrCreate(selection[0]),
+                    (int)UiaEventId.SelectionItem_ElementSelected);
+            }
+            else
+            {
+                UiaCoreProviderApi.UiaRaiseAutomationEvent(
+                    this,
+                    (int)UiaEventId.Selection_Invalidated);
+            }
+        }
+
         private RootAutomationNode? GetRoot()
         {
             Dispatcher.UIThread.VerifyAccess();
@@ -334,6 +353,11 @@ namespace Avalonia.Win32.Automation
             if (id == UiaPropertyId.Name && Peer.GetLiveSetting() != AutomationLiveSetting.Off)
             {
                 RaiseLiveRegionChanged();
+            }
+
+            if (id == UiaPropertyId.SelectionSelection)
+            {
+                RaiseSelectionChanged();
             }
         }
 
