@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using Avalonia.Media.Fonts;
+using Avalonia.Utilities;
 
 namespace Avalonia.Media
 {
@@ -17,11 +19,87 @@ namespace Avalonia.Media
     /// sizes in points). Values are clamped to the axis range and normalized per font when
     /// the settings are applied; axes a font does not declare are ignored.
     /// </param>
-    public readonly record struct FontVariation(OpenTypeTag Tag, double Value)
+    public readonly record struct FontVariation(OpenTypeTag Tag, double Value) : IParsable<FontVariation>, IFormattable
     {
+        /// <summary>
+        /// Parses a <c>tag=value</c> string, e.g. <c>wght=700</c>.
+        /// </summary>
+        public static FontVariation Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="FontVariation"/>. The provider is ignored.
+        /// </summary>
+        public static FontVariation Parse(string s, IFormatProvider? provider)
+        {
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
+            return TryParse(s.AsSpan().Trim(), out var result, out var error) ? result : throw new FormatException(error);
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="FontVariation"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out FontVariation result)
+        {
+            result = default;
+            return s is not null && TryParse(s.AsSpan().Trim(), out result, out _);
+        }
+
+        internal static bool TryParse(
+            ReadOnlySpan<char> pair,
+            out FontVariation result,
+            [NotNullWhen(false)] out string? error)
+        {
+            result = default;
+            error = null;
+
+            var separator = pair.IndexOf('=');
+
+            if (separator <= 0 || separator == pair.Length - 1)
+            {
+                error = $"Invalid font variation '{pair.ToString()}': expected tag=value.";
+                return false;
+            }
+
+            var tagText = pair.Slice(0, separator).Trim();
+            var valueText = pair.Slice(separator + 1).Trim();
+
+            if (tagText.IsEmpty || tagText.Length > 4)
+            {
+                error = $"Invalid font variation axis tag '{tagText.ToString()}'.";
+                return false;
+            }
+
+            // The value text is already trimmed, so no whitespace styles — NumberStyles.Float
+            // would silently re-allow leading/trailing whitespace inside the number itself.
+            const NumberStyles valueStyles =
+                NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
+
+            if (!double.TryParse(valueText, valueStyles, CultureInfo.InvariantCulture, out var value) ||
+                double.IsNaN(value))
+            {
+                error = $"Invalid font variation value '{valueText.ToString()}' for axis '{tagText.ToString()}'.";
+                return false;
+            }
+
+            result = new FontVariation(OpenTypeTag.Parse(tagText.ToString()), value);
+            return true;
+        }
+
         /// <summary>Returns the <c>tag=value</c> form, e.g. <c>wght=700</c>.</summary>
-        public override string ToString() =>
-            string.Create(CultureInfo.InvariantCulture, $"{Tag}={Value}");
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the variation. The format applies to the value. The provider is ignored.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider) =>
+            $"{Tag}={Value.ToString(format, CultureInfo.InvariantCulture)}";
     }
 
     /// <summary>
@@ -44,12 +122,13 @@ namespace Avalonia.Media
     /// <c>null</c> and <see cref="Empty"/> both mean "design defaults".
     /// </para>
     /// <para>
-    /// The string form accepted by <see cref="Parse"/> (and produced by
-    /// <see cref="ToString"/>) is a comma-separated list of <c>tag=value</c> pairs, e.g.
+    /// The string form accepted by <see cref="Parse(string)"/> (and produced by
+    /// <see cref="ToString()"/>) is a comma-separated list of <c>tag=value</c> pairs, e.g.
     /// <c>"wght=700, wdth=85"</c>, usable directly in XAML.
     /// </para>
     /// </remarks>
-    public sealed class FontVariationSettings : IEquatable<FontVariationSettings>
+    public sealed class FontVariationSettings :
+        IEquatable<FontVariationSettings>, IParsable<FontVariationSettings>, IFormattable
     {
         private readonly ImmutableArray<FontVariation> _variations;
         private readonly int _hashCode;
@@ -155,16 +234,49 @@ namespace Avalonia.Media
         /// a valid four-character OpenType tag, or a value is not an invariant number
         /// (<c>NaN</c> is rejected; infinite values are accepted and clamp to the axis
         /// range when applied).</exception>
-        public static FontVariationSettings Parse(string s)
+        public static FontVariationSettings Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="FontVariationSettings"/>. The provider is ignored.
+        /// </summary>
+        public static FontVariationSettings Parse(string s, IFormatProvider? provider)
         {
             if (s is null)
             {
                 throw new ArgumentNullException(nameof(s));
             }
 
+            return TryParseCore(s, out var result, out var error) ? result : throw new FormatException(error);
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="FontVariationSettings"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out FontVariationSettings result)
+        {
+            if (s is null)
+            {
+                result = null;
+                return false;
+            }
+
+            return TryParseCore(s, out result, out _);
+        }
+
+        private static bool TryParseCore(
+            string s,
+            [NotNullWhen(true)] out FontVariationSettings? result,
+            [NotNullWhen(false)] out string? error)
+        {
+            result = null;
+            error = null;
+
             if (string.IsNullOrWhiteSpace(s))
             {
-                return Empty;
+                result = Empty;
+                return true;
             }
 
             var variations = new List<FontVariation>();
@@ -178,39 +290,16 @@ namespace Avalonia.Media
                     continue;
                 }
 
-                var separator = pair.IndexOf('=');
-
-                if (separator <= 0 || separator == pair.Length - 1)
+                if (!FontVariation.TryParse(pair, out var variation, out error))
                 {
-                    throw new FormatException(
-                        $"Invalid font variation '{pair.ToString()}': expected tag=value.");
+                    return false;
                 }
 
-                var tagText = pair.Slice(0, separator).Trim();
-                var valueText = pair.Slice(separator + 1).Trim();
-
-                if (tagText.IsEmpty || tagText.Length > 4)
-                {
-                    throw new FormatException(
-                        $"Invalid font variation axis tag '{tagText.ToString()}'.");
-                }
-
-                // The value text is already trimmed, so no whitespace styles — NumberStyles.Float
-                // would silently re-allow leading/trailing whitespace inside the number itself.
-                const NumberStyles valueStyles =
-                    NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
-
-                if (!double.TryParse(valueText, valueStyles, CultureInfo.InvariantCulture, out var value) ||
-                    double.IsNaN(value))
-                {
-                    throw new FormatException(
-                        $"Invalid font variation value '{valueText.ToString()}' for axis '{tagText.ToString()}'.");
-                }
-
-                variations.Add(new FontVariation(OpenTypeTag.Parse(tagText.ToString()), value));
+                variations.Add(variation);
             }
 
-            return variations.Count == 0 ? Empty : new FontVariationSettings(variations);
+            result = variations.Count == 0 ? Empty : new FontVariationSettings(variations);
+            return true;
         }
 
         /// <summary>
@@ -272,7 +361,13 @@ namespace Avalonia.Media
         }
 
         /// <summary>Returns the parseable string form, e.g. <c>wght=700,wdth=85</c>.</summary>
-        public override string ToString()
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the settings. The format applies to each value. The provider is ignored.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
         {
             if (_variations.IsEmpty)
             {
@@ -288,7 +383,7 @@ namespace Avalonia.Media
                     builder.Append(',');
                 }
 
-                builder.Append(variation.ToString());
+                builder.Append(variation.ToString(format, formatProvider));
             }
 
             return builder.ToString();

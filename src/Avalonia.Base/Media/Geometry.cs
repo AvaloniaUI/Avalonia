@@ -19,7 +19,8 @@ namespace Avalonia.Media
     public abstract class Geometry :
         AvaloniaObject,
         ICompositionRenderResource<ServerCompositionSimpleGeometry>,
-        ICompositorSerializable
+        ICompositorSerializable,
+        IParsable<Geometry>
     {
         /// <summary>
         /// Defines the <see cref="Transform"/> property.
@@ -96,6 +97,23 @@ namespace Avalonia.Media
         /// <param name="s">The string.</param>
         /// <returns>A <see cref="StreamGeometry"/>.</returns>
         public static Geometry Parse(string s) => StreamGeometry.Parse(s);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="Geometry"/>. The provider is ignored.
+        /// </summary>
+        public static Geometry Parse(string s, IFormatProvider? provider) => StreamGeometry.Parse(s, provider);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="Geometry"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out Geometry result)
+        {
+            var success = StreamGeometry.TryParse(s, provider, out StreamGeometry? geometry);
+            result = geometry;
+            return success;
+        }
 
         /// <summary>
         /// Clones the geometry.

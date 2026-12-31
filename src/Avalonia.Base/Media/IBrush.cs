@@ -1,4 +1,6 @@
+using System;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using Avalonia.Metadata;
 
 namespace Avalonia.Media
@@ -8,7 +10,7 @@ namespace Avalonia.Media
     /// </summary>
     [TypeConverter(typeof(BrushConverter))]
     [NotClientImplementable]
-    public interface IBrush
+    public interface IBrush : IParsable<IBrush>
     {
         /// <summary>
         /// Gets the opacity of the brush.
@@ -33,5 +35,10 @@ namespace Avalonia.Media
         /// units, for example - without baking any one consumer's bounds into a matrix.
         /// </summary>
         ITransform? RelativeTransform { get; }
+
+        static IBrush IParsable<IBrush>.Parse(string s, IFormatProvider? provider) => Brush.Parse(s, provider);
+
+        static bool IParsable<IBrush>.TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out IBrush result) =>
+            Brush.TryParse(s, provider, out result);
     }
 }

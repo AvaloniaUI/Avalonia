@@ -1,11 +1,12 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using Avalonia.Media.Fonts;
 using Avalonia.Utilities;
 
 namespace Avalonia.Media
 {
-    public sealed class FontFamily
+    public sealed class FontFamily : IParsable<FontFamily>
     {
         public const string DefaultFontFamilyName = "$Default";
 
@@ -211,6 +212,27 @@ namespace Avalonia.Media
             }
 
             return new FontFamily(baseUri, s);
+        }
+
+        // Explicit, because a public overload would make Parse(s, null) ambiguous with the Uri overload.
+        static FontFamily IParsable<FontFamily>.Parse(string s, IFormatProvider? provider)
+        {
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException($"Invalid font family: '{s}'.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="FontFamily"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out FontFamily result)
+        {
+            result = string.IsNullOrEmpty(s) ? null : new FontFamily(s);
+            return result is not null;
         }
 
         /// <summary>

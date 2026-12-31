@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using Avalonia.Utilities;
 
 namespace Avalonia.Media
@@ -7,7 +8,7 @@ namespace Avalonia.Media
     /// <summary>
     /// Represents a collection of <see cref="BoxShadow"/>s.
     /// </summary>
-    public struct BoxShadows
+    public struct BoxShadows : IParsable<BoxShadows>, IFormattable
     {
         private const char Separator = ',';
         private const char OpeningParenthesis = '(';
@@ -89,6 +90,16 @@ namespace Avalonia.Media
             return StringBuilderCache.GetStringAndRelease(sb);
         }
 
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the box shadows. Only the "G" format is supported. The provider is ignored.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            PrimitiveFormatting.EnsureGeneralFormat(format);
+            return ToString();
+        }
+
         [EditorBrowsable(EditorBrowsableState.Never)]
 #pragma warning disable CA1815 // Override equals and operator equals on value types
         public struct BoxShadowsEnumerator
@@ -120,32 +131,70 @@ namespace Avalonia.Media
         /// </summary>
         /// <param name="s">The input string to parse.</param>
         /// <returns>A new <see cref="BoxShadows"/> collection.</returns>
-        public static BoxShadows Parse(string s)
+        public static BoxShadows Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="BoxShadows"/>. The provider is ignored.
+        /// </summary>
+        public static BoxShadows Parse(string s, IFormatProvider? provider)
         {
-            var sp = StringSplitter.SplitRespectingBrackets(
-                s, Separator, OpeningParenthesis, ClosingParenthesis,
-                StringSplitOptions.RemoveEmptyEntries);
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException($"Invalid BoxShadows: '{s}'.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="BoxShadows"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out BoxShadows result)
+        {
+            result = default;
+
+            if (s is null ||
+                !StringSplitter.TrySplitRespectingBrackets(
+                    s, [Separator],
+                    OpeningParenthesis, ClosingParenthesis,
+                    StringSplitOptions.RemoveEmptyEntries,
+                    out var sp))
+            {
+                return false;
+            }
+
             if (sp.Length == 0
                 || (sp.Length == 1 &&
                     (string.IsNullOrWhiteSpace(sp[0])
                      || sp[0] == "none")))
             {
-                return new BoxShadows();
+                return true;
             }
 
-            var first = BoxShadow.Parse(sp[0]);
+            if (!BoxShadow.TryParse(sp[0], null, out var first))
+            {
+                return false;
+            }
+
             if (sp.Length == 1)
             {
-                return new BoxShadows(first);
+                result = new BoxShadows(first);
+                return true;
             }
 
             var rest = new BoxShadow[sp.Length - 1];
             for (var c = 0; c < rest.Length; c++)
             {
-                rest[c] = BoxShadow.Parse(sp[c + 1]);
+                if (!BoxShadow.TryParse(sp[c + 1], null, out rest[c]))
+                {
+                    return false;
+                }
             }
 
-            return new BoxShadows(first, rest);
+            result = new BoxShadows(first, rest);
+            return true;
         }
 
         /// <summary>

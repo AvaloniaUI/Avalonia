@@ -1,13 +1,16 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Avalonia.Utilities;
 
 namespace Avalonia.Media;
 
 /// <summary>
 /// Font feature
 /// </summary>
-public record FontFeature
+public record FontFeature : IParsable<FontFeature>, IFormattable
 {
     private const int DefaultValue = 1;
     private const int InfinityEnd = -1;
@@ -83,11 +86,34 @@ public record FontFeature
     // ReSharper disable once UnusedMember.Global
     public static FontFeature Parse(string s)
     {
+        ArgumentNullException.ThrowIfNull(s);
+        return TryParse(s, null, out var result) ? result : new FontFeature();
+    }
+
+    /// <inheritdoc/>
+    /// <summary>
+    /// Parses a <see cref="FontFeature"/>. Returns a default value for an invalid string. The provider is ignored.
+    /// </summary>
+    public static FontFeature Parse(string s, IFormatProvider? provider) => Parse(s);
+
+    /// <inheritdoc/>
+    /// <summary>
+    /// Tries to parse a <see cref="FontFeature"/>. The provider is ignored.
+    /// </summary>
+    public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out FontFeature result)
+    {
+        if (s is null)
+        {
+            result = null;
+            return false;
+        }
+
         var match = s_featureRegex.Match(s);
         
         if (!match.Success)
         {
-            return new FontFeature();
+            result = null;
+            return false;
         }
            
         var hasSeparator = match.Groups["Separator"].Value == ":";
@@ -100,7 +126,7 @@ public record FontFeature
         if (stringValue == "+" || stringValue.ToUpperInvariant() == "ON")
             stringValue = "1";
 
-        var result = new FontFeature
+        result = new FontFeature
         {
             Tag = match.Groups["Tag"].Value,
             Start = hasStart ? start : 0,
@@ -108,9 +134,19 @@ public record FontFeature
             Value = int.TryParse(stringValue, NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : DefaultValue,
         };
 
-        return result;
+        return true;
     }
     
+    /// <inheritdoc/>
+    /// <summary>
+    /// Formats the font feature. Only the "G" format is supported. The provider is ignored.
+    /// </summary>
+    public string ToString(string? format, IFormatProvider? formatProvider)
+    {
+        PrimitiveFormatting.EnsureGeneralFormat(format);
+        return ToString();
+    }
+
     /// <summary>
     /// Gets a string representation of the <see cref="FontFeature"/>.
     /// </summary>

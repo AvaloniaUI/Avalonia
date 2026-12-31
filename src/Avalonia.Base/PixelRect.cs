@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Avalonia.Utilities;
 
@@ -7,7 +8,7 @@ namespace Avalonia
     /// <summary>
     /// Represents a rectangle in device pixels.
     /// </summary>
-    public readonly struct PixelRect : IEquatable<PixelRect>
+    public readonly struct PixelRect : IEquatable<PixelRect>, IParsable<PixelRect>, IFormattable
     {
         /// <summary>
         /// Initializes a new instance of the <see cref="PixelRect"/> structure.
@@ -415,15 +416,23 @@ namespace Avalonia
         /// Returns the string representation of the rectangle.
         /// </summary>
         /// <returns>The string representation of the rectangle.</returns>
-        public override string ToString()
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the rectangle. The format applies to each number. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            return string.Format(
-                CultureInfo.InvariantCulture,
-                "{0}, {1}, {2}, {3}",
-                X,
-                Y,
-                Width,
-                Height);
+            formatProvider ??= CultureInfo.InvariantCulture;
+
+            var separator = PrimitiveFormatting.GetSpacedSeparator(formatProvider);
+
+            return string.Concat(
+                X.ToString(format, formatProvider), separator,
+                Y.ToString(format, formatProvider), separator,
+                Width.ToString(format, formatProvider), separator,
+                Height.ToString(format, formatProvider));
         }
 
         /// <summary>
@@ -431,17 +440,48 @@ namespace Avalonia
         /// </summary>
         /// <param name="s">The string.</param>
         /// <returns>The parsed <see cref="PixelRect"/>.</returns>
-        public static PixelRect Parse(string s)
+        public static PixelRect Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="PixelRect"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static PixelRect Parse(string s, IFormatProvider? provider)
         {
-            using (var tokenizer = new SpanStringTokenizer(s, CultureInfo.InvariantCulture, exceptionMessage: "Invalid PixelRect."))
+            if (s is null)
             {
-                return new PixelRect(
-                    tokenizer.ReadInt32(),
-                    tokenizer.ReadInt32(),
-                    tokenizer.ReadInt32(),
-                    tokenizer.ReadInt32()
-                );
+                throw new ArgumentNullException(nameof(s));
             }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid PixelRect.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="PixelRect"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out PixelRect result)
+        {
+            result = default;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            var tokenizer = new SpanStringTokenizer(s, provider ?? CultureInfo.InvariantCulture);
+
+            if (!tokenizer.TryReadNextInt32(out var v0) ||
+                !tokenizer.TryReadNextInt32(out var v1) ||
+                !tokenizer.TryReadNextInt32(out var v2) ||
+                !tokenizer.TryReadNextInt32(out var v3) ||
+                !tokenizer.IsCompleted)
+            {
+                return false;
+            }
+
+            result = new PixelRect(v0, v1, v2, v3);
+            return true;
         }
 
         private static PixelPoint FromPointCeiling(Point point, Vector scale)

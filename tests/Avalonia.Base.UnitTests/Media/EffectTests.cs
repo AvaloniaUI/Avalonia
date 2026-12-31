@@ -49,7 +49,7 @@ public class EffectTests : ScopedTestBase
     ]
     public void Invalid_Effect_Parse_Fails(string b)
     {
-        Assert.Throws<ArgumentException>(() => Effect.Parse(b));
+        Assert.Throws<FormatException>(() => Effect.Parse(b));
     }
 
     [Theory,

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Generic;
 
 namespace Avalonia.Media.Transformation
@@ -7,7 +8,7 @@ namespace Avalonia.Media.Transformation
     /// Contains a list of <see cref="TransformOperation"/> that represent primitive transforms that will be
     /// applied in declared order.
     /// </summary>
-    public sealed class TransformOperations : ITransform
+    public sealed class TransformOperations : ITransform, IParsable<TransformOperations>
     {
         public static TransformOperations Identity { get; } = new TransformOperations(new List<TransformOperation>());
 
@@ -31,9 +32,38 @@ namespace Avalonia.Media.Transformation
 
         public Matrix Value { get; }
 
-        public static TransformOperations Parse(string s)
+        public static TransformOperations Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="TransformOperations"/>. The provider is ignored.
+        /// </summary>
+        public static TransformOperations Parse(string s, IFormatProvider? provider)
         {
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
             return TransformParser.Parse(s);
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="TransformOperations"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out TransformOperations result)
+        {
+            try
+            {
+                result = s is null ? null : Parse(s, provider);
+            }
+            catch (FormatException)
+            {
+                result = null;
+            }
+
+            return result is not null;
         }
 
         public static Builder CreateBuilder(int capacity)

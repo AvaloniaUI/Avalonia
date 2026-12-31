@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using Avalonia.Collections;
 using Avalonia.Utilities;
 
@@ -7,7 +9,7 @@ namespace Avalonia.Media;
 /// <summary>
 /// List of font feature settings
 /// </summary>
-public class FontFeatureCollection : AvaloniaList<FontFeature>
+public class FontFeatureCollection : AvaloniaList<FontFeature>, IParsable<FontFeatureCollection>
 {
     /// <summary>
     /// Initializes a new instance of the <see cref="FontFeatureCollection"/>.
@@ -40,8 +42,19 @@ public class FontFeatureCollection : AvaloniaList<FontFeature>
     /// </summary>
     /// <param name="s">The string.</param>
     /// <returns>The <see cref="FontFeatureCollection"/>.</returns>
-    public static FontFeatureCollection Parse(string s)
+    public static FontFeatureCollection Parse(string s) => Parse(s, null);
+
+    /// <inheritdoc/>
+    /// <summary>
+    /// Parses a <see cref="FontFeatureCollection"/>. Invalid features become default values. The provider is ignored.
+    /// </summary>
+    public static FontFeatureCollection Parse(string s, IFormatProvider? provider)
     {
+        if (s is null)
+        {
+            throw new ArgumentNullException(nameof(s));
+        }
+
         var features = new List<FontFeature>();
 
         using (var tokenizer = new SpanStringTokenizer(s, ',', "Invalid font feature specification."))
@@ -54,5 +67,40 @@ public class FontFeatureCollection : AvaloniaList<FontFeature>
         }
 
         return new FontFeatureCollection(features);
+    }
+
+    /// <inheritdoc/>
+    /// <summary>
+    /// Tries to parse a <see cref="FontFeatureCollection"/>. Fails if any feature is invalid. The provider is ignored.
+    /// </summary>
+    public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out FontFeatureCollection result)
+    {
+        result = null;
+
+        if (s is null)
+        {
+            return false;
+        }
+
+        var features = new FontFeatureCollection();
+        var tokenizer = new SpanStringTokenizer(s, ',');
+
+        while (tokenizer.TryReadNext(out var token))
+        {
+            if (!FontFeature.TryParse(token.ToString(), provider, out var feature))
+            {
+                return false;
+            }
+
+            features.Add(feature);
+        }
+
+        if (!tokenizer.IsCompleted)
+        {
+            return false;
+        }
+
+        result = features;
+        return true;
     }
 }

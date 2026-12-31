@@ -5,6 +5,7 @@
 //
 // Licensed to The Avalonia Project under MIT License, courtesy of The .NET Foundation.
 
+using System.Diagnostics.CodeAnalysis;
 using System;
 using System.ComponentModel;
 using System.Globalization;
@@ -23,6 +24,9 @@ namespace Avalonia.Media
     public
 #endif
     readonly struct Color : IEquatable<Color>, IFormattable
+#if !BUILDTASK
+        , IParsable<Color>
+#endif
     {
         private const double byteToDouble = 1.0 / 255;
 
@@ -136,13 +140,26 @@ namespace Avalonia.Media
             throw new FormatException($"Invalid color string: '{s.ToString()}'.");
         }
 
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="Color"/>. The provider is ignored.
+        /// </summary>
+        public static Color Parse(string s, IFormatProvider? provider) => Parse(s);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="Color"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out Color result) =>
+            TryParse(s, out result);
+
         /// <summary>
         /// Parses a color string.
         /// </summary>
         /// <param name="s">The color string.</param>
         /// <param name="color">The parsed color</param>
         /// <returns>The status of the operation.</returns>
-        public static bool TryParse(string? s, out Color color)
+        public static bool TryParse([NotNullWhen(true)] string? s, out Color color)
         {
             color = default;
 
@@ -472,7 +489,7 @@ namespace Avalonia.Media
         /// The format specifier. All color types support all specifiers via auto-conversion.
         /// Uppercase includes alpha, lowercase excludes it. <c>%</c> suffix = percent mode:
         /// <list type="bullet">
-        /// <item><c>null</c> or <c>""</c> — Default (known name or <c>#aarrggbb</c>)</item>
+        /// <item><c>null</c>, <c>""</c> or <c>"G"</c> — Default (known name or <c>#aarrggbb</c>)</item>
         /// <item><c>"X"</c> — XAML hex with alpha: <c>#AARRGGBB</c></item>
         /// <item><c>"x"</c> — Hex without alpha: <c>#RRGGBB</c></item>
         /// <item><c>"H"</c> — HTML hex with alpha: <c>#RRGGBBAA</c></item>
@@ -490,7 +507,7 @@ namespace Avalonia.Media
         /// <exception cref="FormatException">Thrown when <paramref name="format"/> is not recognized.</exception>
         public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            if (string.IsNullOrEmpty(format))
+            if (PrimitiveFormatting.IsGeneralFormat(format))
             {
                 return ToString();
             }

@@ -1,3 +1,5 @@
+using System;
+using System.Diagnostics.CodeAnalysis;
 using Avalonia.Platform;
 
 namespace Avalonia.Media
@@ -5,7 +7,7 @@ namespace Avalonia.Media
     /// <summary>
     /// Represents the geometry of an arbitrarily complex shape.
     /// </summary>
-    public class StreamGeometry : Geometry
+    public class StreamGeometry : Geometry, IParsable<StreamGeometry>
     {
         private IGeometryImpl? _impl;
 
@@ -30,17 +32,44 @@ namespace Avalonia.Media
         /// </summary>
         /// <param name="s">The string.</param>
         /// <returns>A <see cref="StreamGeometry"/>.</returns>
-        public new static StreamGeometry Parse(string s)
+        public new static StreamGeometry Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="StreamGeometry"/>. The provider is ignored.
+        /// </summary>
+        public new static StreamGeometry Parse(string s, IFormatProvider? provider)
         {
+            if (s is null)
+            {
+                throw new ArgumentNullException(nameof(s));
+            }
+
             var streamGeometry = new StreamGeometry();
 
             var builder = CreateBuilder(null);
-            using var parser = new PathMarkupParser(builder);
-
-            parser.Parse(s);
+            PathMarkupParser.ParseGeometry(s, builder);
             streamGeometry._impl = builder.ToGeometry();
 
             return streamGeometry;
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="StreamGeometry"/>. The provider is ignored.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out StreamGeometry result)
+        {
+            try
+            {
+                result = s is null ? null : Parse(s, provider);
+            }
+            catch (FormatException)
+            {
+                result = null;
+            }
+
+            return result is not null;
         }
 
         /// <inheritdoc/>

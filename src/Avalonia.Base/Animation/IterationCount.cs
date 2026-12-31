@@ -1,6 +1,8 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using Avalonia.Utilities;
 
 namespace Avalonia.Animation
 {
@@ -18,7 +20,7 @@ namespace Avalonia.Animation
     /// Also defines its repeat behavior. 
     /// </summary>
     [TypeConverter(typeof(IterationCountTypeConverter))]
-    public struct IterationCount : IEquatable<IterationCount>
+    public struct IterationCount : IEquatable<IterationCount>, IParsable<IterationCount>, IFormattable
     {
         private readonly IterationType _type;
         private readonly ulong _value;
@@ -135,15 +137,15 @@ namespace Avalonia.Animation
         /// Gets a string representation of the <see cref="IterationCount"/>.
         /// </summary>
         /// <returns>The string representation.</returns>
-        public override string ToString()
-        {
-            if (IsInfinite)
-            {
-                return "Infinite";
-            }
+        public override string ToString() => ToString(null, null);
 
-            string s = _value.ToString();
-            return s;
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the iteration count. The format applies to each number. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            return IsInfinite ? "Infinite" : _value.ToString(format, formatProvider ?? CultureInfo.InvariantCulture);
         }
 
         /// <summary>
@@ -151,23 +153,44 @@ namespace Avalonia.Animation
         /// </summary>
         /// <param name="s">The string.</param>
         /// <returns>The <see cref="IterationCount"/>.</returns>
-        public static IterationCount Parse(string s)
+        public static IterationCount Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses an <see cref="IterationCount"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static IterationCount Parse(string s, IFormatProvider? provider)
         {
-            s = s.ToUpperInvariant().Trim();
-
-            if (s.EndsWith("INFINITE", StringComparison.Ordinal))
+            if (s is null)
             {
-                return Infinite;
+                throw new ArgumentNullException(nameof(s));
             }
-            else
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid IterationCount.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse an <see cref="IterationCount"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out IterationCount result)
+        {
+            var token = s.AsSpan().Trim();
+
+            if (s is not null && token.EndsWith("Infinite", StringComparison.OrdinalIgnoreCase))
             {
-                if (s.StartsWith("-", StringComparison.Ordinal))
-                    throw new InvalidCastException("IterationCount can't be a negative number.");
-
-                var value = ulong.Parse(s, CultureInfo.InvariantCulture);
-
-                return new IterationCount(value);
+                result = Infinite;
+                return true;
             }
+
+            if (s is not null && ulong.TryParse(token, NumberStyles.Integer, provider ?? CultureInfo.InvariantCulture, out var value))
+            {
+                result = new IterationCount(value);
+                return true;
+            }
+
+            result = default;
+            return false;
         }
     }
 }

@@ -1,6 +1,8 @@
 ﻿using System;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using Avalonia.Utilities;
 
 namespace Avalonia.Animation
 {
@@ -8,7 +10,7 @@ namespace Avalonia.Animation
     /// Determines the time index for a <see cref="KeyFrame"/>. 
     /// </summary>
     [TypeConverter(typeof(CueTypeConverter))]
-    public readonly record struct Cue : IEquatable<Cue>, IEquatable<double>
+    public readonly record struct Cue : IEquatable<Cue>, IEquatable<double>, IParsable<Cue>, IFormattable
     {
         /// <summary>
         /// The normalized percent value, ranging from 0.0 to 1.0
@@ -28,25 +30,55 @@ namespace Avalonia.Animation
         }
 
         /// <summary>
-        /// Parses a string to a <see cref="Cue"/> object.
+        /// Parses a string to a <see cref="Cue"/> object. A null culture means the invariant culture.
         /// </summary>
-        public static Cue Parse(string value, CultureInfo? culture)
+        public static Cue Parse(string value, CultureInfo? culture) => Parse(value, (IFormatProvider?)culture);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="Cue"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static Cue Parse(string s, IFormatProvider? provider)
         {
-            string v = value;
-
-            if (value.EndsWith('%'))
+            if (s is null)
             {
-                v = v.TrimEnd('%');
+                throw new ArgumentNullException(nameof(s));
             }
 
-            if (double.TryParse(v, NumberStyles.Float, culture, out double res))
+            return TryParse(s, provider, out var result) ? result : throw new FormatException($"Invalid Cue string \"{s}\"");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="Cue"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out Cue result)
+        {
+            if (double.TryParse(s.AsSpan().TrimEnd('%'), NumberStyles.Float, provider ?? CultureInfo.InvariantCulture, out var percentage) &&
+                s is not null &&
+                percentage is >= 0 and <= 100)
             {
-                return new Cue(res / 100d);
+                result = new Cue(percentage / 100d);
+                return true;
             }
-            else
-            {
-                throw new FormatException($"Invalid Cue string \"{value}\"");
-            }
+
+            result = default;
+            return false;
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Returns the string representation of the cue as a percentage.
+        /// </summary>
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the cue. The format applies to each number. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
+        {
+            return (CueValue * 100).ToString(format, formatProvider ?? CultureInfo.InvariantCulture) + "%";
         }
 
         /// <summary>

@@ -95,6 +95,23 @@ namespace Avalonia.Media
         }
 
         /// <summary>
+        /// Parses path data into a geometry context. Reports all syntax errors as <see cref="FormatException"/>.
+        /// </summary>
+        internal static void ParseGeometry(string pathData, IGeometryContext context)
+        {
+            using var parser = new PathMarkupParser(context);
+
+            try
+            {
+                parser.Parse(pathData);
+            }
+            catch (InvalidDataException e)
+            {
+                throw new FormatException(e.Message, e);
+            }
+        }
+
+        /// <summary>
         /// Parses the specified path data and writes the result to the geometryContext of this instance.
         /// </summary>
         /// <param name="pathData">The path data.</param>

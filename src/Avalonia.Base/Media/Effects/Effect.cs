@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using Avalonia.Animation;
 using Avalonia.Animation.Animators;
 using Avalonia.Reactive;
@@ -40,16 +41,41 @@ public class Effect : Animatable, IAffectsRender
     public event EventHandler? Invalidated;
 
 
-    static Exception ParseError(string s) => throw new ArgumentException("Unable to parse effect: " + s);
-    public static IEffect Parse(string s)
+    public static IEffect Parse(string s) => Parse(s, null);
+
+    /// <summary>
+    /// Parses an <see cref="IEffect"/>. The provider is ignored.
+    /// </summary>
+    public static IEffect Parse(string s, IFormatProvider? provider)
     {
+        if (s is null)
+        {
+            throw new ArgumentNullException(nameof(s));
+        }
+
+        return TryParse(s, provider, out var result) ? result : throw new FormatException("Unable to parse effect: " + s);
+    }
+
+    /// <summary>
+    /// Tries to parse an <see cref="IEffect"/>. The provider is ignored.
+    /// </summary>
+    public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, [MaybeNullWhen(false)] out IEffect result)
+    {
+        result = null;
+
+        if (s is null)
+        {
+            return false;
+        }
+
         var span = s.AsSpan();
         var r = new TokenParser(span);
         if (r.TryConsume("blur"))
         {
             if (!r.TryConsume('(') || !r.TryParseDouble(out var radius) || !r.TryConsume(')') || !r.IsEofWithWhitespace())
-                throw ParseError(s);
-            return new ImmutableBlurEffect(radius);
+                return false;
+            result = new ImmutableBlurEffect(radius);
+            return true;
         }
 
        
@@ -57,33 +83,35 @@ public class Effect : Animatable, IAffectsRender
         {
             if (!r.TryConsume('(') || !r.TryParseDouble(out var offsetX)
                                    || !r.TryParseDouble(out var offsetY))
-                throw ParseError(s);
+                return false;
             double blurRadius = 0;
             var color = Colors.Black;
             if (!r.TryConsume(')'))
             {
                 if (!r.TryParseDouble(out blurRadius) || blurRadius < 0)
-                    throw ParseError(s);
+                    return false;
                 if (!r.TryConsume(')'))
                 {
                     var endOfExpression = s.LastIndexOf(")", StringComparison.Ordinal);
                     if (endOfExpression == -1)
-                        throw ParseError(s);
+                        return false;
 
                     if (!new TokenParser(span.Slice(endOfExpression + 1)).IsEofWithWhitespace())
-                        throw ParseError(s);
+                        return false;
 
                     if (!Color.TryParse(span.Slice(r.Position, endOfExpression - r.Position).TrimEnd(), out color))
-                        throw ParseError(s);
-                    return new ImmutableDropShadowEffect(offsetX, offsetY, blurRadius, color, 1);
+                        return false;
+                    result = new ImmutableDropShadowEffect(offsetX, offsetY, blurRadius, color, 1);
+                    return true;
                 }
             }
             if (!r.IsEofWithWhitespace())
-                throw ParseError(s);
-            return new ImmutableDropShadowEffect(offsetX, offsetY, blurRadius, color, 1);
+                return false;
+            result = new ImmutableDropShadowEffect(offsetX, offsetY, blurRadius, color, 1);
+            return true;
         }
 
-        throw ParseError(s);
+        return false;
     }
 
     static Effect()

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
 using Avalonia.Utilities;
@@ -8,7 +9,7 @@ namespace Avalonia
     /// <summary>
     /// Defines a rectangle.
     /// </summary>
-    public readonly struct Rect : IEquatable<Rect>
+    public readonly struct Rect : IEquatable<Rect>, IParsable<Rect>, IFormattable
     {
         /// <summary>
         /// The X position.
@@ -573,15 +574,23 @@ namespace Avalonia
         /// Returns the string representation of the rectangle.
         /// </summary>
         /// <returns>The string representation of the rectangle.</returns>
-        public override string ToString()
+        public override string ToString() => ToString(null, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Formats the rectangle. The format applies to each number. A null provider means the invariant culture.
+        /// </summary>
+        public string ToString(string? format, IFormatProvider? formatProvider)
         {
-            return string.Format(
-                CultureInfo.InvariantCulture,
-                "{0}, {1}, {2}, {3}",
-                _x,
-                _y,
-                _width,
-                _height);
+            formatProvider ??= CultureInfo.InvariantCulture;
+
+            var separator = PrimitiveFormatting.GetSpacedSeparator(formatProvider);
+
+            return string.Concat(
+                _x.ToString(format, formatProvider), separator,
+                _y.ToString(format, formatProvider), separator,
+                _width.ToString(format, formatProvider), separator,
+                _height.ToString(format, formatProvider));
         }
 
         /// <summary>
@@ -589,17 +598,48 @@ namespace Avalonia
         /// </summary>
         /// <param name="s">The string.</param>
         /// <returns>The parsed <see cref="Rect"/>.</returns>
-        public static Rect Parse(string s)
+        public static Rect Parse(string s) => Parse(s, null);
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Parses a <see cref="Rect"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static Rect Parse(string s, IFormatProvider? provider)
         {
-            using (var tokenizer = new SpanStringTokenizer(s, CultureInfo.InvariantCulture, exceptionMessage: "Invalid Rect."))
+            if (s is null)
             {
-                return new Rect(
-                    tokenizer.ReadDouble(),
-                    tokenizer.ReadDouble(),
-                    tokenizer.ReadDouble(),
-                    tokenizer.ReadDouble()
-                );
+                throw new ArgumentNullException(nameof(s));
             }
+
+            return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid Rect.");
+        }
+
+        /// <inheritdoc/>
+        /// <summary>
+        /// Tries to parse a <see cref="Rect"/>. A null provider means the invariant culture.
+        /// </summary>
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out Rect result)
+        {
+            result = default;
+
+            if (s is null)
+            {
+                return false;
+            }
+
+            var tokenizer = new SpanStringTokenizer(s, provider ?? CultureInfo.InvariantCulture);
+
+            if (!tokenizer.TryReadNextDouble(out var v0) ||
+                !tokenizer.TryReadNextDouble(out var v1) ||
+                !tokenizer.TryReadNextDouble(out var v2) ||
+                !tokenizer.TryReadNextDouble(out var v3) ||
+                !tokenizer.IsCompleted)
+            {
+                return false;
+            }
+
+            result = new Rect(v0, v1, v2, v3);
+            return true;
         }
 
         /// <summary>

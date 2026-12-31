@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
 using Avalonia.Rendering.Composition.Expressions;
@@ -7,22 +8,73 @@ using Avalonia.Utilities;
 namespace Avalonia;
 
 public readonly record struct Vector3D(double X, double Y, double Z)
+    : IParsable<Vector3D>, IFormattable
 {
     /// <summary>
-    /// Parses a <see cref="Vector"/> string.
+    /// Parses a <see cref="Vector3D"/> string.
     /// </summary>
     /// <param name="s">The string.</param>
     /// <returns>The <see cref="Vector3D"/>.</returns>
-    public static Vector3D Parse(string s)
+    public static Vector3D Parse(string s) => Parse(s, null);
+
+    /// <inheritdoc/>
+    /// <summary>
+    /// Parses a <see cref="Vector3D"/>. A null provider means the invariant culture.
+    /// </summary>
+    public static Vector3D Parse(string s, IFormatProvider? provider)
     {
-        using (var tokenizer = new SpanStringTokenizer(s, CultureInfo.InvariantCulture, exceptionMessage: "Invalid Vector."))
+        if (s is null)
         {
-            return new Vector3D(
-                tokenizer.ReadDouble(),
-                tokenizer.ReadDouble(),
-                tokenizer.ReadDouble()
-            );
+            throw new ArgumentNullException(nameof(s));
         }
+
+        return TryParse(s, provider, out var result) ? result : throw new FormatException("Invalid Vector.");
+    }
+
+    /// <inheritdoc/>
+    /// <summary>
+    /// Tries to parse a <see cref="Vector3D"/>. A null provider means the invariant culture.
+    /// </summary>
+    public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out Vector3D result)
+    {
+        result = default;
+
+        if (s is null)
+        {
+            return false;
+        }
+
+        var tokenizer = new SpanStringTokenizer(s, provider ?? CultureInfo.InvariantCulture);
+
+        if (!tokenizer.TryReadNextDouble(out var v0) ||
+            !tokenizer.TryReadNextDouble(out var v1) ||
+            !tokenizer.TryReadNextDouble(out var v2) ||
+            !tokenizer.IsCompleted)
+        {
+            return false;
+        }
+
+        result = new Vector3D(v0, v1, v2);
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public override string ToString() => ToString(null, null);
+
+    /// <inheritdoc/>
+    /// <summary>
+    /// Formats the vector. The format applies to each number. A null provider means the invariant culture.
+    /// </summary>
+    public string ToString(string? format, IFormatProvider? formatProvider)
+    {
+        formatProvider ??= CultureInfo.InvariantCulture;
+
+        var separator = PrimitiveFormatting.GetSpacedSeparator(formatProvider);
+
+        return string.Concat(
+            X.ToString(format, formatProvider), separator,
+            Y.ToString(format, formatProvider), separator,
+            Z.ToString(format, formatProvider));
     }
 
     internal Vector3 ToVector3() => new Vector3((float)X, (float)Y, (float)Z);
