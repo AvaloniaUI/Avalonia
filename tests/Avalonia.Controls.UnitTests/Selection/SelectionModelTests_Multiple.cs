@@ -849,6 +849,24 @@ namespace Avalonia.Controls.UnitTests.Selection
                 Assert.Equal(0, selectionChangedRaised);
             }
 
+            [Theory]
+            [InlineData(-1, 2, -1, 3)]
+            [InlineData(0, 2, 0, 3)]
+            [InlineData(2, 0, 3, 0)]
+            public void Insertion_Shifts_Selection_And_Anchor_Independently(
+                int selected, int anchor, int expectedSelection, int expectedAnchor)
+            {
+                var target = CreateTarget();
+                var data = (AvaloniaList<string>)target.Source!;
+                target.SelectedIndex = selected;
+                target.AnchorIndex = anchor;
+
+                data.Insert(1, "new");
+
+                Assert.Equal(expectedSelection, target.SelectedIndex);
+                Assert.Equal(expectedAnchor, target.AnchorIndex);
+            }
+
             [Fact]
             public void Adding_Item_After_Selected_Doesnt_Raise_Events()
             {

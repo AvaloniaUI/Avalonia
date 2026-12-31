@@ -2699,6 +2699,24 @@ namespace Avalonia.Controls.UnitTests.Primitives
             Assert.Equal(42, target.GetAnchorIndex());
         }
 
+        [Fact]
+        public void Clearing_Previous_Selection_Model_Does_Not_Change_The_New_Selection()
+        {
+            using var _ = Start();
+            var oldModel = new SelectionModel<string> { SelectedIndex = 1 };
+            var target = new ListBox
+            {
+                ItemsSource = new[] { "a", "b", "c" },
+                SelectionMode = SelectionMode.AlwaysSelected,
+                Selection = oldModel,
+            };
+            target.Selection = new SelectionModel<string> { SelectedIndex = 2 };
+
+            oldModel.Clear();
+
+            Assert.Equal(2, target.SelectedIndex);
+        }
+
         private static IDisposable Start()
         {
             return UnitTestApplication.Start(TestServices.StyledWindow);

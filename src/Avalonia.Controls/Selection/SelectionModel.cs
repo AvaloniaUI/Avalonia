@@ -379,10 +379,13 @@ namespace Avalonia.Controls.Selection
         {
             var count = items.Count;
             var shifted = SelectedIndex >= index;
-            var shiftCount = shifted ? count : 0;
 
-            _selectedIndex += shiftCount;
-            _anchorIndex += shiftCount;
+            // The navigation anchor can survive deselection or refer to a
+            // different item from the first selected index.
+            if (shifted)
+                _selectedIndex += count;
+            if (_anchorIndex >= index)
+                _anchorIndex += count;
 
             var baseResult = base.OnItemsAdded(index, items);
             shifted |= baseResult.ShiftDelta != 0;

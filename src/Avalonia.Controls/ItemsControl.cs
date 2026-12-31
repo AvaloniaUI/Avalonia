@@ -85,6 +85,7 @@ namespace Avalonia.Controls
         private int _itemCount;
         private ItemContainerGenerator? _itemContainerGenerator;
         private EventHandler<ChildIndexChangedEventArgs>? _childIndexChanged;
+        private (Control Container, int Index)? _measurementContainer;
         private IDataTemplate? _displayMemberItemTemplate;
         private ItemsPresenter? _itemsPresenter;
 
@@ -681,7 +682,40 @@ namespace Avalonia.Controls
         internal void PrepareItemContainer(Control container, object? item, int index)
         {
             PreparingContainer?.Invoke(this, new(container, index));
+            PrepareContainerForMeasure(container, item, index);
+        }
 
+        // A temporary measurement needs the same theme, content and template as
+        // a displayed row, without announcing a new realized container.
+        internal void PrepareContainerForMeasure(Control container, object? item, int index)
+        {
+            ApplyItemContainerTheme(container);
+
+            if (item is not Control)
+                container.DataContext = item;
+
+            PrepareContainerForItemOverride(container, item, index);
+        }
+
+        // Index selectors run as soon as the logical parent is set. Give them
+        // the index without publishing this temporary container to selection.
+        internal void MeasureContainer(Control container, int index, Panel panel, Size availableSize)
+        {
+            _measurementContainer = (container, index);
+            try
+            {
+                AddLogicalChild(container);
+                panel.Children.Add(container);
+                container.Measure(availableSize);
+            }
+            finally
+            {
+                _measurementContainer = null;
+            }
+        }
+
+        internal void ApplyItemContainerTheme(Control container)
+        {
             // If the container has no theme set, or we've already applied our ItemContainerTheme
             // (and it hasn't changed since) then we're in control of the container's Theme and may
             // need to update it.
@@ -703,11 +737,6 @@ namespace Avalonia.Controls
                     container.ClearValue(AppliedItemContainerTheme);
                 }
             }
-
-            if (item is not Control)
-                container.DataContext = item;
-
-            PrepareContainerForItemOverride(container, item, index);
         }
 
         internal void ItemContainerPrepared(Control container, object? item, int index)
@@ -850,6 +879,8 @@ namespace Avalonia.Controls
 
         int IChildIndexProvider.GetChildIndex(ILogical child)
         {
+            if (_measurementContainer is { } sample && ReferenceEquals(child, sample.Container))
+                return sample.Index;
             return child is Control container ? IndexFromContainer(container) : -1;
         }
 
