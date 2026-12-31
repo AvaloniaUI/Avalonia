@@ -7,6 +7,7 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
+using Avalonia.Controls.Platform;
 using Avalonia.Controls.Primitives;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
@@ -370,6 +371,66 @@ public class AutomationNodeTests
         {
             window.Close();
         }
+    }
+
+    [Fact]
+    public async Task Root_Override_Follows_Native_Control_Attachment()
+    {
+        var window1 = new Window();
+        var window2 = new Window();
+        INativeControlHostDestroyableControlHandle? child = null;
+        INativeControlHostControlTopLevelAttachment? attachment = null;
+
+        try
+        {
+            window1.Show();
+            window2.Show();
+            await window1.WhenLoadedAsync();
+            await window2.WhenLoadedAsync();
+
+            var host1 = GetNativeControlHost(window1);
+            var host2 = GetNativeControlHost(window2);
+            var root1 = GetRoot(window1);
+            var root2 = GetRoot(window2);
+            var node = CreateNode(new ButtonAutomationPeer(new Button()));
+
+            attachment = host1.CreateNewAttachment(parent => child = host1.CreateDefaultChild(parent));
+            attachment.AutomationPeerFactory = () => node.Peer;
+
+            var window1Handle = window1.TryGetPlatformHandle()!.Handle;
+            var holder = UnmanagedMethods.GetWindow(window1Handle, UnmanagedMethods.GW_CHILD);
+            Assert.NotEqual(IntPtr.Zero, holder);
+
+            Assert.Same(node, await GetOverrideAsync(root1, holder));
+            Assert.Null(await GetOverrideAsync(root1, window1Handle));
+            Assert.Null(await GetOverrideAsync(root2, holder));
+
+            attachment.AttachedTo = host2;
+            Assert.Null(await GetOverrideAsync(root1, holder));
+            Assert.Same(node, await GetOverrideAsync(root2, holder));
+
+            attachment.Dispose();
+            Assert.Null(await GetOverrideAsync(root1, holder));
+            Assert.Null(await GetOverrideAsync(root2, holder));
+        }
+        finally
+        {
+            attachment?.Dispose();
+            child?.Destroy();
+            window1.Close();
+            window2.Close();
+        }
+
+        static INativeControlHostImpl GetNativeControlHost(Window window) =>
+            Assert.IsAssignableFrom<INativeControlHostImpl>(
+                window.PlatformImpl!.TryGetFeature(typeof(INativeControlHostImpl)));
+
+        static RootAutomationNode GetRoot(Window window) =>
+            Assert.IsType<RootAutomationNode>(
+                AutomationNode.GetOrCreate(ControlAutomationPeer.CreatePeerForElement(window)));
+
+        static Task<UIA.IRawElementProviderSimple?> GetOverrideAsync(RootAutomationNode root, IntPtr hwnd) =>
+            Task.Run(() => root.GetOverrideProviderForHwnd(hwnd), TestContext.Current.CancellationToken);
     }
 
     // Standalone test peers don't have a live visual tree to keep them alive.

@@ -1,14 +1,18 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls.Platform;
 using Avalonia.Platform;
+using Avalonia.Win32.Automation;
 using Avalonia.Win32.Interop;
 
 namespace Avalonia.Win32
 {
-    internal class Win32NativeControlHost : INativeControlHostImpl
+    internal class Win32NativeControlHost : INativeControlHostImpl, INativeWindowPeerProvider
     {
+        private readonly Dictionary<IntPtr, Win32NativeControlAttachment> _attachmentsByHolder = new();
         private readonly bool _useLayeredWindow;
         public WindowImpl Window { get; }
 
@@ -59,6 +63,9 @@ namespace Avalonia.Win32
         }
 
         public bool IsCompatibleWith(IPlatformHandle handle) => handle.HandleDescriptor == "HWND";
+
+        AutomationPeer? INativeWindowPeerProvider.GetPeer(IntPtr hwnd) =>
+            _attachmentsByHolder.TryGetValue(hwnd, out var attachment) ? attachment.AutomationPeerFactory?.Invoke() : null;
 
         private class DumbWindow : IDisposable, INativeControlHostDestroyableControlHandle
         {
@@ -147,8 +154,13 @@ namespace Avalonia.Win32
                     throw new ObjectDisposedException(nameof(Win32NativeControlAttachment));
             }
 
+            public Func<AutomationPeer?>? AutomationPeerFactory { get; set; }
+
             public void Dispose()
             {
+                // Windows can reuse the handle once the holder is destroyed.
+                if (_holder != null)
+                    _attachedTo?._attachmentsByHolder.Remove(_holder.Handle);
                 if (_child != null)
                     UnmanagedMethods.SetParent(_child.Handle, OffscreenParentWindow.Handle);
                 _holder?.Dispose();
@@ -163,7 +175,9 @@ namespace Avalonia.Win32
                 set
                 {
                     CheckDisposed();
+                    _attachedTo?._attachmentsByHolder.Remove(_holder.Handle);
                     _attachedTo = value as Win32NativeControlHost;
+                    _attachedTo?._attachmentsByHolder.Add(_holder.Handle, this);
                     if (_attachedTo == null)
                     {
                         UnmanagedMethods.ShowWindow(_holder.Handle, UnmanagedMethods.ShowWindowCommand.Hide);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls.Automation.Peers;
 using Avalonia.Controls.Platform;
@@ -161,7 +162,10 @@ namespace Avalonia.Controls
                 if (_attachment == null && NativeControlHandle != null)
                 {
                     if (_currentHost.IsCompatibleWith(NativeControlHandle))
+                    {
                         _attachment = _currentHost.CreateNewAttachment(NativeControlHandle);
+                        _attachment.AutomationPeerFactory = GetInteropAutomationPeer;
+                    }
                     else
                         DestroyNativeControl();
                 }
@@ -171,6 +175,7 @@ namespace Avalonia.Controls
                 {
                     _attachment = _currentHost.CreateNewAttachment(parent =>
                         NativeControlHandle = CreateNativeControlCore(parent));
+                    _attachment.AutomationPeerFactory = GetInteropAutomationPeer;
                 }
             }
             else
@@ -280,5 +285,11 @@ namespace Avalonia.Controls
         }
 
         protected override AutomationPeer OnCreateAutomationPeer() => new NativeControlHostPeer(this);
+
+        private AutomationPeer? GetInteropAutomationPeer() =>
+            ControlAutomationPeer.CreatePeerForElement(this)
+                .GetChildren()
+                .OfType<InteropAutomationPeer>()
+                .FirstOrDefault();
     }
 }

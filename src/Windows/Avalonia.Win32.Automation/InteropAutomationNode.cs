@@ -35,7 +35,7 @@ internal partial class InteropAutomationNode : AutomationNode, IRawElementProvid
         return result;
     }
 
-    internal static IntPtr GetHostedWindow(IntPtr handle) => GetAncestor(handle, GA_PARENT);
+    private static IntPtr GetHostedWindow(IntPtr handle) => GetAncestor(handle, GA_PARENT);
 
     public override IRawElementProviderFragment? Navigate(NavigateDirection direction)
     {

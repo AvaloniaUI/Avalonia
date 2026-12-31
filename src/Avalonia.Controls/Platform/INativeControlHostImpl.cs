@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using Avalonia.Automation.Peers;
 using Avalonia.Metadata;
 using Avalonia.Platform;
 
@@ -24,6 +25,8 @@ namespace Avalonia.Controls.Platform
     public interface INativeControlHostControlTopLevelAttachment : IDisposable
     {
         INativeControlHostImpl? AttachedTo { get; set; }
+
+        Func<AutomationPeer?>? AutomationPeerFactory { get => null; set { } }
 
         bool IsCompatibleWith(INativeControlHostImpl host);
         void HideWithSize(Size size);
