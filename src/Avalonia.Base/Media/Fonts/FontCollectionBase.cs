@@ -139,7 +139,7 @@ namespace Avalonia.Media.Fonts
                 {
                     // Keep any existing positive hint (TryAdd won't overwrite); registering the match
                     // lets later lookups for this codepoint be served by Tier C without the platform.
-                    _scriptFallbackCache.TryAdd(scriptKey, platformGt.FamilyName);
+                    _scriptFallbackCache.TryAdd(scriptKey, GetResolvableFamilyName(platformGt));
 
                     // A face of the requested family is also its answer for the requested key, where
                     // Tier A looks for it, so a later request does not ask the platform again.
@@ -311,24 +311,37 @@ namespace Avalonia.Media.Fonts
 
         private Typeface BuildTypefaceWithSynthesis(GlyphTypeface glyphTypeface, FontCollectionKey requestedKey)
         {
-            var matchedKey = glyphTypeface.ToFontCollectionKey();
+            var familyName = GetResolvableFamilyName(glyphTypeface);
 
             // The fallback search already found a font face that maps the codepoint. Synthesis
             // (re-loading the stream with FontSimulations) is unsafe here: with .ttc collections
             // the platform may resolve a different face from the same stream (e.g. asking for an
             // oblique simulation of "Yu Gothic UI" returns "Yu Gothic Medium"). Accept the matched
             // glyph typeface as-is and pre-cache it under the requested key so later
-            // GlyphTypeface lookups via the returned Typeface short-circuit through the cache.
-            if (matchedKey != requestedKey)
-            {
-                TryAddGlyphTypeface(glyphTypeface.FamilyName, requestedKey, glyphTypeface);
-            }
+            // GlyphTypeface lookups via the returned Typeface short-circuit through the cache. A face
+            // that reports the requested key can still be cached under another one only, since the
+            // platform can list a font file at a weight the file does not declare.
+            TryAddGlyphTypeface(familyName, requestedKey, glyphTypeface);
 
             return new Typeface(
-                new FontFamily(null, Key.AbsoluteUri + "#" + glyphTypeface.FamilyName),
+                CreateFontFamily(familyName),
                 requestedKey.Style,
                 requestedKey.Weight,
                 requestedKey.Stretch);
+        }
+
+        /// <summary>
+        /// Gets the family name under which this collection resolves a face that a character match
+        /// found. It is the name the face reports, unless the collection cannot look that name up.
+        /// </summary>
+        private protected virtual string GetResolvableFamilyName(GlyphTypeface glyphTypeface) => glyphTypeface.FamilyName;
+
+        private FontFamily CreateFontFamily(string familyName)
+        {
+            // A font family string holds one '#', between the collection key and the name. A name with
+            // its own, such as "8a##fallback" on Android, is only parsed as a name without the key, and
+            // a name without a key resolves in the system font collection.
+            return new FontFamily(familyName.Contains('#') ? familyName : Key.AbsoluteUri + "#" + familyName);
         }
 
         /// <summary>
@@ -406,7 +419,9 @@ namespace Avalonia.Media.Fonts
                 return glyphTypeface;
             }
 
-            if (glyphTypeface.ToFontCollectionKey() == key)
+            // The platform can list a font file at a weight the file does not declare, so a face is only
+            // the answer for the key when both agree.
+            if (glyphTypeface.ToFontCollectionKey() == key && glyphTypeface.PlatformTypeface.Weight == key.Weight)
             {
                 return glyphTypeface;
             }
@@ -428,12 +443,12 @@ namespace Avalonia.Media.Fonts
 
         /// <summary>
         /// Gets whether a face belongs to a family, by the family name the platform matched it in or
-        /// the one the face itself reports. A face such as Arial Black reports its own family name
-        /// while the platform lists it in the Arial family.
+        /// the one it resolves under in this collection. A face such as Arial Black reports its own
+        /// family name while the platform lists it in the Arial family.
         /// </summary>
-        private static bool IsOfFamily(GlyphTypeface glyphTypeface, string familyName)
+        private bool IsOfFamily(GlyphTypeface glyphTypeface, string familyName)
             => string.Equals(glyphTypeface.PlatformTypeface.FamilyName, familyName, StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(glyphTypeface.FamilyName, familyName, StringComparison.OrdinalIgnoreCase);
+               string.Equals(GetResolvableFamilyName(glyphTypeface), familyName, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// Picks a variant of the family that both is close to the requested key and actually maps
@@ -1210,7 +1225,7 @@ namespace Avalonia.Media.Fonts
             if (ReferenceEquals(dict, newDict))
             {
                 // We successfully installed the dictionary; publish the FontFamily once.
-                var fontFamily = new FontFamily(Key + "#" + familyName);
+                var fontFamily = CreateFontFamily(familyName);
 
                 // Add the font family to the sorted array
                 AddFontFamily(fontFamily);
