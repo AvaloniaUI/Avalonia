@@ -606,12 +606,7 @@
 
 - (void)raiseChildrenChanged
 {
-    auto changed = _children ? [NSMutableSet setWithArray:_children] : [NSMutableSet set];
-
     [self recalculateChildren];
-    
-    if (_children)
-        [changed addObjectsFromArray:_children];
 
 	/*
 	For future reference, upon testing with a sample SwiftUI app:
@@ -636,10 +631,8 @@
     while ([target isKindOfClass:[AvnAccessibilityElement class]] && ![(AvnAccessibilityElement*)target isAccessibilityElement])
         target = [(AvnAccessibilityElement*)target accessibilityParent];
 
-    NSAccessibilityPostNotificationWithUserInfo(
-        target,
-        NSAccessibilityLayoutChangedNotification,
-        @{ NSAccessibilityUIElementsKey: [changed allObjects]});
+    // No NSAccessibilityUIElementsKey: VoiceOver moves its cursor to the elements listed there (#22787).
+    NSAccessibilityPostNotification(target, NSAccessibilityLayoutChangedNotification);
 }
 
 - (void)raisePropertyChanged:(AvnAutomationProperty)property
