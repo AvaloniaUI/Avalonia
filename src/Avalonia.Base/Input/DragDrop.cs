@@ -126,6 +126,12 @@ namespace Avalonia.Input
         /// Starts a dragging operation with the given <see cref="IDataTransfer"/> and returns the applied drop effect from the target.
         /// <seealso cref="DataTransfer"/>
         /// </summary>
+        /// <remarks>
+        /// On Windows, a target can accept a copy-only drag of filesystem paths and copy the files asynchronously
+        /// when the platform can capture the drag data without invoking delayed providers.
+        /// The source can process input during the transfer, while the returned task waits for the target to
+        /// finish using the drag data. The result is a drop effect, not a guarantee of durable destination I/O.
+        /// </remarks>
         public static Task<DragDropEffects> DoDragDropAsync(
             PointerPressedEventArgs triggerEvent,
             IDataTransfer dataTransfer,

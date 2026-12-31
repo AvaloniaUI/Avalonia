@@ -22,6 +22,23 @@ public class DataTransferToOleDataObjectWrapperTests
     // The mask used by WPF and WinForms to check whether a format is available, e.g. on DragEnter.
     private const TYMED WpfAndWinFormsTymeds = TYMED.TYMED_HGLOBAL | TYMED.TYMED_ISTREAM | TYMED.TYMED_GDI;
 
+    [Fact]
+    public unsafe void NativeEnumeratorReportsFetchedFormatsOnPartialRead()
+    {
+        var data = new DataTransfer();
+        data.Add(DataTransferItem.CreateText("text"));
+        data.Add(DataTransferItem.Create(DataFormat.CreateStringApplicationFormat("Avalonia.Test"), "custom"));
+        using var source = new DataTransferToOleDataObjectWrapper(data);
+        using var dataObject = CreateProxy(source);
+        using var formats = dataObject.EnumFormatEtc((int)DATADIR.DATADIR_GET);
+
+        var batch = stackalloc FORMATETC[4];
+        uint fetched = 0;
+        Assert.Equal((uint)Win32UnmanagedMethods.HRESULT.S_FALSE, formats.Next(4, batch, &fetched));
+        Assert.Equal(2u, fetched);
+        Assert.Equal((ushort)Win32UnmanagedMethods.ClipboardFormat.CF_UNICODETEXT, batch[0].cfFormat);
+    }
+
     [Theory]
     [InlineData(TYMED.TYMED_HGLOBAL)]
     [InlineData(WpfAndWinFormsTymeds)]

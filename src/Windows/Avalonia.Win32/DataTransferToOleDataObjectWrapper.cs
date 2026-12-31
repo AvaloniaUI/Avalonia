@@ -1,9 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia.Input;
 using Avalonia.MicroCom;
 using static Avalonia.Win32.Interop.UnmanagedMethods;
@@ -19,6 +20,9 @@ namespace Avalonia.Win32;
 internal class DataTransferToOleDataObjectWrapper(IDataTransfer dataTransfer)
     : CallbackBase, Win32Com.IDataObject
 {
+    private IDataTransfer? _dataTransfer = dataTransfer;
+    private ushort[]? _formatIds;
+
     private class FormatEnumerator : CallbackBase, Win32Com.IEnumFORMATETC
     {
         private readonly FORMATETC[] _formats;
@@ -38,7 +42,7 @@ internal class DataTransferToOleDataObjectWrapper(IDataTransfer dataTransfer)
 
         public unsafe uint Next(uint celt, FORMATETC* rgelt, uint* results)
         {
-            if (rgelt == null)
+            if (rgelt == null || (celt != 1 && results == null))
                 return (uint)HRESULT.E_INVALIDARG;
 
             uint i = 0;
@@ -49,13 +53,9 @@ internal class DataTransferToOleDataObjectWrapper(IDataTransfer dataTransfer)
                 i++;
             }
 
-            if (i != celt)
-                return (uint)HRESULT.S_FALSE;
-
-            // "results" parameter can be NULL if celt is 1.
-            if (celt != 1 || results != null)
+            if (results != null)
                 *results = i;
-            return (uint)HRESULT.S_OK;
+            return (uint)(i == celt ? HRESULT.S_OK : HRESULT.S_FALSE);
         }
 
         public uint Skip(uint celt)
@@ -77,13 +77,10 @@ internal class DataTransferToOleDataObjectWrapper(IDataTransfer dataTransfer)
         }
     }
 
-    public IDataTransfer? DataTransfer { get; private set; } = dataTransfer;
+    public IDataTransfer? DataTransfer => Volatile.Read(ref _dataTransfer);
 
     public bool IsDisposed
         => DataTransfer is null;
-
-    private ushort[] FormatIds
-        => field ??= CalcFormatIds();
 
     public event Action? OnDestroyed;
 
@@ -98,11 +95,9 @@ internal class DataTransferToOleDataObjectWrapper(IDataTransfer dataTransfer)
 
     Win32Com.IEnumFORMATETC Win32Com.IDataObject.EnumFormatEtc(int direction)
     {
-        if (DataTransfer is null)
-            throw new COMException(nameof(COR_E_OBJECTDISPOSED), unchecked((int)HRESULT.E_NOTIMPL));
-
-        if ((DATADIR)direction == DATADIR.DATADIR_GET)
-            return new FormatEnumerator(FormatIds);
+        var payload = GetNativePayload();
+        if ((DATADIR)direction == DATADIR.DATADIR_GET && payload.HasData)
+            return new FormatEnumerator(GetFormatIds(payload));
 
         throw new COMException(nameof(HRESULT.E_NOTIMPL), unchecked((int)HRESULT.E_NOTIMPL));
     }
@@ -112,20 +107,21 @@ internal class DataTransferToOleDataObjectWrapper(IDataTransfer dataTransfer)
 
     unsafe uint Win32Com.IDataObject.GetData(FORMATETC* format, STGMEDIUM* medium)
     {
-        if (!ValidateFormat(format, out var result, out var dataFormat, out var tymed))
+        var payload = GetNativePayload();
+        if (!ValidateFormat(format, payload, out var result, out var tymed))
             return result;
 
         if (tymed == TYMED.TYMED_GDI)
         {
             *medium = default;
             medium->tymed = TYMED.TYMED_GDI;
-            return OleDataObjectHelper.WriteDataToGdi(DataTransfer, dataFormat, ref medium->unionmember);
+            return payload.WriteToGdi(format->cfFormat, ref medium->unionmember);
         }
         else
         {
             *medium = default;
             medium->tymed = TYMED.TYMED_HGLOBAL;
-            return OleDataObjectHelper.WriteDataToHGlobal(DataTransfer, dataFormat, ref medium->unionmember);
+            return payload.WriteToHGlobal(format->cfFormat, ref medium->unionmember);
         }
     }
 
@@ -135,28 +131,26 @@ internal class DataTransferToOleDataObjectWrapper(IDataTransfer dataTransfer)
         if (format->tymed != TYMED.TYMED_HGLOBAL)
             return DV_E_TYMED;
 
-        if (!ValidateFormat(format, out var result, out var dataFormat, out _))
+        var payload = GetNativePayload();
+        if (!ValidateFormat(format, payload, out var result, out _))
             return result;
 
         if (medium->unionmember == IntPtr.Zero)
             return STG_E_MEDIUMFULL;
 
-        return OleDataObjectHelper.WriteDataToHGlobal(DataTransfer, dataFormat, ref medium->unionmember);
+        return payload.WriteToHGlobal(format->cfFormat, ref medium->unionmember);
     }
 
     unsafe uint Win32Com.IDataObject.QueryGetData(FORMATETC* format)
     {
-        if (!ValidateFormat(format, out var result, out _, out _))
+        if (!ValidateFormat(format, GetNativePayload(), out var result, out _))
             return result;
 
         return (uint)HRESULT.S_OK;
     }
 
-    [MemberNotNullWhen(true, nameof(DataTransfer))]
-    private unsafe bool ValidateFormat(FORMATETC* format, out uint result, [NotNullWhen(true)] out DataFormat? dataFormat, out TYMED tymed)
+    private unsafe bool ValidateFormat(FORMATETC* format, NativePayload payload, out uint result, out TYMED tymed)
     {
-        dataFormat = null;
-
         // The requested tymed is a combination of the media accepted by the caller
         // (e.g. WPF and WinForms ask for HGLOBAL | ISTREAM | GDI), pick the one we can provide.
         tymed = format->cfFormat == (ushort)ClipboardFormat.CF_BITMAP && (format->tymed & TYMED.TYMED_GDI) != 0 ?
@@ -166,7 +160,6 @@ internal class DataTransferToOleDataObjectWrapper(IDataTransfer dataTransfer)
         if ((format->tymed & tymed) == 0)
         {
             result = DV_E_TYMED;
-            dataFormat = null;
             return false;
         }
 
@@ -176,31 +169,29 @@ internal class DataTransferToOleDataObjectWrapper(IDataTransfer dataTransfer)
             return false;
         }
 
-        if (DataTransfer is null)
+        if (!payload.HasData)
         {
             result = COR_E_OBJECTDISPOSED;
             return false;
         }
 
-        if (!FormatIds.Contains(format->cfFormat))
+        if (!GetFormatIds(payload).Contains(format->cfFormat))
         {
             result = DV_E_FORMATETC;
             return false;
         }
 
-        dataFormat = ClipboardFormatRegistry.GetOrAddFormat(format->cfFormat);
         result = (uint)HRESULT.S_OK;
         return true;
     }
 
-    private ushort[] CalcFormatIds()
+    private ushort[] GetFormatIds(NativePayload payload) => _formatIds ??= payload.GetFormatIds();
+
+    private static ushort[] CalcFormatIds(IReadOnlyList<DataFormat> formats)
     {
-        if (DataTransfer is null)
-            return [];
+        var formatIds = new List<ushort>(formats.Count);
 
-        var formatIds = new List<ushort>(DataTransfer.Formats.Count);
-
-        foreach (var dataFormat in DataTransfer.Formats)
+        foreach (var dataFormat in formats)
         {
             if (dataFormat.Kind == DataFormatKind.InProcess)
                 continue;
@@ -222,13 +213,39 @@ internal class DataTransferToOleDataObjectWrapper(IDataTransfer dataTransfer)
 
     protected override void Destroyed()
     {
-        OnDestroyed?.Invoke();
-        ReleaseDataTransfer();
+        try
+        {
+            OnDestroyed?.Invoke();
+        }
+        finally
+        {
+            ReleaseDataTransfer();
+        }
     }
 
-    public void ReleaseDataTransfer()
+    public virtual Task<bool>? FinishDrag(bool accepted)
     {
-        DataTransfer?.Dispose();
-        DataTransfer = null;
+        ReleaseDataTransfer();
+        return null;
+    }
+
+    private void ReleaseDataTransfer() => Interlocked.Exchange(ref _dataTransfer, null)?.Dispose();
+
+    protected virtual NativePayload GetNativePayload() => new(DataTransfer, null);
+
+    protected readonly struct NativePayload(IDataTransfer? transfer, FileDragSnapshot? snapshot)
+    {
+        public bool HasData => snapshot is not null || transfer is not null;
+        public ushort[] GetFormatIds() => snapshot?.FormatIds ?? CalcFormatIds(transfer!.Formats);
+
+        public uint WriteToHGlobal(ushort id, ref IntPtr handle)
+            => snapshot is not null
+                ? snapshot.WriteToHGlobal(id, ref handle)
+                : OleDataObjectHelper.WriteDataToHGlobal(transfer!, ClipboardFormatRegistry.GetOrAddFormat(id), ref handle);
+
+        public uint WriteToGdi(ushort id, ref IntPtr handle)
+            => transfer is not null
+                ? OleDataObjectHelper.WriteDataToGdi(transfer, ClipboardFormatRegistry.GetOrAddFormat(id), ref handle)
+                : DV_E_TYMED;
     }
 }
