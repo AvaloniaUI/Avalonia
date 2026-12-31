@@ -27,7 +27,7 @@ namespace Avalonia
         private AvaloniaObject? _inheritanceParent;
         private PropertyChangedEventHandler? _inpcChanged;
         private EventHandler<AvaloniaPropertyChangedEventArgs>? _propertyChanged;
-        private List<AvaloniaObject>? _inheritanceChildren;
+        private InheritanceChildCollection? _inheritanceChildren;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="AvaloniaObject"/> class.
@@ -609,9 +609,21 @@ namespace Avalonia
             return GetValueStore().AddBinding(property, expression);
         }
 
+        /// <summary>
+        /// Gets or sets the position of this object among the inheritance children of its
+        /// <see cref="InheritanceParent"/>. Maintained by <see cref="InheritanceChildCollection"/>, and
+        /// meaningless while the object has no inheritance parent.
+        /// </summary>
+        internal int InheritanceChildIndex { get; set; }
+
+        /// <summary>
+        /// Gets a value indicating whether any object has this object as its <see cref="InheritanceParent"/>.
+        /// </summary>
+        internal bool HasInheritanceChildren => _inheritanceChildren is { Count: > 0 };
+
         internal void AddInheritanceChild(AvaloniaObject child)
         {
-            _inheritanceChildren ??= new List<AvaloniaObject>();
+            _inheritanceChildren ??= new InheritanceChildCollection();
             _inheritanceChildren.Add(child);
         }
 
@@ -642,7 +654,18 @@ namespace Avalonia
         }
 
         internal ValueStore GetValueStore() => _values;
-        internal IReadOnlyList<AvaloniaObject>? GetInheritanceChildren() => _inheritanceChildren;
+
+        /// <summary>
+        /// Enumerates the objects that have this object as their <see cref="InheritanceParent"/>, in the order
+        /// they were added. Children may be added or removed while the enumeration is in progress.
+        /// </summary>
+        internal InheritanceChildCollection.Enumerator GetInheritanceChildren()
+            => _inheritanceChildren is { } children ? children.GetEnumerator(this) : default;
+
+        /// <summary>
+        /// Gets the collection holding the inheritance children, if one has been created.
+        /// </summary>
+        internal InheritanceChildCollection? InheritanceChildren => _inheritanceChildren;
 
         /// <summary>
         /// Called to update the validation state for properties for which data validation is

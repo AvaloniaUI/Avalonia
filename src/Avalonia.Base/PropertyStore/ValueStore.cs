@@ -575,16 +575,9 @@ namespace Avalonia.PropertyStore
                     return;
             }
 
-            var children = Owner.GetInheritanceChildren();
-
-            if (children is null)
-                return;
-
-            var count = children.Count;
-
-            for (var i = 0; i < count; ++i)
+            foreach (var child in Owner.GetInheritanceChildren())
             {
-                children[i].GetValueStore().OnInheritanceAncestorChanged(ancestor);
+                child.GetValueStore().OnInheritanceAncestorChanged(ancestor);
             }
         }
 
@@ -602,19 +595,15 @@ namespace Avalonia.PropertyStore
         {
             Debug.Assert(property.Inherits);
 
-            var children = Owner.GetInheritanceChildren();
-
-            if (children is null)
+            if (!Owner.HasInheritanceChildren)
                 return;
 
-            var count = children.Count;
-            
             var apArgs = new AvaloniaPropertyChangedEventArgs<T>(Owner, property, oldValue, value.Value, BindingPriority.Inherited, true);
             var incpArgs = new PropertyChangedEventArgs(property.Name);
 
-            for (var i = 0; i < count; ++i)
+            foreach (var child in Owner.GetInheritanceChildren())
             {
-                children[i].GetValueStore().OnAncestorInheritedValueChanged(apArgs, incpArgs);
+                child.GetValueStore().OnAncestorInheritedValueChanged(apArgs, incpArgs);
             }
         }
 
@@ -629,19 +618,15 @@ namespace Avalonia.PropertyStore
         {
             Debug.Assert(property.Inherits);
 
-            var children = Owner.GetInheritanceChildren();
+            if (!Owner.HasInheritanceChildren)
+                return;
 
-            if (children is not null)
+            var apArgs = new AvaloniaPropertyChangedEventArgs<T>(Owner, property, oldValue, newValue, BindingPriority.Inherited, true);
+            var incpArgs = new PropertyChangedEventArgs(property.Name);
+
+            foreach (var child in Owner.GetInheritanceChildren())
             {
-                var count = children.Count;
-
-                var apArgs = new AvaloniaPropertyChangedEventArgs<T>(Owner, property, oldValue, newValue, BindingPriority.Inherited, true);
-                var incpArgs = new PropertyChangedEventArgs(property.Name);
-
-                for (var i = 0; i < count; ++i)
-                {
-                    children[i].GetValueStore().OnAncestorInheritedValueChanged(apArgs, incpArgs);
-                }
+                child.GetValueStore().OnAncestorInheritedValueChanged(apArgs, incpArgs);
             }
         }
 
@@ -682,16 +667,9 @@ namespace Avalonia.PropertyStore
             apArgs.SetSender(Owner);
             Owner.RaisePropertyChanged(apArgs, args);
 
-            var children = Owner.GetInheritanceChildren();
-
-            if (children is null)
-                return;
-
-            var count = children.Count;
-
-            for (var i = 0; i < count; ++i)
+            foreach (var child in Owner.GetInheritanceChildren())
             {
-                children[i].GetValueStore().OnAncestorInheritedValueChanged(apArgs, args);
+                child.GetValueStore().OnAncestorInheritedValueChanged(apArgs, args);
             }
         }
 
@@ -1004,16 +982,9 @@ namespace Avalonia.PropertyStore
             // Raise PropertyChanged on this object if necessary.
             (oldValue ?? newValue!).RaiseInheritedValueChanged(Owner, property, oldValue, newValue);
 
-            var children = Owner.GetInheritanceChildren();
-
-            if (children is null)
-                return;
-
-            var count = children.Count;
-
-            for (var i = 0; i < count; ++i)
+            foreach (var child in Owner.GetInheritanceChildren())
             {
-                children[i].GetValueStore().InheritedValueChanged(property, oldValue, newValue);
+                child.GetValueStore().InheritedValueChanged(property, oldValue, newValue);
             }
         }
 

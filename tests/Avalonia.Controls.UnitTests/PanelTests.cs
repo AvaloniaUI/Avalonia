@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
@@ -138,6 +140,210 @@ namespace Avalonia.Controls.UnitTests
             Assert.Same(child.Parent, realParent);
             Assert.Same(child.GetLogicalParent(), realParent);
             Assert.Same(child.GetVisualParent(), panel);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        [InlineData(2)]
+        public void Removing_Children_One_At_A_Time_Should_Keep_Logical_And_Visual_Children_In_Order(int order)
+        {
+            var panel = new Panel();
+            var children = Enumerable.Range(0, 60).Select(_ => new Control()).ToList();
+            var toRemove = new List<Control>(children);
+
+            panel.Children.AddRange(children);
+
+            if (order == 1)
+                toRemove.Reverse();
+            else if (order == 2)
+                Shuffle(toRemove, new Random(3));
+
+            foreach (var child in toRemove)
+            {
+                panel.Children.Remove(child);
+                children.Remove(child);
+
+                Assert.Equal(children, panel.Children);
+                Assert.Equal(children, panel.GetLogicalChildren());
+                Assert.Equal(children, panel.GetVisualChildren());
+                Assert.Null(child.Parent);
+                Assert.Null(child.GetVisualParent());
+            }
+        }
+
+        [Fact]
+        public void Removing_Child_Should_Raise_One_Remove_With_Its_Index_On_Logical_And_Visual_Children()
+        {
+            var panel = new Panel();
+            var children = Enumerable.Range(0, 5).Select(_ => new Control()).ToList();
+            panel.Children.AddRange(children);
+
+            var logical = TrackChanges(panel.LogicalChildren);
+            var visual = TrackChanges(panel.VisualChildren);
+
+            panel.Children.Remove(children[3]);
+
+            var e = Assert.Single(logical);
+            Assert.Equal(NotifyCollectionChangedAction.Remove, e.Action);
+            Assert.Equal(3, e.OldStartingIndex);
+            Assert.Equal(new[] { children[3] }, e.OldItems!.Cast<Control>());
+
+            e = Assert.Single(visual);
+            Assert.Equal(NotifyCollectionChangedAction.Remove, e.Action);
+            Assert.Equal(3, e.OldStartingIndex);
+            Assert.Equal(new[] { children[3] }, e.OldItems!.Cast<Control>());
+        }
+
+        [Fact]
+        public void Removing_Range_Should_Raise_One_Remove_With_The_Range_On_Logical_And_Visual_Children()
+        {
+            var panel = new Panel();
+            var children = Enumerable.Range(0, 6).Select(_ => new Control()).ToList();
+            panel.Children.AddRange(children);
+
+            var logical = TrackChanges(panel.LogicalChildren);
+            var visual = TrackChanges(panel.VisualChildren);
+
+            panel.Children.RemoveRange(1, 3);
+
+            foreach (var e in new[] { Assert.Single(logical), Assert.Single(visual) })
+            {
+                Assert.Equal(NotifyCollectionChangedAction.Remove, e.Action);
+                Assert.Equal(1, e.OldStartingIndex);
+                Assert.Equal(children.Skip(1).Take(3), e.OldItems!.Cast<Control>());
+            }
+
+            Assert.Equal(new[] { children[0], children[4], children[5] }, panel.GetLogicalChildren());
+            Assert.Equal(new[] { children[0], children[4], children[5] }, panel.GetVisualChildren());
+        }
+
+        [Fact]
+        public void Clearing_Children_Should_Raise_One_Remove_With_All_Children_On_Logical_And_Visual_Children()
+        {
+            var panel = new Panel();
+            var children = Enumerable.Range(0, 6).Select(_ => new Control()).ToList();
+            panel.Children.AddRange(children);
+
+            var logical = TrackChanges(panel.LogicalChildren);
+            var visual = TrackChanges(panel.VisualChildren);
+
+            panel.Children.Clear();
+
+            foreach (var e in new[] { Assert.Single(logical), Assert.Single(visual) })
+            {
+                Assert.Equal(NotifyCollectionChangedAction.Remove, e.Action);
+                Assert.Equal(0, e.OldStartingIndex);
+                Assert.Equal(children, e.OldItems!.Cast<Control>());
+            }
+
+            Assert.Empty(panel.GetLogicalChildren());
+            Assert.Empty(panel.GetVisualChildren());
+        }
+
+        [Fact]
+        public void Removing_Child_Should_Remove_The_Right_Element_When_Panel_Has_Other_Logical_And_Visual_Children()
+        {
+            var panel = new PanelWithExtraChildren();
+            var children = Enumerable.Range(0, 4).Select(_ => new Control()).ToList();
+            panel.Children.AddRange(children);
+            panel.InsertExtraFirst();
+
+            panel.Children.Remove(children[0]);
+            panel.Children.RemoveRange(1, 2);
+
+            Assert.Equal(new[] { children[1] }, panel.Children);
+            Assert.Equal(new Control[] { panel.Extra, children[1] }, panel.GetLogicalChildren());
+            Assert.Equal(new Control[] { panel.Extra, children[1] }, panel.GetVisualChildren());
+            Assert.Same(panel, panel.Extra.Parent);
+            Assert.Null(children[0].Parent);
+            Assert.Null(children[2].GetVisualParent());
+            Assert.Null(children[3].Parent);
+        }
+
+        [Fact]
+        public void Random_Changes_To_Children_Should_Match_A_List_Model()
+        {
+            var random = new Random(99);
+            var panel = new Panel();
+            var root = new TestRoot { Child = panel };
+            var model = new List<Control>();
+
+            for (var step = 0; step < 3000; ++step)
+            {
+                var action = random.Next(10);
+
+                if (model.Count == 0 || action < 4)
+                {
+                    var child = new Control();
+                    var index = random.Next(model.Count + 1);
+                    panel.Children.Insert(index, child);
+                    model.Insert(index, child);
+                }
+                else if (action < 7)
+                {
+                    var child = model[random.Next(model.Count)];
+                    Assert.True(panel.Children.Remove(child));
+                    model.Remove(child);
+                    Assert.Null(child.Parent);
+                    Assert.False(((ILogical)child).IsAttachedToLogicalTree);
+                }
+                else if (action < 8)
+                {
+                    var index = random.Next(model.Count);
+                    var count = random.Next(1, Math.Min(5, model.Count - index) + 1);
+                    panel.Children.RemoveRange(index, count);
+                    model.RemoveRange(index, count);
+                }
+                else if (action < 9)
+                {
+                    var from = random.Next(model.Count);
+                    var to = random.Next(model.Count);
+                    var child = model[from];
+                    panel.Children.Move(from, to);
+                    model.RemoveAt(from);
+                    model.Insert(to, child);
+                }
+                else if (random.Next(20) == 0)
+                {
+                    panel.Children.Clear();
+                    model.Clear();
+                }
+
+                Assert.Equal(model, panel.Children);
+                Assert.Equal(model, panel.GetLogicalChildren());
+                Assert.Equal(model, panel.GetVisualChildren());
+            }
+
+            Assert.All(model, x => Assert.Same(panel, x.Parent));
+            Assert.All(model, x => Assert.Same(root, ((ILogical)x).GetLogicalAncestors().Last()));
+        }
+
+        private static List<NotifyCollectionChangedEventArgs> TrackChanges(object collection)
+        {
+            var result = new List<NotifyCollectionChangedEventArgs>();
+            ((INotifyCollectionChanged)collection).CollectionChanged += (_, e) => result.Add(e);
+            return result;
+        }
+
+        private static void Shuffle<T>(List<T> list, Random random)
+        {
+            for (var i = list.Count - 1; i > 0; --i)
+            {
+                var j = random.Next(i + 1);
+                (list[i], list[j]) = (list[j], list[i]);
+            }
+        }
+
+        private class PanelWithExtraChildren : Panel
+        {
+            public Control Extra { get; } = new Control();
+
+            public void InsertExtraFirst()
+            {
+                LogicalChildren.Insert(0, Extra);
+                VisualChildren.Insert(0, Extra);
+            }
         }
     }
 }
