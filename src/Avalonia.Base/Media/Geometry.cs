@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Reactive;
 using Avalonia.Rendering.Composition;
@@ -18,6 +19,7 @@ namespace Avalonia.Media
     [TypeConverter(typeof(GeometryTypeConverter))]
     public abstract class Geometry :
         AvaloniaObject,
+        IGeometry,
         ICompositionRenderResource<ServerCompositionSimpleGeometry>,
         ICompositorSerializable
     {
@@ -104,11 +106,18 @@ namespace Avalonia.Media
         public abstract Geometry Clone();
 
         /// <summary>
+        /// Creates an immutable snapshot of this geometry that can be safely used across threads.
+        /// </summary>
+        /// <returns>An immutable geometry.</returns>
+        public IImmutableGeometry ToImmutable()
+            => PlatformImpl ?? (IImmutableGeometry)EmptyImmutableGeometry.Instance;
+
+        /// <summary>
         /// Gets the geometry's bounding rectangle with the specified pen.
         /// </summary>
-        /// <param name="pen">The stroke thickness.</param>
+        /// <param name="pen">The pen to use. May be null.</param>
         /// <returns>The bounding rectangle.</returns>
-        public Rect GetRenderBounds(IPen pen) => PlatformImpl?.GetRenderBounds(pen) ?? default;
+        public Rect GetRenderBounds(IPen? pen) => PlatformImpl?.GetRenderBounds(pen) ?? default;
 
         /// <summary>
         /// Indicates whether the geometry's fill contains the specified point.
@@ -133,10 +142,10 @@ namespace Avalonia.Media
         /// <summary>
         /// Indicates whether the geometry's stroke contains the specified point.
         /// </summary>
-        /// <param name="pen">The pen to use.</param>
+        /// <param name="pen">The pen to use. May be null.</param>
         /// <param name="point">The point.</param>
         /// <returns><c>true</c> if the geometry contains the point; otherwise, <c>false</c>.</returns>
-        public bool StrokeContains(IPen pen, Point point)
+        public bool StrokeContains(IPen? pen, Point point)
         {
             return PlatformImpl?.StrokeContains(pen, point) == true;
         }

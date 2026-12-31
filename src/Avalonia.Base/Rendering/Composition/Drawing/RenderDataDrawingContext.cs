@@ -44,6 +44,7 @@ internal class RenderDataDrawingContext : DrawingContext
 
         if (resource == null
             || resource is IImmutableBrush
+            || resource is IImmutableGeometry
             || resource is ImmutablePen
             || resource is ImmutableTransform
             || resource is CompositionBrush)
@@ -95,18 +96,12 @@ internal class RenderDataDrawingContext : DrawingContext
         Stream.DrawLine(pen.GetServer(_compositor), pen, p1, p2);
     }
 
-    protected override void DrawGeometryCore(IBrush? brush, IPen? pen, IGeometryImpl geometry)
-    {
-        if (brush == null && pen == null)
-            return;
-        AddResource(brush);
-        AddResource(pen);
-        Stream.DrawGeometry(brush.GetServer(_compositor), pen.GetServer(_compositor), pen, geometry);
-    }
-
-    protected override void DrawGeometryCore(IBrush? brush, IPen? pen, Geometry geometry)
+    protected override void DrawGeometryCore(IBrush? brush, IPen? pen, IGeometry geometry)
     {
         if (brush is null && pen is null)
+            return;
+
+        if (geometry is EmptyImmutableGeometry)
             return;
 
         AddResource(brush);
@@ -115,6 +110,12 @@ internal class RenderDataDrawingContext : DrawingContext
 
         Stream.DrawGeometry(brush.GetServer(_compositor), pen.GetServer(_compositor), pen, geometry.GetServer(_compositor));
     }
+
+    protected override void DrawGeometryCore(IBrush? brush, IPen? pen, IGeometryImpl geometry)
+        => DrawGeometryCore(brush, pen, (IGeometry)geometry);
+
+    protected override void DrawGeometryCore(IBrush? brush, IPen? pen, Geometry geometry)
+        => DrawGeometryCore(brush, pen, (IGeometry)geometry);
 
     protected override void DrawRectangleCore(IBrush? brush, IPen? pen, RoundedRect rrect, BoxShadows boxShadows = default)
     {
@@ -169,9 +170,9 @@ internal class RenderDataDrawingContext : DrawingContext
         PushedScope(before);
     }
 
-    protected override void PushGeometryClipCore(Geometry? clip)
+    protected override void PushGeometryClipCore(IGeometry? clip)
     {
-        if (clip == null)
+        if (clip == null || clip is EmptyImmutableGeometry)
         {
             PushedNoOpScope();
             return;
@@ -182,6 +183,9 @@ internal class RenderDataDrawingContext : DrawingContext
         Stream.PushGeometryClip(clip.GetServer(_compositor));
         PushedScope(before);
     }
+
+    protected override void PushGeometryClipCore(Geometry? clip)
+        => PushGeometryClipCore((IGeometry?)clip);
 
     protected override void PushOpacityCore(double opacity)
     {

@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
+using System.Threading;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Skia.Helpers;
@@ -16,7 +17,18 @@ namespace Avalonia.Skia
         private PathCache _pathCache;
         private SKPathMeasure? _cachedPathMeasure;
 
-        private SKPathMeasure CachedPathMeasure => _cachedPathMeasure ??= new SKPathMeasure(StrokePath!);
+        private SKPathMeasure CachedPathMeasure => Volatile.Read(ref _cachedPathMeasure) ?? CreatePathMeasure();
+
+        private SKPathMeasure CreatePathMeasure()
+        {
+            lock (_lock)
+            {
+                if (_cachedPathMeasure is null)
+                    Volatile.Write(ref _cachedPathMeasure, new SKPathMeasure(StrokePath!));
+
+                return _cachedPathMeasure;
+            }
+        }
 
         /// <inheritdoc />
         public abstract Rect Bounds { get; }

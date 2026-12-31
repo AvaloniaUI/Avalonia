@@ -9,27 +9,43 @@ namespace Avalonia.Platform
     /// Defines the platform-specific interface for a <see cref="Geometry"/>.
     /// </summary>
     [Unstable]
-    public interface IGeometryImpl : IRenderDataGeometry
+    public interface IGeometryImpl : IImmutableGeometry, IRenderDataGeometry
     {
         IGeometryImpl IRenderDataGeometry.GeometryImpl => this;
+
+        Rect IGeometry.Bounds => Bounds;
+
+        double IGeometry.ContourLength => ContourLength;
+
+        Rect IGeometry.GetRenderBounds(IPen? pen) => GetRenderBounds(pen);
+
+        bool IGeometry.FillContains(Point point) => FillContains(point);
+
+        bool IGeometry.StrokeContains(IPen? pen, Point point) => StrokeContains(pen, point);
+
+        bool IGeometry.TryGetPointAtDistance(double distance, out Point point)
+            => TryGetPointAtDistance(distance, out point);
+
+        bool IGeometry.TryGetPointAndTangentAtDistance(double distance, out Point point, out Point tangent)
+            => TryGetPointAndTangentAtDistance(distance, out point, out tangent);
 
         /// <summary>
         /// Gets the geometry's bounding rectangle.
         /// </summary>
-        Rect Bounds { get; }
+        new Rect Bounds { get; }
         
         /// <summary>
         /// Gets the geometry's total length as if all its contours are placed
         /// in a straight line.
         /// </summary>
-        double ContourLength { get; }
+        new double ContourLength { get; }
 
         /// <summary>
         /// Gets the geometry's bounding rectangle with the specified pen.
         /// </summary>
         /// <param name="pen">The pen to use. May be null.</param>
         /// <returns>The bounding rectangle.</returns>
-        Rect GetRenderBounds(IPen? pen);
+        new Rect GetRenderBounds(IPen? pen);
 
         /// <summary>
         /// Gets a geometry that is the shape defined by the stroke on the geometry
@@ -44,7 +60,7 @@ namespace Avalonia.Platform
         /// </summary>
         /// <param name="point">The point.</param>
         /// <returns><c>true</c> if the geometry contains the point; otherwise, <c>false</c>.</returns>
-        bool FillContains(Point point);
+        new bool FillContains(Point point);
 
         /// <summary>
         /// Returns a value that describes the intersection between the current geometry and the specified geometry
@@ -66,7 +82,7 @@ namespace Avalonia.Platform
         /// <param name="pen">The stroke to use.</param>
         /// <param name="point">The point.</param>
         /// <returns><c>true</c> if the geometry contains the point; otherwise, <c>false</c>.</returns>
-        bool StrokeContains(IPen? pen, Point point);
+        new bool StrokeContains(IPen? pen, Point point);
 
         /// <summary>
         /// Makes a clone of the geometry with the specified transform.
@@ -82,7 +98,7 @@ namespace Avalonia.Platform
         /// <param name="distance">The contour distance to get from.</param>
         /// <param name="point">The point in the specified distance.</param>
         /// <returns>If there's valid point at the specified distance.</returns>
-        bool TryGetPointAtDistance(double distance, out Point point);
+        new bool TryGetPointAtDistance(double distance, out Point point);
 
         /// <summary>
         /// Attempts to get the corresponding point and
@@ -93,7 +109,7 @@ namespace Avalonia.Platform
         /// <param name="point">The point in the specified distance.</param>
         /// <param name="tangent">The tangent in the specified distance.</param>
         /// <returns>If there's valid point and tangent at the specified distance.</returns>
-        bool TryGetPointAndTangentAtDistance(double distance, out Point point, out Point tangent);
+        new bool TryGetPointAndTangentAtDistance(double distance, out Point point, out Point tangent);
         
         /// <summary>
         /// Attempts to get the corresponding path segment
