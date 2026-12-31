@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Metadata;
 using Avalonia.PropertyStore;
 using Avalonia.Styling.Activators;
+using Avalonia.Utilities;
 
 namespace Avalonia.Styling
 {
@@ -14,6 +15,7 @@ namespace Avalonia.Styling
     public abstract class StyleBase : AvaloniaObject, IStyle, IResourceProvider, IAddChild
     {
         private IResourceHost? _owner;
+        private IndexedEvent<EventHandler> _ownerChanged;
         private StyleChildren? _children;
         private IResourceDictionary? _resources;
         private List<SetterBase>? _setters;
@@ -34,7 +36,7 @@ namespace Avalonia.Styling
                 if (_owner != value)
                 {
                     _owner = value;
-                    OwnerChanged?.Invoke(this, EventArgs.Empty);
+                    _ownerChanged.Raise(this, EventArgs.Empty);
                 }
             }
         }
@@ -91,7 +93,11 @@ namespace Avalonia.Styling
             }
         }
 
-        public event EventHandler? OwnerChanged;
+        public event EventHandler? OwnerChanged
+        {
+            add => _ownerChanged.Add(value);
+            remove => _ownerChanged.Remove(value);
+        }
 
         public bool TryGetResource(object key, ThemeVariant? themeVariant, out object? result)
         {

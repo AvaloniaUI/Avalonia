@@ -84,6 +84,8 @@ namespace Avalonia
         private ILogicalRoot? _logicalRoot;
         private SafeEnumerableAvaloniaList<ILogical>? _logicalChildren;
         private IResourceDictionary? _resources;
+        private IndexedEvent<EventHandler<ResourcesChangedEventArgs>> _resourcesChanged;
+        private IndexedEvent<EventHandler> _actualThemeVariantChanged;
         private Styles? _styles;
         private bool _stylesApplied;
         private bool _themeApplied;
@@ -148,10 +150,18 @@ namespace Avalonia
         /// <summary>
         /// Occurs when a resource in this styled element or a parent styled element has changed.
         /// </summary>
-        public event EventHandler<ResourcesChangedEventArgs>? ResourcesChanged;
+        public event EventHandler<ResourcesChangedEventArgs>? ResourcesChanged
+        {
+            add => _resourcesChanged.Add(value);
+            remove => _resourcesChanged.Remove(value);
+        }
 
         /// <inheritdoc />
-        public event EventHandler? ActualThemeVariantChanged;
+        public event EventHandler? ActualThemeVariantChanged
+        {
+            add => _actualThemeVariantChanged.Add(value);
+            remove => _actualThemeVariantChanged.Remove(value);
+        }
         
         /// <summary>
         /// Gets or sets the name of the styled element.
@@ -614,7 +624,7 @@ namespace Avalonia
             }
             else if (change.Property == ThemeVariant.ActualThemeVariantProperty)
             {
-                ActualThemeVariantChanged?.Invoke(this, EventArgs.Empty);
+                _actualThemeVariantChanged.Raise(this, EventArgs.Empty);
             }
         }
 
@@ -976,7 +986,7 @@ namespace Avalonia
 
             _lastResourcesChangedEventArgs = e;
 
-            ResourcesChanged?.Invoke(this, e);
+            _resourcesChanged.Raise(this, e);
 
             if (propagate)
             {

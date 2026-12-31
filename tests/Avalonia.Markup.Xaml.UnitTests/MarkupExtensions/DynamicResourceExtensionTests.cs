@@ -1,10 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Markup.Data;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.UnitTests;
@@ -959,6 +962,99 @@ namespace Avalonia.Markup.Xaml.UnitTests.MarkupExtensions
             Assert.Equal(Colors.Blue, background.Color);
 
             window.Resources.Clear();
+        }
+
+        [Theory]
+        [InlineData("Application")]
+        [InlineData("StyledElement")]
+        [InlineData("Style")]
+        [InlineData("Styles")]
+        [InlineData("ResourceProvider")]
+        public void Many_DynamicResources_Can_Be_Updated_And_Detached(string anchorType)
+        {
+            using var app = UnitTestApplication.Start(TestServices.MockPlatformRenderInterface);
+            IThemeVariantHost host = anchorType == "StyledElement" ? new StyledElement() : new Application();
+            var resources = host is Application application ? application.Resources : ((StyledElement)host).Resources;
+            var light = new ResourceDictionary { ["color"] = Colors.Red };
+            var dark = new ResourceDictionary { ["color"] = Colors.Blue };
+            resources.ThemeDictionaries.Add(ThemeVariant.Light, light);
+            resources.ThemeDictionaries.Add(ThemeVariant.Dark, dark);
+            ((AvaloniaObject)host).SetValue(ThemeVariant.ActualThemeVariantProperty, ThemeVariant.Light);
+
+            IResourceProvider? provider = anchorType switch
+            {
+                "Style" => new Style(),
+                "Styles" => new Styles(),
+                "ResourceProvider" => new ResourceDictionary(),
+                _ => null,
+            };
+
+            var references = AttachAndDetachResources(host, provider, light);
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            GC.Collect();
+            Assert.All(references, reference => Assert.False(reference.IsAlive));
+            GC.KeepAlive(host);
+            GC.KeepAlive(provider);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static WeakReference[] AttachAndDetachResources(
+            IThemeVariantHost host, IResourceProvider? provider, ResourceDictionary light)
+        {
+            const int count = 4000;
+            var targets = new SolidColorBrush[count];
+            var bindings = new DynamicResourceExpression[count];
+            var references = new WeakReference[count];
+
+            for (var i = 0; i < count; i++)
+            {
+                targets[i] = new SolidColorBrush();
+                bindings[i] = new DynamicResourceExpression(
+                    "color", (object?)provider ?? host, null, BindingPriority.LocalValue);
+                targets[i].GetValueStore().AddBinding(SolidColorBrush.ColorProperty, bindings[i]);
+                references[i] = new WeakReference(bindings[i]);
+            }
+
+            if (provider is not null)
+            {
+                Assert.All(targets, target => Assert.Equal(default(Color), target.Color));
+                provider.AddOwner(host);
+            }
+
+            Assert.All(targets, target => Assert.Equal(Colors.Red, target.Color));
+            light["color"] = Colors.Green;
+            Assert.All(targets, target => Assert.Equal(Colors.Green, target.Color));
+
+            ((AvaloniaObject)host).SetValue(ThemeVariant.ActualThemeVariantProperty, ThemeVariant.Dark);
+            Assert.All(targets, target => Assert.Equal(Colors.Blue, target.Color));
+
+            if (provider is not null)
+            {
+                provider.RemoveOwner(host);
+                Assert.All(targets, target => Assert.Equal(default(Color), target.Color));
+                provider.AddOwner(host);
+                Assert.All(targets, target => Assert.Equal(Colors.Blue, target.Color));
+            }
+
+            foreach (var binding in bindings)
+                binding.Dispose();
+
+            Assert.All(bindings, binding => Assert.False(binding.IsRunning));
+            Assert.All(targets, target => Assert.Equal(default(Color), target.Color));
+
+            ((AvaloniaObject)host).SetValue(ThemeVariant.ActualThemeVariantProperty, ThemeVariant.Light);
+            light["color"] = Colors.Yellow;
+
+            if (provider is not null)
+            {
+                provider.RemoveOwner(host);
+                provider.AddOwner(host);
+            }
+
+            Assert.All(targets, target => Assert.Equal(default(Color), target.Color));
+            return references;
         }
 
         private IDisposable StyledWindow()

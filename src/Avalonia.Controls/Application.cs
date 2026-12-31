@@ -13,6 +13,7 @@ using Avalonia.Platform;
 using Avalonia.Rendering;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.Utilities;
 
 namespace Avalonia
 {
@@ -38,6 +39,8 @@ namespace Avalonia
         private DataTemplates? _dataTemplates;
 
         private Styles? _styles;
+        private IndexedEvent<EventHandler<ResourcesChangedEventArgs>> _resourcesChanged;
+        private IndexedEvent<EventHandler> _actualThemeVariantChanged;
         private IResourceDictionary? _resources;
         private Action<IReadOnlyList<IStyle>>? _stylesAdded;
         private Action<IReadOnlyList<IStyle>>? _stylesRemoved;
@@ -59,10 +62,18 @@ namespace Avalonia
             ThemeVariantScope.RequestedThemeVariantProperty.AddOwner<Application>();
 
         /// <inheritdoc/>
-        public event EventHandler<ResourcesChangedEventArgs>? ResourcesChanged;
+        public event EventHandler<ResourcesChangedEventArgs>? ResourcesChanged
+        {
+            add => _resourcesChanged.Add(value);
+            remove => _resourcesChanged.Remove(value);
+        }
 
         /// <inheritdoc/>
-        public event EventHandler? ActualThemeVariantChanged;
+        public event EventHandler? ActualThemeVariantChanged
+        {
+            add => _actualThemeVariantChanged.Add(value);
+            remove => _actualThemeVariantChanged.Remove(value);
+        }
 
         /// <summary>
         /// Creates an instance of the <see cref="Application"/> class.
@@ -231,7 +242,7 @@ namespace Avalonia
 
         void IResourceHost.NotifyHostedResourcesChanged(ResourcesChangedEventArgs e)
         {
-            ResourcesChanged?.Invoke(this, e);
+            _resourcesChanged.Raise(this, e);
         }
 
         void IStyleHost.StylesAdded(IReadOnlyList<IStyle> styles)
@@ -328,7 +339,7 @@ namespace Avalonia
 
             if (change.Property == ActualThemeVariantProperty)
             {
-                ActualThemeVariantChanged?.Invoke(this, EventArgs.Empty);
+                _actualThemeVariantChanged.Raise(this, EventArgs.Empty);
             }
         }
 

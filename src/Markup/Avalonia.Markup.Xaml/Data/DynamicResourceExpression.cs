@@ -7,10 +7,11 @@ using Avalonia.Logging;
 using Avalonia.Markup.Xaml.Converters;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Utilities;
 
 namespace Avalonia.Markup.Xaml.MarkupExtensions
 {
-    internal class DynamicResourceExpression : UntypedBindingExpressionBase
+    internal class DynamicResourceExpression : UntypedBindingExpressionBase, IIndexedEventSubscriber
     {
         private readonly object _resourceKey;
         private readonly object? _anchor;

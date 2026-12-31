@@ -5,6 +5,7 @@ using System.Collections.Specialized;
 using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.PropertyStore;
+using Avalonia.Utilities;
 
 namespace Avalonia.Styling
 {
@@ -19,6 +20,7 @@ namespace Avalonia.Styling
     {
         private readonly AvaloniaList<IStyle> _styles = new();
         private IResourceHost? _owner;
+        private IndexedEvent<EventHandler> _ownerChanged;
         private IResourceDictionary? _resources;
 
         public Styles()
@@ -35,7 +37,11 @@ namespace Avalonia.Styling
         }
 
         public event NotifyCollectionChangedEventHandler? CollectionChanged;
-        public event EventHandler? OwnerChanged;
+        public event EventHandler? OwnerChanged
+        {
+            add => _ownerChanged.Add(value);
+            remove => _ownerChanged.Remove(value);
+        }
 
         public int Count => _styles.Count;
 
@@ -47,7 +53,7 @@ namespace Avalonia.Styling
                 if (_owner != value)
                 {
                     _owner = value;
-                    OwnerChanged?.Invoke(this, EventArgs.Empty);
+                    _ownerChanged.Raise(this, EventArgs.Empty);
                 }
             }
         }
