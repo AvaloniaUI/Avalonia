@@ -395,6 +395,7 @@ partial class WaylandInputDispatcher : IDisposable
 
             protected override void Leave(WlPointer eventSender, uint serial, WlSurface? surface)
             {
+                handler._modifiers = RawInputModifiers.None;
                 handler._frameActions.Add(() =>
                 {
                     var leaveSink = handler._focusedSink;
