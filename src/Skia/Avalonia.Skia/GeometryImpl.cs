@@ -173,27 +173,72 @@ namespace Avalonia.Skia
             if (geometry is  not GeometryImpl other)
                 return IntersectionResult.Empty;
 
-            return HitTestPath(FillPath, other.FillPath);
+            return ComparePaths(FillPath, other.FillPath);
+        }
 
-            static IntersectionResult HitTestPath(SKPath? path1, SKPath? path2)
-            {
-                if (path1 == null || path2 == null)
-                    return IntersectionResult.Empty;
-
-                var region = new SKRegion(path1);
-                var otherRegion = new SKRegion(path2);
-
-                if (region.Intersects(otherRegion))
-                {
-                    if (region.Contains(otherRegion))
-                        return IntersectionResult.FullyInside;
-
-                    if (otherRegion.Contains(region))
-                        return IntersectionResult.FullyContains;
-                    return IntersectionResult.Intersects;
-                }
-
+        private static IntersectionResult ComparePaths(SKPath? path1, SKPath? path2)
+        {
+            if (path1 == null || path2 == null)
                 return IntersectionResult.Empty;
+
+            var bounds1 = path1.TightBounds;
+            var bounds2 = path2.TightBounds;
+            var shared = SKRect.Intersect(bounds1, bounds2);
+            var tolerance = GetTolerance(shared);
+            if (!(shared.Width > tolerance && shared.Height > tolerance))
+                return IntersectionResult.Empty;
+
+            if (path1.IsRect && path2.IsRect)
+            {
+                if (Contains(bounds1, bounds2, tolerance, tolerance))
+                    return IntersectionResult.FullyInside;
+                return Contains(bounds2, bounds1, tolerance, tolerance)
+                    ? IntersectionResult.FullyContains
+                    : IntersectionResult.Intersects;
+            }
+
+            // Regions consist of whole units, so the area shared by both bounds is scaled up to have
+            // enough of them, however small the paths are.
+            var width = GetRegionSize(shared.Width);
+            var height = GetRegionSize(shared.Height);
+            var scaleX = width / shared.Width;
+            var scaleY = height / shared.Height;
+            var matrix = new SKMatrix(scaleX, 0, -shared.Left * scaleX, 0, scaleY, -shared.Top * scaleY, 0, 0, 1);
+
+            using var area = new SKRegion(new SKRectI(0, 0, width, height));
+            using var region1 = CreateRegion(path1, matrix, area);
+            using var region2 = CreateRegion(path2, matrix, area);
+
+            if (!region1.Intersects(region2))
+                return IntersectionResult.Empty;
+
+            // The regions end at the shared area, so they only tell about a path that lies inside it.
+            var toleranceX = Math.Max(tolerance, 0.5f / scaleX);
+            var toleranceY = Math.Max(tolerance, 0.5f / scaleY);
+            if (Contains(bounds1, bounds2, toleranceX, toleranceY) && region1.Contains(region2))
+                return IntersectionResult.FullyInside;
+            if (Contains(bounds2, bounds1, toleranceX, toleranceY) && region2.Contains(region1))
+                return IntersectionResult.FullyContains;
+            return IntersectionResult.Intersects;
+
+            static int GetRegionSize(float size) => (int)Math.Clamp(Math.Ceiling(size * 4.0), 256, 4096);
+
+            // Transformed coordinates that should be equal differ by the precision of a float.
+            static float GetTolerance(SKRect rect) => 1e-6f * Math.Max(
+                Math.Max(Math.Abs(rect.Left), Math.Abs(rect.Right)),
+                Math.Max(Math.Abs(rect.Top), Math.Abs(rect.Bottom)));
+
+            static bool Contains(SKRect outer, SKRect inner, float toleranceX, float toleranceY) =>
+                inner.Left >= outer.Left - toleranceX && inner.Right <= outer.Right + toleranceX &&
+                inner.Top >= outer.Top - toleranceY && inner.Bottom <= outer.Bottom + toleranceY;
+
+            static SKRegion CreateRegion(SKPath path, SKMatrix matrix, SKRegion area)
+            {
+                using var scaled = path.Clone();
+                scaled.Transform(matrix);
+                var region = new SKRegion();
+                region.SetPath(scaled, area);
+                return region;
             }
         }
 

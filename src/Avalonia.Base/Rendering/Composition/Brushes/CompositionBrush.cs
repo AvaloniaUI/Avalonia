@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Rendering.Composition;
@@ -10,6 +11,34 @@ namespace Avalonia.Rendering.Composition;
 
 partial class CompositionBrush : IBrush
 {
+    /// <summary>
+    /// Copies the values this brush was last given on the UI thread. Values an animation
+    /// produces on the render thread are not visible here.
+    /// </summary>
+    internal IImmutableBrush ToImmutable() => this switch
+    {
+        CompositionSolidColorBrush solid => new ImmutableSolidColorBrush(solid),
+        CompositionLinearGradientBrush linear => new ImmutableLinearGradientBrush(
+            SnapshotStops(linear), linear.Opacity, linear.Transform?.ToImmutable(), linear.TransformOrigin,
+            linear.SpreadMethod, linear.StartPoint, linear.EndPoint, linear.RelativeTransform?.ToImmutable()),
+        CompositionRadialGradientBrush radial => new ImmutableRadialGradientBrush(
+            SnapshotStops(radial), radial.Opacity, radial.Transform?.ToImmutable(), radial.TransformOrigin,
+            radial.SpreadMethod, radial.Center, radial.GradientOrigin, radial.RadiusX, radial.RadiusY,
+            radial.RelativeTransform?.ToImmutable()),
+        CompositionConicGradientBrush conic => new ImmutableConicGradientBrush(
+            SnapshotStops(conic), conic.Opacity, conic.Transform?.ToImmutable(), conic.TransformOrigin,
+            conic.SpreadMethod, conic.Center, conic.Angle, conic.RelativeTransform?.ToImmutable()),
+        _ => throw new InvalidOperationException(GetType() + " cannot be converted to an immutable brush.")
+    };
+
+    private static List<ImmutableGradientStop> SnapshotStops(CompositionGradientBrush brush)
+    {
+        var stops = new List<ImmutableGradientStop>(brush.GradientStops.Count);
+        foreach (var stop in brush.GradientStops)
+            stops.Add(new ImmutableGradientStop(stop.Offset, stop.Color));
+        return stops;
+    }
+
     partial void InitializeDefaultsExtra()
     {
         Server.Activate();

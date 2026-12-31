@@ -11,7 +11,9 @@ class ServerCompositionRenderData : SimpleServerRenderResource
     private RenderDataStream? _stream;
     private PooledInlineList<IServerRenderResource> _referencedResources;
     private LtrbRect? _bounds;
+    private Rect? _unroundedBounds;
     private bool _boundsValid;
+    private RecordingCycleGuard _renderGuard;
 
     public ServerCompositionRenderData(ServerCompositor compositor) : base(compositor)
     {
@@ -40,19 +42,32 @@ class ServerCompositionRenderData : SimpleServerRenderResource
     {
         get
         {
-            if (!_boundsValid)
-            {
-                _bounds = CalculateRenderBounds();
-                _boundsValid = true;
-            }
+            EnsureBounds();
             return _bounds;
         }
     }
 
-    private LtrbRect? CalculateRenderBounds()
+    /// <summary>
+    /// Bounds with <paramref name="transform"/> applied per recorded top-level item and without
+    /// rounding, for content that embeds this data.
+    /// </summary>
+    public Rect? CalculateBounds(Matrix transform)
     {
-        var bounds = _stream?.CalculateBounds();
-        return bounds.HasValue ? ApplyRenderBoundsRounding(new LtrbRect(bounds.Value)) : null;
+        if (!transform.IsIdentity)
+            return _stream?.CalculateBounds(useClientResources: false, transform);
+
+        EnsureBounds();
+        return _unroundedBounds;
+    }
+
+    private void EnsureBounds()
+    {
+        if (_boundsValid)
+            return;
+
+        _unroundedBounds = _stream?.CalculateBounds();
+        _bounds = _unroundedBounds is { } bounds ? ApplyRenderBoundsRounding(new LtrbRect(bounds)) : null;
+        _boundsValid = true;
     }
 
     public static Rect? ApplyRenderBoundsRounding(Rect? rect)
@@ -82,11 +97,25 @@ class ServerCompositionRenderData : SimpleServerRenderResource
         base.DependencyQueuedInvalidate(sender);
     }
 
-    public void Render(IDrawingContextImpl context) => _stream?.Replay(context);
+    public void Render(IDrawingContextImpl context)
+    {
+        if (_stream == null || !_renderGuard.TryEnter(this))
+            return;
+
+        try
+        {
+            _stream.Replay(context);
+        }
+        finally
+        {
+            _renderGuard.Exit();
+        }
+    }
 
     private void Reset()
     {
         _bounds = null;
+        _unroundedBounds = null;
         _boundsValid = false;
 
         foreach (var r in _referencedResources)

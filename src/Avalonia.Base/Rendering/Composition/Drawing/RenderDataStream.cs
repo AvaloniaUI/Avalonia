@@ -1,5 +1,7 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition.Transport;
 using Avalonia.Rendering.SceneGraph;
@@ -11,6 +13,7 @@ internal partial class RenderDataStream : IDisposable
 {
     private RenderDataWriter _writer;
     private RenderDataResources _resources;
+    private List<IDisposable>? _owned;
     private int _depth;
     private int _maxDepth;
 
@@ -37,6 +40,15 @@ internal partial class RenderDataStream : IDisposable
             _maxDepth = _depth;
     }
 
+    // Takes ownership of an object made for this stream alone, such as a scene-brush snapshot
+    // taken while recording, so it is released together with the stream's other resources.
+    public void AddOwned(IDisposable owned) => (_owned ??= new List<IDisposable>()).Add(owned);
+
+    /// <summary>
+    /// How many levels of recordings are nested in this stream.
+    /// </summary>
+    public int NestingDepth { get; private set; }
+
     public void DisposeResources()
     {
         for (var i = 0; i < _resources.Count; i++)
@@ -52,7 +64,25 @@ internal partial class RenderDataStream : IDisposable
                 case ICustomDrawOperation operation:
                     operation.Dispose();
                     break;
+                case IRef<RecordedStream> recorded:
+                    recorded.Dispose();
+                    break;
+                // Made for this stream alone. Released from the table, because that is
+                // the part of the stream the server receives.
+                case RetainedImageBrush brush:
+                    brush.Dispose();
+                    break;
+                case ImmutablePen { Brush: RetainedImageBrush penBrush }:
+                    penBrush.Dispose();
+                    break;
             }
+        }
+
+        if (_owned != null)
+        {
+            foreach (var owned in _owned)
+                owned.Dispose();
+            _owned = null;
         }
     }
 
@@ -68,11 +98,11 @@ internal partial class RenderDataStream : IDisposable
     }
 
     public void DrawRectangle(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, RoundedRect rect,
-        BoxShadows boxShadows)
+        BoxShadows boxShadows, IBrush? clientBrush = null)
     {
         _writer.WritePayload(new DrawRectanglePayload
         {
-            ServerBrush = _resources.Intern(serverBrush),
+            ServerBrush = _resources.Intern(serverBrush, clientBrush),
             ServerPen = _resources.Intern(serverPen),
             ClientPen = _resources.Intern(clientPen),
             Rect = rect,
@@ -82,33 +112,35 @@ internal partial class RenderDataStream : IDisposable
             _writer.Write(boxShadows[i]);
     }
 
-    public void DrawEllipse(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, Rect rect)
+    public void DrawEllipse(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, Rect rect,
+        IBrush? clientBrush = null)
     {
         _writer.WritePayload(new DrawEllipsePayload
         {
-            ServerBrush = _resources.Intern(serverBrush),
+            ServerBrush = _resources.Intern(serverBrush, clientBrush),
             ServerPen = _resources.Intern(serverPen),
             ClientPen = _resources.Intern(clientPen),
             Rect = rect
         });
     }
 
-    public void DrawGeometry(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, IRenderDataGeometry? geometry)
+    public void DrawGeometry(IBrush? serverBrush, IPen? serverPen, IPen? clientPen, IRenderDataGeometry? geometry,
+        Geometry? clientGeometry = null, IBrush? clientBrush = null)
     {
         _writer.WritePayload(new DrawGeometryPayload
         {
-            ServerBrush = _resources.Intern(serverBrush),
+            ServerBrush = _resources.Intern(serverBrush, clientBrush),
             ServerPen = _resources.Intern(serverPen),
             ClientPen = _resources.Intern(clientPen),
-            Geometry = _resources.Intern(geometry)
+            Geometry = _resources.Intern(geometry, clientGeometry)
         });
     }
 
-    public void DrawGlyphRun(IBrush? serverBrush, IRef<IGlyphRunImpl>? glyphRun)
+    public void DrawGlyphRun(IBrush? serverBrush, IRef<IGlyphRunImpl>? glyphRun, IBrush? clientBrush = null)
     {
         _writer.WritePayload(new DrawGlyphRunPayload
         {
-            ServerBrush = _resources.Intern(serverBrush),
+            ServerBrush = _resources.Intern(serverBrush, clientBrush),
             GlyphRun = _resources.Intern(glyphRun)
         });
     }
@@ -124,12 +156,46 @@ internal partial class RenderDataStream : IDisposable
         });
     }
 
-    public void DrawCustom(ICustomDrawOperation? operation)
+    // Takes ownership of the operation. Sharing lets another stream take a reference to it later.
+    public void DrawCustom(ICustomDrawOperation? operation, bool shared = false)
+        => WriteDrawCustom(shared && operation != null
+            ? _resources.InternAs(operation, operation, static o => new SharedDrawOperation(o))
+            : _resources.Intern(operation));
+
+    // Takes a reference to an operation that another stream already holds.
+    public void DrawCustom(SharedDrawOperation operation)
+        => WriteDrawCustom(_resources.InternAs(operation, operation, static o => o.AddRef()));
+
+    private void WriteDrawCustom(int handle) =>
+        _writer.WritePayload(new DrawCustomPayload { Operation = handle });
+
+    public void DrawRecording(ServerCompositionRenderData server, CompositionRenderData client, Matrix transform)
     {
-        _writer.WritePayload(new DrawCustomPayload
+        // Both sides go into the table: the server data replays and provides
+        // render-thread bounds (and, being a server render resource, gets
+        // observed on deserialize so nested changes invalidate the outer
+        // stream), while the client data answers synchronous bounds and
+        // hit-test queries on the UI thread.
+        _writer.WritePayload(new DrawRecordingPayload
         {
-            Operation = _resources.Intern(operation)
+            ServerRenderData = _resources.Intern(server),
+            ClientRenderData = _resources.Intern(client),
+            Stream = RenderDataResources.NullHandle,
+            Transform = transform
         });
+        NestingDepth = Math.Max(NestingDepth, client.NestingDepth + 1);
+    }
+
+    public void DrawRecording(IRef<RecordedStream> recorded, Matrix transform)
+    {
+        _writer.WritePayload(new DrawRecordingPayload
+        {
+            ServerRenderData = RenderDataResources.NullHandle,
+            ClientRenderData = RenderDataResources.NullHandle,
+            Stream = _resources.InternShared(recorded),
+            Transform = transform
+        });
+        NestingDepth = Math.Max(NestingDepth, recorded.Item.Stream.NestingDepth + 1);
     }
 
     public void PushClip(RoundedRect clip)
@@ -138,9 +204,12 @@ internal partial class RenderDataStream : IDisposable
         EnterScope();
     }
 
-    public void PushGeometryClip(IRenderDataGeometry? geometry)
+    public void PushGeometryClip(IRenderDataGeometry? geometry, Geometry? clientGeometry = null)
     {
-        _writer.WritePayload(new PushGeometryClipPayload { Geometry = _resources.Intern(geometry) });
+        _writer.WritePayload(new PushGeometryClipPayload
+        {
+            Geometry = _resources.Intern(geometry, clientGeometry)
+        });
         EnterScope();
     }
 
@@ -150,11 +219,11 @@ internal partial class RenderDataStream : IDisposable
         EnterScope();
     }
 
-    public void PushOpacityMask(IBrush? serverBrush, Rect bounds)
+    public void PushOpacityMask(IBrush? serverBrush, Rect bounds, IBrush? clientBrush = null)
     {
         _writer.WritePayload(new PushOpacityMaskPayload
         {
-            Brush = _resources.Intern(serverBrush),
+            Brush = _resources.Intern(serverBrush, clientBrush),
             Bounds = bounds
         });
         EnterScope();
