@@ -803,6 +803,32 @@ namespace Avalonia.Base.UnitTests
         }
 
         [Fact]
+        public void this_Operator_Two_Way_Binding_Should_Not_Cause_StackOverflow_When_Target_Undoes_Change()
+        {
+            Class1 target1 = new Class1();
+            Class1 target2 = new Class1();
+            var raised = 0;
+
+            // Subscribed before the binding so that it runs before the binding's own handler.
+            // The limit makes a regression fail the assert below instead of crashing the test run.
+            target2.PropertyChanged += (s, e) =>
+            {
+                if ((string?)e.NewValue == "second" && ++raised < 10)
+                    target2.SetCurrentValue(Class1.FooProperty, "first");
+            };
+
+            target1.SetValue(Class1.FooProperty, "first");
+            target2[!Class1.FooProperty] = target1[!!Class1.FooProperty];
+
+            // Issue #20641 was causing a StackOverflowException at this point.
+            target1.SetValue(Class1.FooProperty, "second");
+
+            Assert.Equal(1, raised);
+            Assert.Equal("first", target1.GetValue(Class1.FooProperty));
+            Assert.Equal("first", target2.GetValue(Class1.FooProperty));
+        }
+
+        [Fact]
         public void Binding_Error_Reverts_To_Default_Value()
         {
             var target = new Class1();

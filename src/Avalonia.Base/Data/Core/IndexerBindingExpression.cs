@@ -62,7 +62,9 @@ internal class IndexerBindingExpression : UntypedBindingExpressionBase
 
     private void OnTargetPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
+        // The value must be read from the target object instead of using the value from the event
+        // because the value may have changed again between the time the event was raised and now.
         if (e.Property == _targetProperty)
-            WriteValueToSource(e.NewValue);
+            WriteValueToSource(_target.GetValue(e.Property));
     }
 }
