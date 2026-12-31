@@ -135,6 +135,35 @@ public class RenderTargetPresentationTests : TestBase
         Assert.Equal(succeeded ? 0 : 1, surface.Discarded);
     }
 
+    [Fact]
+    public void Creating_A_Layer_Fbo_Does_Not_Read_From_A_Bound_Pixel_Unpack_Buffer()
+    {
+        if (!MesaSoftwareRenderer.GlEnabled)
+            return;
+        using var context = (IGlContext)MesaSoftwareRenderer.Gl.CreateContext();
+        using var current = context.MakeCurrent();
+        var gl = context.GlInterface;
+        if (!gl.IsBlitFramebufferAvailable)
+            return;
+        using var gpu = new GlSkiaGpu(context, null, false);
+        const int GL_PIXEL_UNPACK_BUFFER = 0x88EC;
+        var buffer = gl.GenBuffer();
+        try
+        {
+            // With an empty unpack buffer bound, even a null TexImage2D pointer is a byte offset.
+            gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, buffer);
+            Assert.Equal(GL_NO_ERROR, gl.GetError());
+            using var layer = new FboSkiaSurface(gpu, gpu.GrContext, context, new PixelSize(64, 64),
+                SkiaSharp.GRSurfaceOrigin.TopLeft);
+            Assert.Equal(GL_NO_ERROR, gl.GetError());
+        }
+        finally
+        {
+            gl.BindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+            gl.DeleteBuffer(buffer);
+        }
+    }
+
     [Theory]
     [InlineData(RendererDebugOverlays.DirtyRects)]
     [InlineData(RendererDebugOverlays.Fps)]
