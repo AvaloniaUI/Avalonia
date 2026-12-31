@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.IO;
 using System.Linq;
@@ -58,7 +59,7 @@ namespace Avalonia.Dialogs.Internal
 
         public bool SelectingFolder => _selectingDirectory;
 
-        public bool ShowFilters { get; }
+        public bool ShowFilters { get; private set; }
         public SelectionMode SelectionMode { get; }
         public string? Title { get; }
 
@@ -139,13 +140,7 @@ namespace Avalonia.Dialogs.Internal
         {
             Title = filePickerOpen.Title ?? "Open file";
 
-            if (filePickerOpen.FileTypeFilter?.Count > 0)
-            {
-                Filters.AddRange(filePickerOpen.FileTypeFilter.Select((f, i)
-                    => new ManagedFileChooserFilterViewModel(f, i)));
-                _selectedFilter = Filters[0];
-                ShowFilters = true;
-            }
+            PopulateFiltersAndSelectSuggestedFileType(filePickerOpen.FileTypeFilter, filePickerOpen.SuggestedFileType);
 
             if (filePickerOpen.AllowMultiple)
             {
@@ -160,13 +155,7 @@ namespace Avalonia.Dialogs.Internal
         {
             Title = filePickerSave.Title ?? "Save file";
 
-            if (filePickerSave.FileTypeChoices?.Count > 0)
-            {
-                Filters.AddRange(filePickerSave.FileTypeChoices.Select((f, i)
-                    => new ManagedFileChooserFilterViewModel(f, i)));
-                _selectedFilter = Filters[0];
-                ShowFilters = true;
-            }
+            PopulateFiltersAndSelectSuggestedFileType(filePickerSave.FileTypeChoices, filePickerSave.SuggestedFileType);
 
             _savingFile = true;
             _defaultExtension = filePickerSave.DefaultExtension;
@@ -189,6 +178,39 @@ namespace Avalonia.Dialogs.Internal
             }
 
             Navigate(folderPickerOpen.SuggestedStartLocation);
+        }
+
+        private void PopulateFiltersAndSelectSuggestedFileType(IReadOnlyList<FilePickerFileType>? allFilters, FilePickerFileType? suggestedFilter)
+        {
+            if (allFilters?.Count > 0)
+            {
+                Filters.AddRange(allFilters.Select((f, i)
+                    => new ManagedFileChooserFilterViewModel(f, i)));
+
+                int selectedFilterIndex = 0;
+
+                if (suggestedFilter is not null)
+                {
+                    // We've wrapped the caller's FilePickerFileType objects in ManagedFileChooserFilterViewModel objects,
+                    // so we can't just search the Filters collection directly. We need to find the index of the caller's
+                    // SuggestedFileType reference in the caller's FileTypeChoices list. Because it is an IReadOnlyList<T>,
+                    // there's no concise built-in function for this.
+                    //
+                    // If we don't find a match, then we just pick the first one as a fallback.
+
+                    for (int i=0, l=allFilters.Count; i < l; i++)
+                    {
+                        if (ReferenceEquals(allFilters[i], suggestedFilter))
+                        {
+                            selectedFilterIndex = i;
+                            break;
+                        }
+                    }
+                }
+
+                _selectedFilter = Filters[selectedFilterIndex];
+                ShowFilters = true;
+            }
         }
 
         public void EnterPressed()
