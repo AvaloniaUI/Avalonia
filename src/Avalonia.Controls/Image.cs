@@ -5,6 +5,10 @@ using Avalonia.Controls.Automation.Peers;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Metadata;
+using Avalonia.Platform;
+using Avalonia.Rendering.Composition;
+using Avalonia.Rendering.Composition.Server;
+using Avalonia.Rendering.Composition.Transport;
 
 namespace Avalonia.Controls
 {
@@ -90,6 +94,67 @@ namespace Avalonia.Controls
         protected override bool BypassFlowDirectionPolicies => true;
 
         /// <summary>
+        /// Requests a repaint after modifying a rectangle of a <see cref="WriteableBitmap"/> source.
+        /// </summary>
+        /// <param name="sourceRect">The changed area in source pixels, before stretching or clipping.</param>
+        /// <remarks>
+        /// Call on the UI thread after releasing the bitmap lock, for each image displaying the bitmap.
+        /// Report all changed pixels or use <see cref="Visual.InvalidateVisual"/> for a full repaint.
+        /// The renderer may repaint a larger area.
+        /// </remarks>
+        public void InvalidateSourceRect(PixelRect sourceRect)
+        {
+            VerifyAccess();
+            if (sourceRect.Width <= 0 || sourceRect.Height <= 0)
+                return;
+
+            if (Source is not WriteableBitmap bitmap || bitmap.Dpi != new Vector(96, 96) ||
+                CompositionVisual is not ImageVisual visual || PresentationSource is not { } source ||
+                Bounds.Width <= 0 || Bounds.Height <= 0 || Effect != null)
+            {
+                InvalidateVisual();
+                return;
+            }
+
+            // Tiled and full draws can sample differently under transforms. Only forward
+            // damage for a pixel-aligned 1:1 mapping with a known filter footprint.
+            var origin = new Point();
+            for (Visual? node = this; node != null; node = node.VisualParent)
+            {
+                origin += node.Bounds.Position;
+                if (node.RenderTransform != null || node.HasMirrorTransform ||
+                    node.RenderOptions.BitmapInterpolationMode is BitmapInterpolationMode.MediumQuality
+                    or BitmapInterpolationMode.HighQuality)
+                {
+                    InvalidateVisual();
+                    return;
+                }
+            }
+
+            var destination = GetDestination(bitmap.Size, out var scale);
+            var scaling = source.RenderScaling;
+            var offset = (origin + destination.Position) * scaling;
+            if (scale.X * scaling != 1 || scale.Y * scaling != 1 ||
+                offset.X != Math.Round(offset.X) || offset.Y != Math.Round(offset.Y))
+            {
+                InvalidateVisual();
+                return;
+            }
+
+            var dirty = sourceRect.ToRect(1).Inflate(1);
+            dirty = new Rect(destination.X + dirty.X * scale.X, destination.Y + dirty.Y * scale.Y,
+                dirty.Width * scale.X, dirty.Height * scale.Y).Intersect(new Rect(Bounds.Size));
+            if (dirty.Width > 0 && dirty.Height > 0)
+                visual.Invalidate(dirty);
+        }
+
+        private Rect GetDestination(Size sourceSize, out Vector scale)
+        {
+            scale = Stretch.CalculateScaling(Bounds.Size, sourceSize, StretchDirection);
+            return new Rect(Bounds.Size).CenterRect(new Rect(sourceSize * scale));
+        }
+
+        /// <summary>
         /// Renders the control.
         /// </summary>
         /// <param name="context">The drawing context.</param>
@@ -99,14 +164,8 @@ namespace Avalonia.Controls
 
             if (source != null && Bounds.Width > 0 && Bounds.Height > 0)
             {
-                Rect viewPort = new Rect(Bounds.Size);
                 Size sourceSize = source.Size;
-
-                Vector scale = Stretch.CalculateScaling(Bounds.Size, sourceSize, StretchDirection);
-                Size scaledSize = sourceSize * scale;
-                Rect destRect = viewPort
-                    .CenterRect(new Rect(scaledSize))
-                    .Intersect(viewPort);
+                Rect destRect = GetDestination(sourceSize, out var scale).Intersect(new Rect(Bounds.Size));
                 Rect sourceRect = new Rect(sourceSize)
                     .CenterRect(new Rect(destRect.Size / scale));
 
@@ -205,6 +264,45 @@ namespace Avalonia.Controls
                     InvalidateMeasure();
                 }
                 _currentDrawingBounds = bounds;
+            }
+        }
+
+        private protected override CompositionDrawListVisual CreateCompositionVisual(Compositor compositor) =>
+            new ImageVisual(compositor, this);
+
+        // The retained draw list already references the mutable bitmap. Send just its damage
+        // in the same batch as any layout or source changes, before the compositor update pass.
+        private sealed class ImageVisual(Compositor compositor, Image image)
+            : CompositionDrawListVisual(compositor, new ServerImageVisual(compositor.Server, image), image)
+        {
+            private Rect _dirty;
+
+            public void Invalidate(Rect rect)
+            {
+                _dirty = _dirty.Union(rect);
+                RegisterForSerialization();
+            }
+
+            private protected override void SerializeChangesCore(BatchStreamWriter writer)
+            {
+                base.SerializeChangesCore(writer);
+                writer.Write(_dirty != default);
+                if (_dirty != default)
+                {
+                    writer.Write(_dirty);
+                    _dirty = default;
+                }
+            }
+        }
+
+        private sealed class ServerImageVisual(ServerCompositor compositor, Image image)
+            : ServerCompositionDrawListVisual(compositor, image)
+        {
+            protected override void DeserializeChangesCore(BatchStreamReader reader, TimeSpan committedAt)
+            {
+                base.DeserializeChangesCore(reader, committedAt);
+                if (reader.Read<bool>())
+                    AddExtraDirtyRect(new LtrbRect(reader.Read<Rect>()));
             }
         }
 
