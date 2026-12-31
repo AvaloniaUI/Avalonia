@@ -310,6 +310,11 @@ namespace Avalonia.Controls.Presenters
         {
             get
             {
+                if (_pendingCaretTextPosition is not null)
+                {
+                    EnsureCaretHit();
+                }
+
                 EnsureCaretBounds();
                 return _caretBounds;
             }
@@ -505,6 +510,8 @@ namespace Avalonia.Controls.Presenters
 
         internal (Point, Point) GetCaretPoints()
         {
+            EnsureCaretHit();
+
             var caretIndex = _lastCharacterHit.FirstCharacterIndex + _lastCharacterHit.TrailingLength;
             var lineIndex = TextLayout.GetLineIndexFromCharacterIndex(caretIndex, _lastCharacterHit.TrailingLength > 0);
             var textLine = TextLayout.TextLines[lineIndex];
@@ -791,6 +798,8 @@ namespace Avalonia.Controls.Presenters
 
         public void MoveCaretVertical(LogicalDirection direction = LogicalDirection.Forward)
         {
+            EnsureCaretHit();
+
             var lineIndex = TextLayout.GetLineIndexFromCharacterIndex(CaretIndex, _lastCharacterHit.TrailingLength > 0);
 
             if (lineIndex < 0)
@@ -830,6 +839,28 @@ namespace Avalonia.Controls.Presenters
             _navigationPosition = navigationPosition.WithY(_caretBounds.Y);
 
             CaretChanged();
+        }
+
+        /// <summary>
+        /// Places the caret at the nearest caret stop without changing <see cref="CaretIndex"/>.
+        /// With no layout the stop is looked up when the next one is built.
+        /// </summary>
+        private void RequestCaretPosition(int textPosition)
+        {
+            _pendingCaretTextPosition = textPosition;
+            _caretBoundsDirty = true;
+
+            EnsureCaretBounds();
+        }
+
+        /// <summary>
+        /// Builds the layout if there is none, so that a requested caret position is applied before
+        /// the caret hit is read.
+        /// </summary>
+        private void EnsureCaretHit()
+        {
+            _ = TextLayout;
+            EnsureCaretBounds();
         }
 
         private void EnsureCaretTimer()
@@ -873,6 +904,8 @@ namespace Avalonia.Controls.Presenters
             {
                 return default;
             }
+
+            EnsureCaretHit();
 
             var characterHit = _lastCharacterHit;
             var caretIndex = characterHit.FirstCharacterIndex + characterHit.TrailingLength;
@@ -993,8 +1026,11 @@ namespace Avalonia.Controls.Presenters
 
             var textLayout = _textLayout;
 
+            var isRequested = false;
+
             if (_pendingCaretTextPosition is { } pendingPosition)
             {
+                isRequested = true;
                 _pendingCaretTextPosition = null;
                 _lastCharacterHit = GetCaretCharacterHit(textLayout, pendingPosition);
             }
@@ -1014,6 +1050,11 @@ namespace Avalonia.Controls.Presenters
             }
 
             var caretBounds = new Rect(distanceX, distanceY, 0, textLine.Height);
+
+            if (isRequested)
+            {
+                _navigationPosition = caretBounds.Position;
+            }
 
             if (caretBounds != _caretBounds)
             {
@@ -1076,14 +1117,11 @@ namespace Avalonia.Controls.Presenters
             }
         }
 
-        private void OnPreeditChanged(string? preeditText, int? cursorPosition)
+        private void UpdatePreeditCaret(string? preeditText, int? cursorPosition)
         {
             if (string.IsNullOrEmpty(preeditText))
             {
-                _pendingCaretTextPosition = CaretIndex;
-                _caretBoundsDirty = true;
-
-                EnsureCaretBounds();
+                RequestCaretPosition(CaretIndex);
             }
             else
             {
@@ -1105,7 +1143,8 @@ namespace Avalonia.Controls.Presenters
 
             if (change.Property == CaretIndexProperty)
             {
-                MoveCaretToTextPosition(change.GetNewValue<int>());
+                RequestCaretPosition(change.GetNewValue<int>());
+                CaretChanged();
             }
 
             if (change.Property == TextProperty || change.Property == CaretIndexProperty)
@@ -1166,17 +1205,33 @@ namespace Avalonia.Controls.Presenters
                     }
             }
 
+            if (change.Property == TextProperty)
+            {
+                // After the invalidation above, so the caret is not placed on the layout of the old text.
+                CoerceValue(CaretIndexProperty);
+                CoerceValue(SelectionStartProperty);
+                CoerceValue(SelectionEndProperty);
+            }
+
+            if (change.Property == TextProperty ||
+                change.Property == PasswordCharProperty ||
+                change.Property == RevealPasswordProperty)
+            {
+                // The caret stops belong to the text that is shown, so look the caret up again.
+                UpdatePreeditCaret(PreeditText, PreeditTextCursorPosition);
+            }
+
             // After the invalidation above, so the caret is computed against a layout
             // that already contains the new preedit text; the stale layout does not
             // cover the preedit-shifted caret index.
             if (change.Property == PreeditTextProperty)
             {
-                OnPreeditChanged(change.NewValue as string, PreeditTextCursorPosition);
+                UpdatePreeditCaret(change.NewValue as string, PreeditTextCursorPosition);
             }
 
             if (change.Property == PreeditTextCursorPositionProperty)
             {
-                OnPreeditChanged(PreeditText, PreeditTextCursorPosition);
+                UpdatePreeditCaret(PreeditText, PreeditTextCursorPosition);
             }
         }
     }

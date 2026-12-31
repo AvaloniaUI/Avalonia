@@ -24,16 +24,6 @@ namespace Avalonia.Controls
                     return "";
                 }
 
-                if (_presenter is not null && _parent.CaretIndex != _presenter.CaretIndex)
-                {
-                    _presenter.SetCurrentValue(TextPresenter.CaretIndexProperty, _parent.CaretIndex);
-                }
-
-                if (_presenter is not null && _parent.Text != _presenter.Text)
-                {
-                    _presenter.SetCurrentValue(TextPresenter.TextProperty, _parent.Text);
-                }
-
                 return _parent.Text ?? string.Empty;
             }
         }

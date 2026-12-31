@@ -1079,6 +1079,13 @@ namespace Avalonia.Controls
                     SnapshotUndoRedo();
                 }
 
+                // The template binding reports the text only after this method. A presenter that showed
+                // the old text gets the new one first, so the caret and selection below fit its text.
+                if (_presenter is not null && _presenter.Text == change.GetOldValue<string?>())
+                {
+                    _presenter.SetCurrentValue(TextPresenter.TextProperty, change.GetNewValue<string?>());
+                }
+
                 CoerceValue(CaretIndexProperty);
                 CoerceValue(SelectionStartProperty);
                 CoerceValue(SelectionEndProperty);
