@@ -1,5 +1,9 @@
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
+using Avalonia.Skia.Helpers;
 using SkiaSharp;
 using Xunit;
 
@@ -24,6 +28,57 @@ public class DrawingContextImplOpacityMaskTests
     {
         // 25% black over white.
         Assert.InRange(DrawBlackOnWhite(opacity: 0.5, maskOpacity: 0.5), 186, 196);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Opacity_Mask_Replaces_The_Masked_Content_In_Pdf(bool recordFirst)
+    {
+        // Skia writes DstIn as an erase followed by a masked draw. Content shows through twice if both use the same group.
+        var pdf = DrawGradientMaskToPdf(recordFirst);
+        var erase = Regex.Match(pdf, @"/S /Alpha\s+/G (\d+) 0 R\s+/TR ");
+        var draw = Regex.Match(pdf, @"/S /Alpha\s+/G (\d+) 0 R>>");
+
+        Assert.True(erase.Success);
+        Assert.True(draw.Success);
+        Assert.NotEqual(erase.Groups[1].Value, draw.Groups[1].Value);
+    }
+
+    private static string DrawGradientMaskToPdf(bool recordFirst)
+    {
+        const int size = 100;
+        using var stream = new MemoryStream();
+        using (var document = SKDocument.CreatePdf(stream))
+        {
+            var page = document.BeginPage(size, size);
+            if (recordFirst)
+            {
+                using var recorder = new SKPictureRecorder();
+                Draw(recorder.BeginRecording(new SKRect(0, 0, size, size)));
+                using var picture = recorder.EndRecording();
+                page.DrawPicture(picture);
+            }
+            else
+                Draw(page);
+
+            document.EndPage();
+            document.Close();
+        }
+
+        return Encoding.Latin1.GetString(stream.ToArray());
+
+        static void Draw(SKCanvas canvas)
+        {
+            using var ctx = DrawingContextHelper.WrapSkiaCanvas(canvas, new Vector(96, 96));
+            var bounds = new Rect(0, 0, size, size);
+            var mask = new ImmutableLinearGradientBrush(
+                [new ImmutableGradientStop(0, Colors.Black), new ImmutableGradientStop(1, Colors.Transparent)]);
+
+            ctx.PushOpacityMask(mask, bounds);
+            ctx.DrawRectangle(Brushes.Black, null, bounds);
+            ctx.PopOpacityMask();
+        }
     }
 
     // Draws a black rectangle on white through an opacity and an opacity mask. Returns the red channel.
