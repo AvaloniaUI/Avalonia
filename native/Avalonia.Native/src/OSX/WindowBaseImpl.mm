@@ -342,7 +342,7 @@ HRESULT WindowBaseImpl::SetMainMenu(const ComPtr<IAvnMenu>& menu) {
     if(Window != nullptr) {
         [GetWindowProtocol() applyMenu:lastMenu];
 
-        if ([Window isKeyWindow]) {
+        if ([Window isMainWindow]) {
             [GetWindowProtocol() showWindowMenuWithAppMenu];
         }
     }

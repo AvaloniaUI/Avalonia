@@ -33,6 +33,26 @@
 
 @end
 
+static bool IsWindowMenu(NSMenu* menu)
+{
+    for(; menu != nil; menu = [menu supermenu])
+    {
+        if(menu == [::GetAppMenuItem() submenu])
+            return false;
+
+        if(menu == [NSApp mainMenu])
+            return true;
+    }
+
+    return false;
+}
+
+static bool IsMainWindowKey()
+{
+    auto keyWindow = [NSApp keyWindow];
+    return keyWindow == nil || keyWindow == [NSApp mainWindow];
+}
+
 @implementation AvnMenuItem
 {
     ComObjectWeakPtr<AvnAppMenuItem> _item;
@@ -63,6 +83,10 @@
     }
     auto item = _item.tryGet();
     if(item == nullptr)
+        return NO;
+
+    // Otherwise Cmd+C in a file picker would run the app's Copy.
+    if(!IsMainWindowKey() && IsWindowMenu([menuItem menu]))
         return NO;
     
     return item->EvaluateItemEnabled();
