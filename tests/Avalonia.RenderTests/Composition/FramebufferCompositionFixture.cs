@@ -35,12 +35,13 @@ internal sealed class FramebufferCompositionFixture : IDisposable
 
     public Canvas Canvas { get; }
 
-    public FramebufferCompositionFixture(int width, int height, double scaling = 1)
+    public FramebufferCompositionFixture(int width, int height, double scaling = 1, bool useSaveLayerRootClip = false)
     {
         Compositor = new Compositor(RenderLoop.FromTimer(_timer), null, true,
             new DispatcherCompositorScheduler(), true, Dispatcher.UIThread, new CompositionOptions
             {
-                UseRegionDirtyRectClipping = true
+                UseRegionDirtyRectClipping = true,
+                UseSaveLayerRootClip = useSaveLayerRootClip
             });
 
         var pxW = (int)Math.Ceiling(width * scaling);
