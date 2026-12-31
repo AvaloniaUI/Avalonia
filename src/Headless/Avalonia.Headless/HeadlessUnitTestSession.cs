@@ -259,8 +259,6 @@ public sealed class HeadlessUnitTestSession : IDisposable, IAsyncDisposable
         [DynamicallyAccessedMembers(DynamicallyAccessed)]
         Type entryPointType)
     {
-        // Cannot be optional parameter for ABI stability
-        // ReSharper disable once IntroduceOptionalParameters.Global
         return StartNew(entryPointType, AvaloniaTestIsolationLevel.PerTest);
     }
 
@@ -275,6 +273,16 @@ public sealed class HeadlessUnitTestSession : IDisposable, IAsyncDisposable
     public static HeadlessUnitTestSession StartNew(
         [DynamicallyAccessedMembers(DynamicallyAccessed)]
         Type entryPointType,
+        AvaloniaTestIsolationLevel isolationLevel) =>
+        StartNew(() => AppBuilder.Configure(entryPointType), isolationLevel);
+
+    /// <summary>
+    /// Creates instance of <see cref="HeadlessUnitTestSession"/>.
+    /// </summary>
+    /// <param name="appBuilderFactory">Parameter from which <see cref="AppBuilder"/> should be created</param>
+    /// <param name="isolationLevel">Defines the isolation level for headless unit tests</param>
+    internal static HeadlessUnitTestSession StartNew(
+        Func<AppBuilder> appBuilderFactory,
         AvaloniaTestIsolationLevel isolationLevel)
     {
         var tcs = new TaskCompletionSource<HeadlessUnitTestSession>();
@@ -286,7 +294,7 @@ public sealed class HeadlessUnitTestSession : IDisposable, IAsyncDisposable
         {
             try
             {
-                var appBuilder = AppBuilder.Configure(entryPointType);
+                var appBuilder = appBuilderFactory();
                 var runIsolated = isolationLevel == AvaloniaTestIsolationLevel.PerTest;
 
                 // If windowing subsystem wasn't initialized by user, force headless with default parameters.

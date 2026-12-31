@@ -5,6 +5,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using Avalonia.Reactive;
+using Avalonia.Layout;
 using Avalonia.Media;
 
 namespace Avalonia.Controls
@@ -61,7 +62,7 @@ namespace Avalonia.Controls
         /// <returns>The actual size used.</returns>
         protected override Size ArrangeOverride(Size finalSize)
         {
-            if (TransformRoot == null || LayoutTransform == null)
+            if (Child is not { } child || LayoutTransform == null)
             {
                 SetCurrentValue(LayoutTransformProperty, RenderTransform);
                 return base.ArrangeOverride(finalSize);
@@ -69,11 +70,11 @@ namespace Avalonia.Controls
 
             // Determine the largest available size after the transformation
             Size finalSizeTransformed = ComputeLargestTransformedSize(finalSize);
-            if (IsSizeSmaller(finalSizeTransformed, TransformRoot.DesiredSize))
+            if (IsSizeSmaller(RoundLayoutSizeUp(finalSizeTransformed, child), child.DesiredSize))
             {
                 // Some elements do not like being given less space than they asked for (ex: TextBlock)
                 // Bump the working size up to do the right thing by them
-                finalSizeTransformed = TransformRoot.DesiredSize;
+                finalSizeTransformed = child.DesiredSize;
             }
 
             // Transform the working size to find its width/height
@@ -87,8 +88,8 @@ namespace Avalonia.Controls
 
             // Perform an Arrange on TransformRoot (containing Child)
             Size arrangedsize;
-            TransformRoot.Arrange(finalRect);
-            arrangedsize = TransformRoot.Bounds.Size;
+            child.Arrange(finalRect);
+            arrangedsize = child.Bounds.Size;
 
             // This is the first opportunity under Silverlight to find out the Child's true DesiredSize
             if (IsSizeSmaller(finalSizeTransformed, arrangedsize) && _childActualSize == default)
@@ -116,7 +117,7 @@ namespace Avalonia.Controls
         /// <returns>The size that this element determines it needs during layout, based on its calculations of child element sizes.</returns>
         protected override Size MeasureOverride(Size availableSize)
         {
-            if (TransformRoot == null || LayoutTransform == null)
+            if (Child is not { } child || LayoutTransform == null)
             {
                 return base.MeasureOverride(availableSize);
             }
@@ -125,7 +126,7 @@ namespace Avalonia.Controls
             if (_childActualSize == default)
             {
                 // Determine the largest size after the transformation
-                measureSize = ComputeLargestTransformedSize(availableSize);
+                measureSize = RoundLayoutSizeUp(ComputeLargestTransformedSize(availableSize), child);
             }
             else
             {
@@ -134,9 +135,9 @@ namespace Avalonia.Controls
             }
 
             // Perform a measure on the TransformRoot (containing Child)
-            TransformRoot.Measure(measureSize);
+            child.Measure(measureSize);
 
-            var desiredSize = TransformRoot.DesiredSize;
+            var desiredSize = child.DesiredSize;
 
             // Transform DesiredSize to find its width/height
             Rect transformedDesiredRect = new Rect(0, 0, desiredSize.Width, desiredSize.Height).TransformToAABB(_transformation);
@@ -196,10 +197,10 @@ namespace Avalonia.Controls
 
         private void OnChildChanged()
         {
-            if (null != TransformRoot)
+            if (Child is { } child)
             {
-                TransformRoot.RenderTransform = _matrixTransform;
-                TransformRoot.RenderTransformOrigin = new RelativePoint(0, 0, RelativeUnit.Absolute);
+                child.RenderTransform = _matrixTransform;
+                child.RenderTransformOrigin = new RelativePoint(0, 0, RelativeUnit.Absolute);
             }
 
             ApplyLayoutTransform();
@@ -247,6 +248,13 @@ namespace Avalonia.Controls
         private static bool IsSizeSmaller(Size a, Size b)
         {
             return (a.Width + AcceptableDelta < b.Width) || (a.Height + AcceptableDelta < b.Height);
+        }
+
+        private static Size RoundLayoutSizeUp(Size size, Control child)
+        {
+            return child.UseLayoutRounding ?
+                LayoutHelper.RoundLayoutSizeUp(size, LayoutHelper.GetLayoutScale(child)) :
+                size;
         }
 
         /// <summary>

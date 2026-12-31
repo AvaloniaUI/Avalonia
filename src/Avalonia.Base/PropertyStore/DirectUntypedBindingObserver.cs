@@ -45,18 +45,15 @@ namespace Avalonia.PropertyStore
             var typed = BindingValue<T>.FromUntyped(value);
 
             if (Dispatcher.UIThread.CheckAccess())
-            {
                 _owner.Owner.SetDirectValueUnchecked<T>(Property, typed);
-            }
             else
-            {
-                // To avoid allocating closure in the outer scope we need to capture variables
-                // locally. This allows us to skip most of the allocations when on UI thread.
-                var instance = _owner.Owner;
-                var property = Property;
-                var newValue = value;
-                Dispatcher.UIThread.Post(() => instance.SetDirectValueUnchecked(property, typed));
-            }
+                Post(_owner.Owner, Property, typed);
+        }
+
+        // A separate method, so the closure is allocated only when posting, not on every call.
+        private static void Post(AvaloniaObject instance, DirectPropertyBase<T> property, BindingValue<T> value)
+        {
+            Dispatcher.UIThread.Post(() => instance.SetDirectValueUnchecked(property, value));
         }
     }
 }

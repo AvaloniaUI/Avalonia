@@ -75,12 +75,16 @@ internal partial class ServerCompositionVisual
                 _childrenChangedParentChainCount = _childrenChangedParentChainCountStack.Pop();
                 if (visual.Cache.IsDirty)
                     AddToDirtyRegion(visual._subTreeBounds);
+                // The visual is dirty for render when this is set, so the outer layer gets its bounds anyway.
+                if (visual._cacheNeedsFullInvalidate)
+                    visual.Cache.InvalidateProperties();
             }
         }
         
         private bool NeedToPushBoundsAffectingProperties(ServerCompositionVisual node)
         {
-            return (node._isDirtyForRenderInSubgraph || node._needsToAddExtraDirtyRectToDirtyRegion || node._contentChanged);
+            return (node._isDirtyForRenderInSubgraph || node._needsToAddExtraDirtyRectToDirtyRegion || node._contentChanged
+                    || node._cacheNeedsFullInvalidate);
         }
 
         private bool IsBitmapCacheSkipped(ServerCompositionVisual node) =>
@@ -125,6 +129,11 @@ internal partial class ServerCompositionVisual
                 // to the dirty region.
                 _dirtyRegionDisableCount++;
             }
+
+            // Nothing under an invisible node is rendered, so changes there must not produce dirty regions.
+            // Children are still visited so that their bounds stay up to date.
+            if (!node.Visible)
+                _dirtyRegionDisableCount++;
 
             // If a node in the sub-graph of this node is dirty for render and we haven't collected the bbox of one of pNode's
             // ascendants as dirty region, then we need to maintain the transform and clip stack so that we have a world transform
@@ -229,12 +238,16 @@ internal partial class ServerCompositionVisual
                 AddToDirtyRegion(node._transformedSubTreeBounds);
             }
 
+            if (!node.Visible)
+                _dirtyRegionDisableCount--;
+
             node._isDirtyForRender = false;
             node._isDirtyForRenderInSubgraph = false;
             node._needsBoundingBoxUpdate = false;
             node._needsToAddExtraDirtyRectToDirtyRegion = false;
             node._contentChanged = false;
             node._childrenChanged = false;
+            node._cacheNeedsFullInvalidate = false;
         }
 
         private void FinalizeSubtreeBounds(ServerCompositionVisual node)

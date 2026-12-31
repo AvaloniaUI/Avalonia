@@ -215,7 +215,15 @@ internal class RawEventGrouper : IDisposable
         
         last.IntermediatePoints ??= new Lazy<IReadOnlyList<RawPointerPoint>?>(s_getPooledListDelegate);
         var points = (PooledList<RawPointerPoint>)last.IntermediatePoints.Value!;
-        points.Add(new RawPointerPoint { Position = last.Position, Pressure = last.Point.Pressure, ContactRect = last.Point.ContactRect, Twist = last.Point.Twist, XTilt = last.Point.XTilt, YTilt = last.Point.YTilt });
+        points.Add(new RawPointerPoint {
+            Position = last.Position,
+            Pressure = last.Point.Pressure,
+            PressureStage = last.Point.PressureStage,
+            ContactRect = last.Point.ContactRect,
+            Twist = last.Point.Twist,
+            XTilt = last.Point.XTilt,
+            YTilt = last.Point.YTilt
+        });
 
         // Points the platform already attached to the merged-in event
         // come after the previous primary point and before the new primary point.

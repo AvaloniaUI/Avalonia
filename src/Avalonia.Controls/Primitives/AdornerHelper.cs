@@ -94,6 +94,11 @@ class AdornerHelper
 
         private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
         {
+            // Can be raised after Dispose when the AdornerLayer replaces this subscription
+            // from an earlier handler of the same AttachedToVisualTree event.
+            if (_isDisposed)
+                return;
+
             SubscribeToAncestors();
             _changed();
         }

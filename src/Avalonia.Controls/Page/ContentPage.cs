@@ -123,8 +123,13 @@ namespace Avalonia.Controls
         }
 
         /// <summary>
-        /// Gets or sets whether safe-area padding is automatically applied to the content presenter.
+        /// Gets or sets whether safe-area padding is applied automatically to the page.
         /// </summary>
+        /// <remarks>
+        /// When enabled (the default), <see cref="Page.SafeAreaPadding"/> is absorbed by the command
+        /// bars on the edges they occupy and by the content on the remaining edges. Disable this when
+        /// the application manages safe-area insets itself.
+        /// </remarks>
         public bool AutomaticallyApplySafeAreaPadding
         {
             get => GetValue(AutomaticallyApplySafeAreaPaddingProperty);
@@ -178,19 +183,40 @@ namespace Avalonia.Controls
                      || change.Property == BottomCommandBarProperty)
             {
                 UpdateCommandBars();
+                UpdateContentSafeAreaPadding();
             }
         }
 
         protected override void UpdateContentSafeAreaPadding()
         {
-            if (_contentPresenter != null)
+            var safeArea = AutomaticallyApplySafeAreaPadding ? SafeAreaPadding : default;
+
+            var topAbsorbed = TopCommandBar is not null && _topCommandBarPresenter is not null;
+            var bottomAbsorbed = BottomCommandBar is not null && _bottomCommandBarPresenter is not null;
+
+            UpdateCommandBarPadding(_topCommandBarPresenter, topAbsorbed,
+                new Thickness(safeArea.Left, safeArea.Top, safeArea.Right, 0));
+            UpdateCommandBarPadding(_bottomCommandBarPresenter, bottomAbsorbed,
+                new Thickness(safeArea.Left, 0, safeArea.Right, safeArea.Bottom));
+
+            if (_contentPresenter is not null)
             {
+                var contentSafeArea = new Thickness(
+                    safeArea.Left,
+                    topAbsorbed ? 0 : safeArea.Top,
+                    safeArea.Right,
+                    bottomAbsorbed ? 0 : safeArea.Bottom);
+
                 _contentPresenter.Padding = AutomaticallyApplySafeAreaPadding
-                    ? Padding.ApplySafeAreaPadding(SafeAreaPadding)
+                    ? Padding.ApplySafeAreaPadding(contentSafeArea)
                     : Padding;
                 _contentPresenter.InvalidateMeasure();
-
             }
+        }
+
+        private static void UpdateCommandBarPadding(ContentPresenter? presenter, bool absorbs, Thickness padding)
+        {
+            presenter?.Padding = absorbs ? padding : default;
         }
 
         private void ContentChanged(AvaloniaPropertyChangedEventArgs e)

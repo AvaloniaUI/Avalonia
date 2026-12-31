@@ -550,6 +550,15 @@ export class InputHelper {
         inputElement.focus();
     }
 
+    // The text input element holds DOM focus while an IME client is active, and pulling focus back to the
+    // host would disconnect the IME from it. Embedded native controls also live inside the host, so only the
+    // text input element is exempt: the host still takes focus back from them.
+    public static focusHost(host: HTMLElement, inputElement: HTMLElement) {
+        if (document.activeElement !== inputElement) {
+            host.focus();
+        }
+    }
+
     public static setCursor(inputElement: HTMLInputElement, kind: string) {
         if (kind === "default") {
             inputElement.style.removeProperty("cursor");

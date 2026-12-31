@@ -10,12 +10,8 @@ namespace Avalonia.Headless.UnitTests;
 
 public class RenderingTests
 {
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Should_Render_Last_Frame_To_Bitmap()
+    [Fact]
+    public Task Should_Render_Last_Frame_To_Bitmap() => TestSession.Run(() =>
     {
         var window = new Window
         {
@@ -24,10 +20,7 @@ public class RenderingTests
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch,
                 Padding = new Thickness(4),
-                Content = new PathIcon
-                {
-                    Data = StreamGeometry.Parse("M0,9 L10,0 20,9 19,10 10,2 1,10 z")
-                }
+                Content = new PathIcon { Data = StreamGeometry.Parse("M0,9 L10,0 20,9 19,10 10,2 1,10 z") }
             },
             SizeToContent = SizeToContent.WidthAndHeight
         };
@@ -36,15 +29,11 @@ public class RenderingTests
 
         var frame = window.CaptureRenderedFrame();
 
-        AssertHelper.NotNull(frame);
-    }
+        Assert.NotNull(frame);
+    });
 
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Should_Not_Crash_On_GeometryGroup()
+    [Fact]
+    public Task Should_Not_Crash_On_GeometryGroup() => TestSession.Run(() =>
     {
         var window = new Window
         {
@@ -57,11 +46,11 @@ public class RenderingTests
                 {
                     Data = new GeometryGroup()
                     {
-                        Children = new GeometryCollection(new []
-                        {
+                        Children =
+                        [
                             new RectangleGeometry(new Rect(0, 0, 50, 50)),
                             new RectangleGeometry(new Rect(50, 50, 100, 100))
-                        })
+                        ]
                     }
                 }
             },
@@ -72,15 +61,11 @@ public class RenderingTests
 
         var frame = window.CaptureRenderedFrame();
 
-        AssertHelper.NotNull(frame);
-    }
-    
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Should_Not_Crash_On_CombinedGeometry()
+        Assert.NotNull(frame);
+    });
+
+    [Fact]
+    public Task Should_Not_Crash_On_CombinedGeometry() => TestSession.Run(() =>
     {
         var window = new Window
         {
@@ -103,15 +88,11 @@ public class RenderingTests
 
         var frame = window.CaptureRenderedFrame();
 
-        AssertHelper.NotNull(frame);
-    }
+        Assert.NotNull(frame);
+    });
 
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Should_Not_Hang_With_Non_Trivial_Layout()
+    [Fact]
+    public Task Should_Not_Hang_With_Non_Trivial_Layout() => TestSession.Run(() =>
     {
         var window = new Window
         {
@@ -122,11 +103,7 @@ public class RenderingTests
                 Padding = new Thickness(1),
                 Content = new ListBox
                 {
-                    ItemsSource = new ObservableCollection<string>()
-                    {
-                        "Test 1",
-                        "Test 2"
-                    }
+                    ItemsSource = new ObservableCollection<string>() { "Test 1", "Test 2" }
                 }
             },
             SizeToContent = SizeToContent.WidthAndHeight
@@ -135,15 +112,11 @@ public class RenderingTests
         window.Show();
 
         var frame = window.CaptureRenderedFrame();
-        AssertHelper.NotNull(frame);
-    }
+        Assert.NotNull(frame);
+    });
 
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public async Task Should_Render_To_A_Compositor_Snapshot_Capture()
+    [Fact]
+    public Task Should_Render_To_A_Compositor_Snapshot_Capture() => TestSession.Run(async () =>
     {
         var window = new Window
         {
@@ -165,60 +138,40 @@ public class RenderingTests
         var compositionVisual = ElementComposition.GetElementVisual(window)!;
         var snapshot = await compositionVisual.Compositor.CreateCompositionVisualSnapshot(compositionVisual, 1);
 
-        AssertHelper.NotNull(snapshot);
-        AssertHelper.Equal(100, snapshot.Size.Width);
-        AssertHelper.Equal(100, snapshot.Size.Height);
-    }
+        Assert.NotNull(snapshot);
+        Assert.Equal(100, snapshot.Size.Width);
+        Assert.Equal(100, snapshot.Size.Height);
+    });
 
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Should_Change_Render_Scaling()
+    [Fact]
+    public Task Should_Change_Render_Scaling() => TestSession.Run(() =>
     {
-        var window = new Window
-        {
-            Content = new Border
-            {
-                Background = Brushes.Red
-            },
-            Width = 100,
-            Height = 100,
-        };
+        var window = new Window { Content = new Border { Background = Brushes.Red }, Width = 100, Height = 100, };
 
         window.Show();
 
         var frameBefore = window.CaptureRenderedFrame();
-        AssertHelper.NotNull(frameBefore);
+        Assert.NotNull(frameBefore);
 
         var sizeBefore = frameBefore!.PixelSize;
 
         window.SetRenderScaling(2.0);
 
-        AssertHelper.Equal(2.0, window.RenderScaling);
+        Assert.Equal(2.0, window.RenderScaling);
 
         var frameAfter = window.CaptureRenderedFrame();
-        AssertHelper.NotNull(frameAfter);
+        Assert.NotNull(frameAfter);
 
         var sizeAfter = frameAfter!.PixelSize;
 
-        AssertHelper.Equal(sizeBefore.Width * 2, sizeAfter.Width);
-        AssertHelper.Equal(sizeBefore.Height * 2, sizeAfter.Height);
-    }
+        Assert.Equal(sizeBefore.Width * 2, sizeAfter.Width);
+        Assert.Equal(sizeBefore.Height * 2, sizeAfter.Height);
+    });
 
-#if NUNIT
-    [AvaloniaTest]
-#elif XUNIT
-    [AvaloniaFact]
-#endif
-    public void Should_Keep_Client_Size_After_Scaling_Change()
+    [Fact]
+    public Task Should_Keep_Client_Size_After_Scaling_Change() => TestSession.Run(() =>
     {
-        var window = new Window
-        {
-            Width = 200,
-            Height = 150
-        };
+        var window = new Window { Width = 200, Height = 150 };
 
         window.Show();
         window.CaptureRenderedFrame();
@@ -228,7 +181,7 @@ public class RenderingTests
         window.SetRenderScaling(2.0);
         window.CaptureRenderedFrame();
 
-        AssertHelper.Equal(clientSizeBefore.Width, window.ClientSize.Width);
-        AssertHelper.Equal(clientSizeBefore.Height, window.ClientSize.Height);
-    }
+        Assert.Equal(clientSizeBefore.Width, window.ClientSize.Width);
+        Assert.Equal(clientSizeBefore.Height, window.ClientSize.Height);
+    });
 }

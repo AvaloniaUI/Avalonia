@@ -1,8 +1,12 @@
-﻿namespace Avalonia.Input.GestureRecognizers
+﻿using System;
+using Avalonia.Reactive;
+
+namespace Avalonia.Input.GestureRecognizers
 {
     public abstract class GestureRecognizer : StyledElement
     {
         private PointerEventArgs? _currentPointerEventArgs;
+        private IDisposable? _templatedParentSubscription;
         protected internal IInputElement? Target { get; internal set; }
 
         protected abstract void PointerPressed(PointerPressedEventArgs e);
@@ -34,6 +38,20 @@
         internal void PointerCaptureLostInternal(IPointer pointer)
         {
             PointerCaptureLost(pointer);
+        }
+
+        internal void SubscribeToTemplatedParent(StyledElement target)
+        {
+            _templatedParentSubscription?.Dispose();
+            _templatedParentSubscription = target
+                .GetObservable(TemplatedParentProperty)
+                .Subscribe(parent => TemplatedParent = parent);
+        }
+
+        internal void UnsubscribeFromTemplatedParent()
+        {
+            _templatedParentSubscription?.Dispose();
+            _templatedParentSubscription = null;
         }
 
         protected void Capture(IPointer pointer)

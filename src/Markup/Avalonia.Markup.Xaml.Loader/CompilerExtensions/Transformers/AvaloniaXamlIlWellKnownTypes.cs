@@ -87,6 +87,8 @@ namespace Avalonia.Markup.Xaml.XamlIl.CompilerExtensions.Transformers
         public IXamlType FontFamily { get; }
         public IXamlConstructor FontFamilyConstructorUriName { get; }
         public IXamlType Thickness { get; }
+        public IXamlConstructor ThicknessUniformConstructor { get; }
+        public IXamlConstructor ThicknessPairConstructor { get; }
         public IXamlConstructor ThicknessFullConstructor { get; }
         public IXamlType ThemeVariant { get; }
         public IXamlType Point { get; }
@@ -98,6 +100,8 @@ namespace Avalonia.Markup.Xaml.XamlIl.CompilerExtensions.Transformers
         public IXamlType Matrix { get; }
         public IXamlConstructor MatrixFullConstructor { get; }
         public IXamlType CornerRadius { get; }
+        public IXamlConstructor CornerRadiusUniformConstructor { get; }
+        public IXamlConstructor CornerRadiusPairConstructor { get; }
         public IXamlConstructor CornerRadiusFullConstructor { get; }
         public IXamlType RelativeUnit { get; }
         public IXamlType RelativePoint { get; }
@@ -313,11 +317,15 @@ namespace Avalonia.Markup.Xaml.XamlIl.CompilerExtensions.Transformers
             }
 
             (Thickness, ThicknessFullConstructor) = GetNumericTypeInfo("Avalonia.Thickness", XamlIlTypes.Double, 4);
+            ThicknessUniformConstructor = Thickness.GetConstructor([XamlIlTypes.Double]);
+            ThicknessPairConstructor = Thickness.GetConstructor([XamlIlTypes.Double, XamlIlTypes.Double]);
             (Point, PointFullConstructor) = GetNumericTypeInfo("Avalonia.Point", XamlIlTypes.Double, 2);
             (Vector, VectorFullConstructor) = GetNumericTypeInfo("Avalonia.Vector", XamlIlTypes.Double, 2);
             (Size, SizeFullConstructor) = GetNumericTypeInfo("Avalonia.Size", XamlIlTypes.Double, 2);
             (Matrix, MatrixFullConstructor) = GetNumericTypeInfo("Avalonia.Matrix", XamlIlTypes.Double, 6);
             (CornerRadius, CornerRadiusFullConstructor) = GetNumericTypeInfo("Avalonia.CornerRadius", XamlIlTypes.Double, 4);
+            CornerRadiusUniformConstructor = CornerRadius.GetConstructor([XamlIlTypes.Double]);
+            CornerRadiusPairConstructor = CornerRadius.GetConstructor([XamlIlTypes.Double, XamlIlTypes.Double]);
 
             RelativeUnit = typeSystem.GetType("Avalonia.RelativeUnit");
             RelativePoint = typeSystem.GetType("Avalonia.RelativePoint");

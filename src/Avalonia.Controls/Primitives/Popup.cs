@@ -181,6 +181,11 @@ namespace Avalonia.Controls.Primitives
         internal IPopupHost? Host => _openState?.PopupHost;
 
         /// <summary>
+        /// Gets or sets what the popup is used for, which is passed to the platform popup window.
+        /// </summary>
+        internal PopupKind Kind { get; set; }
+
+        /// <summary>
         /// Gets the popups that are currently open directly inside this popup, in the order they were opened.
         /// </summary>
         public IReadOnlyList<Popup> OpenedPopups => _openedPopups ?? (IReadOnlyList<Popup>)[];
@@ -435,6 +440,9 @@ namespace Avalonia.Controls.Primitives
                 return;
             }
 
+            if (((ILogical)this).IsAttachedToLogicalTree)
+                ApplyStyling();
+
             var placementTarget = PlacementTarget ?? this.FindLogicalAncestorOfType<Control>();
 
             if (placementTarget == null)
@@ -560,23 +568,8 @@ namespace Avalonia.Controls.Primitives
                 state.popupHost.Dispose();
             });
 
-            if (IsLightDismissEnabled)
-            {
-                var dismissLayer = LightDismissOverlayLayer.GetLightDismissOverlayLayer(placementTarget);
-
-                if (dismissLayer != null)
-                {
-                    dismissLayer.Register(OverlayInputPassThroughElement).DisposeWith(handlerCleanup);
-                    
-                    SubscribeToEventHandler<LightDismissOverlayLayer, EventHandler<PointerPressedEventArgs>>(
-                        dismissLayer,
-                        PointerPressedDismissOverlay,
-                        (x, handler) => x.PointerPressed += handler,
-                        (x, handler) => x.PointerPressed -= handler).DisposeWith(handlerCleanup);
-                }
-            }
-
             _openState = new PopupOpenState(placementTarget, topLevel, popupHost, cleanupPopup, FindParentPopup(placementTarget));
+            UpdateLightDismissSubscription();
 
             if (_openState.ParentPopup is { } parentPopup)
                 parentPopup.AddOpenedPopup(this);
@@ -584,6 +577,9 @@ namespace Avalonia.Controls.Primitives
                 topLevel.AddOpenedPopup(this);
 
             WindowManagerAddShadowHintChanged(popupHost, WindowManagerAddShadowHint);
+
+            if (popupHost is PopupRoot { PlatformImpl: IPopupWithKindImpl popupWithKind })
+                popupWithKind.SetPopupKind(Kind);
 
             popupHost.Show();
             IsUsingOverlayLayer = popupHost is OverlayPopupHost;
@@ -634,6 +630,7 @@ namespace Avalonia.Controls.Primitives
         /// <returns>A size of 0,0 as Popup itself takes up no space.</returns>
         protected override Size MeasureCore(Size availableSize)
         {
+            ApplyStyling();
             return new Size();
         }
 
@@ -700,6 +697,10 @@ namespace Avalonia.Controls.Primitives
                 else if (change.Property == IsHitTestVisibleProperty)
                 {
                     _openState.PopupHost.IsHitTestVisible = change.GetNewValue<bool>();
+                }
+                else if (change.Property == IsLightDismissEnabledProperty)
+                {
+                    UpdateLightDismissSubscription();
                 }
             }
         }
@@ -784,6 +785,28 @@ namespace Avalonia.Controls.Primitives
         protected override AutomationPeer OnCreateAutomationPeer()
         {
             return new PopupAutomationPeer(this);
+        }
+
+        private void UpdateLightDismissSubscription()
+        {
+            if (_openState is null)
+                return;
+
+            IDisposable? subscription = null;
+
+            if (IsLightDismissEnabled &&
+                LightDismissOverlayLayer.GetLightDismissOverlayLayer(_openState.PlacementTarget) is { } dismissLayer)
+            {
+                subscription = new CompositeDisposable(
+                    dismissLayer.Register(OverlayInputPassThroughElement),
+                    SubscribeToEventHandler<LightDismissOverlayLayer, EventHandler<PointerPressedEventArgs>>(
+                        dismissLayer,
+                        PointerPressedDismissOverlay,
+                        (x, handler) => x.PointerPressed += handler,
+                        (x, handler) => x.PointerPressed -= handler));
+            }
+
+            _openState.SetLightDismissSubscription(subscription);
         }
 
         private static IDisposable SubscribeToEventHandler<T, TEventHandler>(T target, TEventHandler handler, Action<T, TEventHandler> subscribe, Action<T, TEventHandler> unsubscribe)
@@ -1101,6 +1124,7 @@ namespace Avalonia.Controls.Primitives
         {
             private readonly IDisposable _cleanup;
             private IDisposable? _presenterCleanup;
+            private IDisposable? _lightDismissCleanup;
             private Control _placementTarget;
 
             public PopupOpenState(Control placementTarget, TopLevel topLevel, IPopupHost popupHost, IDisposable cleanup,
@@ -1139,9 +1163,17 @@ namespace Avalonia.Controls.Primitives
                 _presenterCleanup = presenterCleanup;
             }
 
+            public void SetLightDismissSubscription(IDisposable? lightDismissCleanup)
+            {
+                _lightDismissCleanup?.Dispose();
+
+                _lightDismissCleanup = lightDismissCleanup;
+            }
+
             public void Dispose()
             {
                 _presenterCleanup?.Dispose();
+                _lightDismissCleanup?.Dispose();
 
                 _cleanup.Dispose();
             }

@@ -283,7 +283,7 @@ public partial class PointerCanvas : Control
                  Update: {p.PointerUpdateKind} (last non-Other: {_lastNonOtherUpdateKind}) · buttons: {FormatFlags([
                             (p.IsLeftButtonPressed, "Left"), (p.IsRightButtonPressed, "Right"), (p.IsMiddleButtonPressed, "Middle"),
                             (p.IsXButton1Pressed, "X1"), (p.IsXButton2Pressed, "X2"), (p.IsBarrelButtonPressed, "Barrel")])} · pen: {FormatFlags([(p.IsEraser, "Eraser"), (p.IsInverted, "Inverted")])}
-                 Pressure {p.Pressure:F3} · tilt {p.XTilt:F0}/{p.YTilt:F0} · twist {p.Twist:F0}
+                 Pressure {p.Pressure:F3} (stage {p.PressureStage}) · tilt {p.XTilt:F0}/{p.YTilt:F0} · twist {p.Twist:F0}
                  """;
         }
         else
@@ -292,7 +292,7 @@ public partial class PointerCanvas : Control
                 """
 
                 Update: – · buttons: – · pen: –
-                Pressure – · tilt – · twist –
+                Pressure – (stage –) · tilt – · twist –
                 """;
         }
         StatusDetails = details;

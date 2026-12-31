@@ -43,7 +43,7 @@ namespace Avalonia.Controls.PullToRefresh
 
                     if (scroll != null)
                     {
-                        return Adapt(scroll, refreshVIsualizerSize);
+                        return Adapt(scroll, refreshVIsualizerSize, root);
                     }
 
                     depth++;
@@ -80,7 +80,7 @@ namespace Avalonia.Controls.PullToRefresh
             return null;
         }
 
-        public RefreshInfoProvider Adapt(ScrollViewer adaptee, Size? refreshVIsualizerSize)
+        public RefreshInfoProvider Adapt(ScrollViewer adaptee, Size? refreshVIsualizerSize, Visual? root = null)
         {
             if (adaptee == null)
             {
@@ -139,7 +139,7 @@ namespace Avalonia.Controls.PullToRefresh
                 }
             }
 
-            _refreshInfoProvider = new RefreshInfoProvider(_refreshPullDirection, refreshVIsualizerSize, ElementComposition.GetElementVisual(content));
+            _refreshInfoProvider = new RefreshInfoProvider(_refreshPullDirection, refreshVIsualizerSize, adaptee, root);
 
             _pullGestureRecognizer = new ScrollablePullGestureRecognizer(_refreshPullDirection, _isMouseEnabled);
 
@@ -172,7 +172,7 @@ namespace Avalonia.Controls.PullToRefresh
         public void SetAnimations(RefreshVisualizer refreshVisualizer)
         {
             var visualizerComposition = ElementComposition.GetElementVisual(refreshVisualizer);
-            if (visualizerComposition != null)
+            if (visualizerComposition != null && visualizerComposition.ImplicitAnimations?.ContainsKey("Offset") != true)
             {
                 var compositor = visualizerComposition.Compositor;
 
@@ -181,16 +181,16 @@ namespace Avalonia.Controls.PullToRefresh
                 offsetAnimation.InsertExpressionKeyFrame(1.0f, "this.FinalValue");
                 offsetAnimation.Duration = TimeSpan.FromMilliseconds(150);
 
-                var animation = compositor.CreateImplicitAnimationCollection();
+                var animation = visualizerComposition.ImplicitAnimations ?? compositor.CreateImplicitAnimationCollection();
                 animation["Offset"] = offsetAnimation;
                 visualizerComposition.ImplicitAnimations = animation;
             }
 
-            if (_scrollViewer != null)
+            if (_refreshInfoProvider?.ScrollViewer is { } scrollViewer)
             {
-                var scollContentComposition = ElementComposition.GetElementVisual(_scrollViewer);
+                var scollContentComposition = ElementComposition.GetElementVisual(scrollViewer);
 
-                if (scollContentComposition != null)
+                if (scollContentComposition != null && scollContentComposition.ImplicitAnimations?.ContainsKey("Offset") != true)
                 {
                     var compositor = scollContentComposition.Compositor;
 
@@ -199,7 +199,7 @@ namespace Avalonia.Controls.PullToRefresh
                     offsetAnimation.InsertExpressionKeyFrame(1.0f, "this.FinalValue");
                     offsetAnimation.Duration = TimeSpan.FromMilliseconds(150);
 
-                    var animation = compositor.CreateImplicitAnimationCollection();
+                    var animation = scollContentComposition.ImplicitAnimations ?? compositor.CreateImplicitAnimationCollection();
                     animation["Offset"] = offsetAnimation;
                     scollContentComposition.ImplicitAnimations = animation;
                 }

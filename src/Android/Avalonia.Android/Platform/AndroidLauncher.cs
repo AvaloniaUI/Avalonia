@@ -8,7 +8,7 @@ using AndroidUri = Android.Net.Uri;
 
 namespace Avalonia.Android.Platform;
 
-internal class AndroidLauncher : ILauncher
+internal class AndroidLauncher : DefaultLauncher
 {
     private readonly Context _context;
 
@@ -17,10 +17,9 @@ internal class AndroidLauncher : ILauncher
         _context = context;
     }
 
-    public Task<bool> LaunchUriAsync(Uri uri)
+    protected override Task<bool> LaunchUriCoreAsync(Uri uri)
     {
-        _ = uri ?? throw new ArgumentNullException(nameof(uri));
-        if (uri.IsAbsoluteUri && _context.PackageManager is { } packageManager)
+        if (_context.PackageManager is { } packageManager)
         {
             var intent = new Intent(Intent.ActionView, AndroidUri.Parse(uri.OriginalString));
 
@@ -37,9 +36,8 @@ internal class AndroidLauncher : ILauncher
         return Task.FromResult(false);
     }
 
-    public Task<bool> LaunchFileAsync(IStorageItem storageItem)
+    protected override Task<bool> LaunchFileCoreAsync(IStorageItem storageItem)
     {
-        _ = storageItem ?? throw new ArgumentNullException(nameof(storageItem));
         var androidUri = (storageItem as AndroidStorageItem)?.Uri
             ?? (storageItem.TryGetLocalPath() is { } localPath ? AndroidUri.Parse(localPath) : null);
 

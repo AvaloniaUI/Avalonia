@@ -155,19 +155,40 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate>
-          <Border Background="{TemplateBinding Background}"
-                  CornerRadius="{TemplateBinding CornerRadius}"/>
+          <!-- A collapsed scroll bar scales only the drawn part. The thumb takes a press in its whole area. -->
+          <Panel Background="Transparent">
+            <Panel.Styles>
+              <Style Selector="ScrollBar:vertical Border">
+                <Setter Property="RenderTransform" Value="{DynamicResource ScrollBarVerticalThumbCollapsedTransform}" />
+                <Setter Property="RenderTransformOrigin" Value="100%,50%" />
+              </Style>
+              <Style Selector="ScrollBar:horizontal Border">
+                <Setter Property="RenderTransform" Value="{DynamicResource ScrollBarHorizontalThumbCollapsedTransform}" />
+                <Setter Property="RenderTransformOrigin" Value="50%,100%" />
+              </Style>
+              <Style Selector="ScrollBar[IsExpanded=true] Border">
+                <Setter Property="RenderTransform" Value="none" />
+              </Style>
+            </Panel.Styles>
+            <Border Background="{TemplateBinding Background}"
+                    CornerRadius="{TemplateBinding CornerRadius}">
+              <Border.Transitions>
+                <Transitions>
+                  <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource ControlFastAnimationDuration}" Delay="0:0:0.1">
+                    <TransformOperationsTransition.Easing>
+                      <SplineEasing X1="0" Y1="0" X2="0" Y2="1" />
+                    </TransformOperationsTransition.Easing>
+                  </TransformOperationsTransition>
+                </Transitions>
+              </Border.Transitions>
+            </Border>
+          </Panel>
         </ControlTemplate>
       </Setter.Value>
     </Setter>
     <Setter Property="Transitions">
       <Transitions>
         <CornerRadiusTransition Property="CornerRadius" Duration="0:0:0.1" />
-        <TransformOperationsTransition Property="RenderTransform" Duration="{StaticResource ControlFastAnimationDuration}" Delay="0:0:0.1">
-          <TransformOperationsTransition.Easing>
-            <SplineEasing X1="0" Y1="0" X2="0" Y2="1" />
-          </TransformOperationsTransition.Easing>
-        </TransformOperationsTransition>
       </Transitions>
     </Setter>
 
@@ -317,8 +338,6 @@
                          Width="{DynamicResource ScrollBarThumbThickness}"
                          MinHeight="{DynamicResource ScrollBarThumbMinLength}"
                          HorizontalAlignment="Center"
-                         RenderTransform="{DynamicResource ScrollBarVerticalThumbCollapsedTransform}"
-                         RenderTransformOrigin="100%,50%"
                          AutomationProperties.Name="Position"/>
                 </Track>
 
@@ -383,7 +402,7 @@
                 <RepeatButton Name="PART_LineUpButton"
                               Theme="{StaticResource FluentScrollBarLineButton}"
                               VerticalAlignment="Center"
-                              Padding="{DynamicResource ScrollBarHorizontalIncreaseMargin}"
+                              Padding="{DynamicResource ScrollBarHorizontalDecreaseMargin}"
                               Grid.Column="0"
                               Focusable="False"
                               MinHeight="{DynamicResource ScrollBarSize}"
@@ -402,7 +421,7 @@
                       <Setter Property="RenderTransform" Value="scale(0.875)"/>
                     </Style>
                   </RepeatButton.Styles>
-                  <PathIcon Data="{StaticResource CaretRightIcon}"
+                  <PathIcon Data="{StaticResource CaretLeftIcon}"
                             Classes="Arrow"
                             Width="{DynamicResource ScrollBarButtonArrowIconSize}"
                             Height="{DynamicResource ScrollBarButtonArrowIconSize}"/>
@@ -433,14 +452,12 @@
                          Height="{DynamicResource ScrollBarThumbThickness}"
                          MinWidth="{DynamicResource ScrollBarThumbMinLength}"
                          VerticalAlignment="Center"
-                         RenderTransform="{DynamicResource ScrollBarHorizontalThumbCollapsedTransform}"
-                         RenderTransformOrigin="50%,100%"
                          AutomationProperties.Name="Position"/>
                 </Track>
 
                 <RepeatButton Name="PART_LineDownButton"
                               Theme="{StaticResource FluentScrollBarLineButton}"
-                              Padding="{DynamicResource ScrollBarHorizontalDecreaseMargin}"
+                              Padding="{DynamicResource ScrollBarHorizontalIncreaseMargin}"
                               VerticalAlignment="Center"
                               Grid.Column="2"
                               Focusable="False"
@@ -459,7 +476,7 @@
                       <Setter Property="RenderTransform" Value="scale(0.875)"/>
                     </Style>
                   </RepeatButton.Styles>
-                  <PathIcon Data="{StaticResource CaretLeftIcon}"
+                  <PathIcon Data="{StaticResource CaretRightIcon}"
                             Classes="Arrow"
                             Width="{DynamicResource ScrollBarButtonArrowIconSize}"
                             Height="{DynamicResource ScrollBarButtonArrowIconSize}"/>
@@ -482,7 +499,6 @@
       </Style>
       <Style Selector="^ /template/ Thumb">
         <Setter Property="Background" Value="{DynamicResource ScrollBarThumbBackground}" />
-        <Setter Property="RenderTransform" Value="none" />
       </Style>
       <Style Selector="^ /template/ RepeatButton">
         <Setter Property="Opacity" Value="1" />

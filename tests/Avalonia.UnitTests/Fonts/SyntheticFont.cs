@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
+using System.Text;
 using Avalonia.Media;
 using Avalonia.Media.Fonts;
 using Avalonia.Platform;
@@ -152,6 +153,60 @@ namespace Avalonia.UnitTests
         {
             _tables[OpenTypeTag.Parse(tag)] = bytes ?? throw new ArgumentNullException(nameof(bytes));
             return this;
+        }
+
+        /// <summary>
+        /// Replaces the cmap with a single Windows-platform Format-4 subtable mapping
+        /// [<paramref name="firstCode"/>, <paramref name="lastCode"/>] to consecutive glyphs
+        /// starting at <paramref name="firstGlyph"/>. An <paramref name="encodingId"/> of 0 makes it a
+        /// Symbol subtable, 1 a Unicode BMP one.
+        /// </summary>
+        public SyntheticFont ReplaceCmapWithRange(ushort encodingId, int firstCode, int lastCode, int firstGlyph)
+        {
+            // Two segments: the range and the mandatory terminal [0xFFFF, 0xFFFF]. Glyphs come
+            // from idDelta (idRangeOffset = 0), so there is no glyphIdArray. Total length 32.
+            var cmap = new BigEndianBuffer()
+                .UInt16(0)        // version
+                .UInt16(1)        // numTables
+                .UInt16(3)        // platformID = Windows
+                .UInt16(encodingId)
+                .UInt32(12)       // offset: header(4) + one EncodingRecord(8)
+                .UInt16(4)        // format
+                .UInt16(32)       // length
+                .UInt16(0)        // language
+                .UInt16(4)        // segCountX2 (segCount = 2)
+                .UInt16(4)        // searchRange
+                .UInt16(1)        // entrySelector
+                .UInt16(0)        // rangeShift
+                .UInt16(lastCode).UInt16(0xFFFF)                     // endCode[2]
+                .UInt16(0)                                           // reservedPad
+                .UInt16(firstCode).UInt16(0xFFFF)                    // startCode[2]
+                .UInt16((firstGlyph - firstCode) & 0xFFFF).UInt16(1) // idDelta[2]
+                .UInt16(0).UInt16(0)                                 // idRangeOffset[2]
+                .ToArray();
+
+            return Replace("cmap", cmap);
+        }
+
+        /// <summary>Replaces the name table with one that only holds <paramref name="familyName"/>.</summary>
+        public SyntheticFont ReplaceFamilyName(string familyName)
+        {
+            var value = Encoding.BigEndianUnicode.GetBytes(familyName);
+
+            var name = new BigEndianBuffer()
+                .UInt16(0)              // version
+                .UInt16(1)              // count
+                .UInt16(18)             // storageOffset: header(6) + one NameRecord(12)
+                .UInt16(3)              // platformID = Windows
+                .UInt16(1)              // encodingID = Unicode BMP
+                .UInt16(0x0409)         // languageID = en-US
+                .UInt16(1)              // nameID = family name
+                .UInt16(value.Length)
+                .UInt16(0)              // stringOffset
+                .Bytes(value)
+                .ToArray();
+
+            return Replace("name", name);
         }
 
         /// <summary>Removes the named table from the font (no-op if absent).</summary>

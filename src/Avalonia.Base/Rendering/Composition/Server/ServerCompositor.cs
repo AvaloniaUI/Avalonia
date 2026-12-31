@@ -21,6 +21,7 @@ namespace Avalonia.Rendering.Composition.Server
     internal partial class ServerCompositor : IRenderLoopTask
     {
         private readonly IRenderLoop _renderLoop;
+        private readonly Dispatcher _dispatcher;
 
         private readonly Queue<CompositionBatch> _batches = new Queue<CompositionBatch>();
         private readonly Queue<Action> _receivedJobQueue = new();
@@ -48,13 +49,18 @@ namespace Avalonia.Rendering.Composition.Server
         private int _ticksSinceLastCommit;
         private const int CommitGraceTicks = 10;
 
-        public ServerCompositor(IRenderLoop renderLoop, IPlatformGraphics? platformGraphics,
+        public ServerCompositor(
+            IRenderLoop renderLoop,
+            IPlatformGraphics? platformGraphics,
             CompositionOptions options,
-            BatchStreamObjectPool<object?> batchObjectPool, BatchStreamMemoryPool batchMemoryPool)
+            BatchStreamObjectPool<object?> batchObjectPool,
+            BatchStreamMemoryPool batchMemoryPool,
+            Dispatcher dispatcher)
         {
             Options = options;
             Animations = new();
             _renderLoop = renderLoop;
+            _dispatcher = dispatcher;
             RenderInterface = new PlatformRenderInterfaceContextManager(platformGraphics);
             RenderInterface.ContextDisposed += RT_OnContextDisposed;
             RenderInterface.ContextCreated += RT_OnContextCreated;
@@ -187,14 +193,14 @@ namespace Avalonia.Rendering.Composition.Server
         
         private bool ExecuteRender(bool catchExceptions)
         {
-            if (Dispatcher.UIThread.CheckAccess())
+            if (_dispatcher.CheckAccess())
             {
                 if (_uiThreadIsInsideRender)
                     throw new InvalidOperationException("Reentrancy is not supported");
                 _uiThreadIsInsideRender = true;
                 try
                 {
-                    using (Dispatcher.UIThread.DisableProcessing()) 
+                    using (_dispatcher.DisableProcessing())
                         return RenderReentrancySafe(catchExceptions);
                 }
                 finally
