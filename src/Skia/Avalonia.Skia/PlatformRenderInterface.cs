@@ -10,7 +10,7 @@ using Avalonia.Platform;
 using Avalonia.Skia.Metal;
 using Avalonia.Skia.Vulkan;
 using Avalonia.Vulkan;
-using SkiaSharp;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {
@@ -26,7 +26,7 @@ namespace Avalonia.Skia
         {
             _maxResourceBytes = maxResourceBytes;
             _useStencilBuffers = useStencilBuffers;
-            DefaultPixelFormat = SKImageInfo.PlatformColorType.ToPixelFormat();
+            DefaultPixelFormat = SkImageInfo.N32ColorType.ToPixelFormat();
         }
 
 
@@ -89,25 +89,26 @@ namespace Avalonia.Skia
 
             using var skFont = glyphTypeface.CreateSKFont(fontRenderingEmSize);
 
-            skFont.Hinting = SKFontHinting.None;
+            skFont.Hinting = SkFontHinting.None;
 
-            SKPath path = new SKPath();
+            using var pathBuilder = new SkPathBuilder();
+            using var glyphPath = new SkPath();
 
             var (currentX, currentY) = glyphRun.BaselineOrigin;
 
             for (var i = 0; i < glyphRun.GlyphInfos.Count; i++)
             {
                 var glyph = glyphRun.GlyphInfos[i].GlyphIndex;
-                var glyphPath = skFont.GetGlyphPath(glyph);
 
-                if (glyphPath is not null && !glyphPath.IsEmpty)
+                if (skFont.GetPathInto(glyphPath, glyph) && !glyphPath.IsEmpty)
                 {
-                    path.AddPath(glyphPath, (float)currentX, (float)currentY);
+                    pathBuilder.AddPath(glyphPath, (float)currentX, (float)currentY);
                 }
 
                 currentX += glyphRun.GlyphInfos[i].GlyphAdvance;
             }
 
+            var path = pathBuilder.Detach();
             return new SimpleGeometryImpl(path, path);
         }
 

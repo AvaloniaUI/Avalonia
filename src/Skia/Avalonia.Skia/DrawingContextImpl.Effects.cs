@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using Avalonia.Media;
 using Avalonia.Platform;
-using SkiaSharp;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia;
 
@@ -16,9 +16,9 @@ partial class DrawingContextImpl
         var paint = SKPaintCache.Shared.Get();
         paint.ImageFilter = filter;
         if (effectClipRect.HasValue)
-            Canvas.SaveLayer(effectClipRect.Value.ToSKRect(), paint);
+            Canvas.SaveLayer(effectClipRect.Value.ToSkRect(), paint);
         else
-            Canvas.SaveLayer(paint);
+            Canvas.SaveLayer(null, paint);
         _intermediateLayerDepth++;
         SKPaintCache.Shared.ReturnReset(paint);
     }
@@ -30,14 +30,14 @@ partial class DrawingContextImpl
         _intermediateLayerDepth--;
     }
 
-    SKImageFilter? CreateEffect(IEffect effect)
+    SkImageFilter? CreateEffect(IEffect effect)
     {
         if (effect is IBlurEffect blur)
         {
             if (blur.Radius <= 0)
                 return null;
             var sigma = SkBlurRadiusToSigma(blur.Radius);
-            return SKImageFilter.CreateBlur(sigma, sigma);
+            return SkImageFilters.Blur(sigma, sigma, null);
         }
 
         if (effect is IDropShadowEffect drop)
@@ -46,9 +46,9 @@ partial class DrawingContextImpl
             var alpha = drop.Color.A * drop.Opacity;
             if (!_useOpacitySaveLayer)
                 alpha *= _currentOpacity;
-            var color = new SKColor(drop.Color.R, drop.Color.G, drop.Color.B, (byte)Math.Max(0, Math.Min(255, alpha)));
+            var color = SkColor.FromArgb((byte)Math.Max(0, Math.Min(255, alpha)), drop.Color.R, drop.Color.G, drop.Color.B);
 
-            return SKImageFilter.CreateDropShadow((float)drop.OffsetX, (float)drop.OffsetY, sigma, sigma, color);
+            return SkImageFilters.DropShadow((float)drop.OffsetX, (float)drop.OffsetY, sigma, sigma, color, null);
         }
 
         return null;
@@ -57,23 +57,25 @@ partial class DrawingContextImpl
     // A backdrop effect reads the backdrop only inside the backdrop bounds: the input is cropped to them, and a
     // blur sees the content mirrored at the edges (same as CSS backdrop-filter and WinRT). The current opacity
     // is not part of the filter: the callers apply it when they draw the result.
-    static SKImageFilter? CreateBackdropEffect(IEffect effect, SKRect bounds)
+    static SkImageFilter? CreateBackdropEffect(IEffect effect, in SkRect bounds)
     {
         if (effect is IBlurEffect blur)
         {
             if (blur.Radius <= 0)
                 return null;
             var sigma = SkBlurRadiusToSigma(blur.Radius);
-            return SKImageFilter.CreateBlur(sigma, sigma, SKShaderTileMode.Mirror, null, bounds);
+            using var cropRect = new SkImageFilters.CropRect(bounds);
+            return SkImageFilters.Blur(sigma, sigma, SkTileMode.Mirror, null, cropRect);
         }
 
         if (effect is IDropShadowEffect drop)
         {
             var sigma = drop.BlurRadius > 0 ? SkBlurRadiusToSigma(drop.BlurRadius) : 0;
             var alpha = (byte)Math.Max(0, Math.Min(255, drop.Color.A * drop.Opacity));
-            var color = new SKColor(drop.Color.R, drop.Color.G, drop.Color.B, alpha);
-            using var cropped = SKImageFilter.CreateOffset(0, 0, null, bounds);
-            return SKImageFilter.CreateDropShadow((float)drop.OffsetX, (float)drop.OffsetY, sigma, sigma, color,
+            var color = SkColor.FromArgb(alpha, drop.Color.R, drop.Color.G, drop.Color.B);
+            using var cropRect = new SkImageFilters.CropRect(bounds);
+            using var cropped = SkImageFilters.Offset(0, 0, null, cropRect);
+            return SkImageFilters.DropShadow((float)drop.OffsetX, (float)drop.OffsetY, sigma, sigma, color,
                 cropped);
         }
 
@@ -104,14 +106,15 @@ partial class DrawingContextImpl
         // The visual's content is drawn after the restore, so the clip does not apply to it.
         // TODO: For a rotated visual that is partly outside of the layer, SaveLayer reads transparent pixels
         // outside of the layer, and the retained path reads repeated edge pixels. This needs the backdrop tile
-        // mode of SaveLayerRec (not in SkiaSharp), or pixels that are read from a surface of our own.
-        using var filter = CreateBackdropEffect(effect, bounds.ToSKRect());
+        // mode of SaveLayer, or pixels that are read from a surface of our own.
+        var skBounds = bounds.ToSkRect();
+        using var filter = CreateBackdropEffect(effect, skBounds);
         var paint = SKPaintCache.Shared.Get();
         // Applied when the SaveLayer is restored.
-        paint.Color = new SKColor(255, 255, 255, (byte)(255 * _currentOpacity));
+        paint.Color = SkColor.FromArgb((byte)(255 * _currentOpacity), 255, 255, 255);
         var savedCount = Canvas.Save();
-        Canvas.ClipRect(bounds.ToSKRect(), antialias: true);
-        Canvas.SaveLayer(new SKCanvasSaveLayerRec { Bounds = bounds.ToSKRect(), Backdrop = filter, Paint = paint });
+        Canvas.ClipRect(skBounds, doAntiAlias: true);
+        Canvas.SaveLayer(skBounds, paint, filter, (SkCanvas.SaveLayerFlagsSet)0);
         SKPaintCache.Shared.ReturnReset(paint);
         // Restores the SaveLayer, which draws the filtered backdrop, and the clip.
         Canvas.RestoreToCount(savedCount);
@@ -134,7 +137,7 @@ partial class DrawingContextImpl
         {
             var snapshotCanvas = skiaSnapshot.Surface.Canvas;
             var srcPaint = SKPaintCache.Shared.Get();
-            srcPaint.BlendMode = SKBlendMode.Src;
+            srcPaint.SetBlendMode(SkBlendMode.Src);
             var saved = snapshotCanvas.Save();
             snapshotCanvas.ResetMatrix();
             try
@@ -144,8 +147,11 @@ partial class DrawingContextImpl
                     if (dirty.Width < 1 || dirty.Height < 1)
                         continue;
                     snapshotCanvas.Save();
-                    snapshotCanvas.ClipRect(SKRect.Create(
-                        dirty.X - origin.X, dirty.Y - origin.Y, dirty.Width, dirty.Height));
+                    float left = dirty.X - origin.X, top = dirty.Y - origin.Y;
+                    snapshotCanvas.ClipRect(new SkRect
+                    {
+                        Left = left, Top = top, Right = left + dirty.Width, Bottom = top + dirty.Height
+                    });
                     surface.Draw(snapshotCanvas, -origin.X, -origin.Y, srcPaint);
                     snapshotCanvas.Restore();
                 }
@@ -164,11 +170,12 @@ partial class DrawingContextImpl
         if (!(Transform * Matrix.CreateTranslation(-origin.X, -origin.Y)).TryInvert(out var localMatrix))
             return;
 
-        using var filter = CreateBackdropEffect(effect, bounds.ToSKRect()); // null filter: plain copy
+        var skBounds = bounds.ToSkRect();
+        using var filter = CreateBackdropEffect(effect, skBounds); // null filter: plain copy
         // The snapshot ends where the layer ends. The bounds end there too, except for a rotated visual that is
         // partly outside of the layer. That one sees the edge pixels of the layer repeated, as in Chrome.
-        using var shader = SKShader.CreateImage(
-            image, SKShaderTileMode.Clamp, SKShaderTileMode.Clamp, localMatrix.ToSKMatrix());
+        using var shader = SkShaders.Image(
+            image, SkTileMode.Clamp, SkTileMode.Clamp, default(SkSamplingOptions), localMatrix.ToSkMatrix());
 
         var paint = SKPaintCache.Shared.Get();
         var savedCount = Canvas.Save();
@@ -176,11 +183,10 @@ partial class DrawingContextImpl
         {
             // Filter output outside of the bounds (e.g. a drop-shadow offset) is not drawn, same as in the
             // volatile path.
-            var skBounds = bounds.ToSKRect();
-            Canvas.ClipRect(skBounds, antialias: true);
+            Canvas.ClipRect(skBounds, doAntiAlias: true);
             paint.Shader = shader;
             paint.ImageFilter = filter;
-            paint.Color = new SKColor(255, 255, 255, (byte)(255 * _currentOpacity));
+            paint.Color = SkColor.FromArgb((byte)(255 * _currentOpacity), 255, 255, 255);
             Canvas.DrawRect(skBounds, paint);
         }
         finally

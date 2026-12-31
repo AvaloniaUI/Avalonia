@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Skia.Helpers;
-using SkiaSharp;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {
@@ -14,9 +14,9 @@ namespace Avalonia.Skia
     {
         private readonly object _lock = new();
         private PathCache _pathCache;
-        private SKPathMeasure? _cachedPathMeasure;
+        private SkPathMeasure? _cachedPathMeasure;
 
-        private SKPathMeasure CachedPathMeasure => _cachedPathMeasure ??= new SKPathMeasure(StrokePath!);
+        private SkPathMeasure CachedPathMeasure => _cachedPathMeasure ??= new SkPathMeasure(StrokePath!, false);
 
         /// <inheritdoc />
         public abstract Rect Bounds { get; }
@@ -29,18 +29,17 @@ namespace Avalonia.Skia
                 if (StrokePath is null)
                     return 0;
 
-                return CachedPathMeasure.Length;
+                return CachedPathMeasure.GetLength();
             }
         }
 
-        public abstract SKPath? StrokePath { get; }
-        public abstract SKPath? FillPath { get; }
+        public abstract SkPath? StrokePath { get; }
+        public abstract SkPath? FillPath { get; }
 
         [return: NotNullIfNotNull(nameof(path))]
-        protected static SKPath? CachePathBounds(SKPath? path)
+        protected static SkPath? CachePathBounds(SkPath? path)
         {
-            // Flush SkiaSharp's pending path builder and initialize Skia's lazy bounds
-            // cache before rendering and hit testing share the path.
+            // Initialize Skia's lazy bounds cache before rendering and hit testing share the path.
             _ = path?.Bounds;
             return path;
         }
@@ -68,7 +67,7 @@ namespace Avalonia.Skia
         /// <param name="path">Path to check.</param>
         /// <param name="point">Point.</param>
         /// <returns>True, if point is contained in a path.</returns>
-        private static bool PathContainsCore(SKPath? path, Point point)
+        private static bool PathContainsCore(SkPath? path, Point point)
         {
             return path is not null && path.Contains((float)point.X, (float)point.Y);
         }
@@ -89,8 +88,8 @@ namespace Avalonia.Skia
             {
                 _pathCache.UpdateIfNeeded(StrokePath, pen);
                 var bounds = _pathCache.RenderBounds;
-                if (StrokePath != FillPath && FillPath != null)
-                    bounds = bounds.Union(FillPath.TightBounds.ToAvaloniaRect());
+                if (!ReferenceEquals(StrokePath, FillPath) && FillPath != null)
+                    bounds = bounds.Union(SKPathHelper.GetTightBounds(FillPath).ToAvaloniaRect());
                 return bounds;
             }
         }
@@ -105,7 +104,7 @@ namespace Avalonia.Skia
                 return new SimpleGeometryImpl(closed, closed);
             }
             
-            return new SimpleGeometryImpl(new SKPath(), null);
+            return new SimpleGeometryImpl(new SkPath(), null);
         }
 
         /// <inheritdoc />
@@ -123,7 +122,8 @@ namespace Avalonia.Skia
                 return false;
             }
 
-            var res = CachedPathMeasure.GetPosition((float)distance, out var skPoint);
+            SkPoint skPoint = default, skTangent = default;
+            var res = CachedPathMeasure.GetPosTan((float)distance, ref skPoint, ref skTangent);
             point = new Point(skPoint.X, skPoint.Y);
             return res;
         }
@@ -138,7 +138,8 @@ namespace Avalonia.Skia
                 return false;
             }
 
-            var res = CachedPathMeasure.GetPositionAndTangent((float)distance, out var skPoint, out var skTangent);
+            SkPoint skPoint = default, skTangent = default;
+            var res = CachedPathMeasure.GetPosTan((float)distance, ref skPoint, ref skTangent);
             point = new Point(skPoint.X, skPoint.Y);
             tangent = new Point(skTangent.X, skTangent.Y);
             return res;
@@ -155,13 +156,13 @@ namespace Avalonia.Skia
 
             segmentGeometry = null;
 
-            var _skPathSegment = new SKPath();
+            using var segmentBuilder = new SkPathBuilder();
 
-            var res = CachedPathMeasure.GetSegment((float)startDistance, (float)stopDistance, _skPathSegment, startOnBeginFigure);
+            var res = CachedPathMeasure.GetSegment((float)startDistance, (float)stopDistance, segmentBuilder, startOnBeginFigure);
 
             if (res)
             {
-                segmentGeometry = new SimpleGeometryImpl(_skPathSegment, null);
+                segmentGeometry = new SimpleGeometryImpl(segmentBuilder.Detach(), null);
             }
 
             return res;
@@ -175,13 +176,13 @@ namespace Avalonia.Skia
 
             return HitTestPath(FillPath, other.FillPath);
 
-            static IntersectionResult HitTestPath(SKPath? path1, SKPath? path2)
+            static IntersectionResult HitTestPath(SkPath? path1, SkPath? path2)
             {
                 if (path1 == null || path2 == null)
                     return IntersectionResult.Empty;
 
-                var region = new SKRegion(path1);
-                var otherRegion = new SKRegion(path2);
+                using var region = CreateRegion(path1);
+                using var otherRegion = CreateRegion(path2);
 
                 if (region.Intersects(otherRegion))
                 {
@@ -197,21 +198,48 @@ namespace Avalonia.Skia
             }
         }
 
+        /// <summary>
+        /// Creates the region of a path, clipped to its bounds rounded up to whole pixels.
+        /// </summary>
+        private static SkRegion CreateRegion(SkPath path)
+        {
+            var bounds = path.Bounds;
+            SkIRect clipRect;
+            checked
+            {
+                clipRect = new SkIRect
+                {
+                    Left = (int)Math.Ceiling(bounds.Left),
+                    Top = (int)Math.Ceiling(bounds.Top),
+                    Right = (int)Math.Ceiling(bounds.Right),
+                    Bottom = (int)Math.Ceiling(bounds.Bottom)
+                };
+            }
+
+            using var clip = new SkRegion();
+            if (clipRect.Left != 0 || clipRect.Top != 0 || clipRect.Right != 0 || clipRect.Bottom != 0)
+                clip.SetRect(clipRect);
+
+            var region = new SkRegion();
+            region.SetPath(path, clip);
+            return region;
+        }
+
         private struct PathCache : IDisposable
         {
             private int _penHash;
-            private SKPath? _path, _cachedFor;
+            private SkPath? _path, _cachedFor;
             private Rect? _renderBounds;
-            private static readonly SKPath s_emptyPath = new();
+            private static readonly SkPath s_emptyPath = new();
 
-            public Rect RenderBounds => _renderBounds ??= (_path ?? _cachedFor ?? s_emptyPath).TightBounds.ToAvaloniaRect();
-            public SKPath ExpandedPath => _path ?? s_emptyPath;
+            public Rect RenderBounds => _renderBounds ??= SKPathHelper.GetTightBounds(_path ?? _cachedFor ?? s_emptyPath).ToAvaloniaRect();
+            public SkPath ExpandedPath => _path ?? s_emptyPath;
 
-            public void UpdateIfNeeded(SKPath? strokePath, IPen? pen)
+            public void UpdateIfNeeded(SkPath? strokePath, IPen? pen)
             {
                 if (PenHelper.GetHashCode(pen, includeBrush: false) is { } penHash &&
                     penHash == _penHash &&
-                    strokePath == _cachedFor)
+                    ReferenceEquals(strokePath, _cachedFor))
                 {
                     // We are up to date
                     return;

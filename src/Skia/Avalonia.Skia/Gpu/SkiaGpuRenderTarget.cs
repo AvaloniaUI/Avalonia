@@ -4,14 +4,14 @@ using Avalonia.Platform;
 namespace Avalonia.Skia
 {
     /// <summary>
-    /// Adapts <see cref="ISkiaGpuRenderTarget"/> to be used within our rendering pipeline.
+    /// Adapts <see cref="INSkiaGpuRenderTarget"/> to be used within our rendering pipeline.
     /// </summary>
     internal class SkiaGpuRenderTarget : IRenderTarget
     {
         private readonly ISkiaGpu _skiaGpu;
-        private readonly ISkiaGpuRenderTarget _renderTarget;
+        private readonly INSkiaGpuRenderTarget _renderTarget;
 
-        public SkiaGpuRenderTarget(ISkiaGpu skiaGpu, ISkiaGpuRenderTarget renderTarget)
+        public SkiaGpuRenderTarget(ISkiaGpu skiaGpu, INSkiaGpuRenderTarget renderTarget)
         {
             _skiaGpu = skiaGpu;
             _renderTarget = renderTarget;

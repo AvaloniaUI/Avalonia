@@ -8,6 +8,7 @@ namespace Avalonia.Skia
     /// <summary>
     /// Custom render session for Skia render target.
     /// </summary>
+    [Obsolete("Avalonia no longer uses this interface.")]
     public interface ISkiaGpuRenderSession : IDisposable
     {
         /// <summary>
@@ -29,7 +30,10 @@ namespace Avalonia.Skia
     }
 
     [PrivateApi]
+    [Obsolete("Avalonia no longer uses this interface.")]
+#pragma warning disable CS0618
     public interface ISkiaGpuRenderSessionWithPartialPresentation : ISkiaGpuRenderSession
+#pragma warning restore CS0618
     {
         IPartialPresentationFeature? PartialPresentation { get; }
     }

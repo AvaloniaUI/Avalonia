@@ -2,7 +2,8 @@ using System;
 using System.Collections.Generic;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
-using SkiaSharp;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu.Ganesh;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests;
@@ -35,24 +36,24 @@ public class PartialPresentationFeatureTests
         Assert.Equal(new[] { "discard", "dispose" }, session.Events);
     }
 
-    private sealed class Target(Session session) : ISkiaGpuRenderTarget
+    private sealed class Target(Session session) : INSkiaGpuRenderTarget
     {
         public RenderTargetProperties Properties => new() { SupportsPartialPresentation = true };
-        public ISkiaGpuRenderSession BeginRenderingSession(IRenderTarget.RenderTargetSceneInfo sceneInfo) => session;
+        public INSkiaGpuRenderSession BeginRenderingSession(IRenderTarget.RenderTargetSceneInfo sceneInfo) => session;
         public void Dispose() { }
     }
 
-    private sealed class Session : ISkiaGpuRenderSessionWithPartialPresentation, IPartialPresentationFeature
+    private sealed class Session : INSkiaGpuRenderSessionWithPartialPresentation, IPartialPresentationFeature
     {
-        private readonly SKSurface _surface = SKSurface.Create(new SKImageInfo(10, 10));
+        private readonly SkSurface _surface = SkSurfaces.Raster(SkImageInfo.MakeN32(10, 10, SkAlphaType.Premul))!;
         private bool _disposed;
         private bool _succeeded;
         public readonly List<string> Events = new();
         public bool FailSurfaceAccess;
-        public GRContext GrContext => null!;
-        public SKSurface SkSurface => FailSurfaceAccess ? throw new InvalidOperationException() : _surface;
+        public GrDirectContext GrContext => null!;
+        public SkSurface SkSurface => FailSurfaceAccess ? throw new InvalidOperationException() : _surface;
         public double ScaleFactor => 1;
-        public GRSurfaceOrigin SurfaceOrigin => GRSurfaceOrigin.TopLeft;
+        public GrSurfaceOrigin SurfaceOrigin => GrSurfaceOrigin.TopLeft;
         public IPartialPresentationFeature PartialPresentation => this;
         public IPartialPresentationBuffer? Buffer => null;
         public void SetDirtyRects(ReadOnlySpan<PixelRect> frameDirtyRects, ReadOnlySpan<PixelRect> bufferDirtyRects) { }

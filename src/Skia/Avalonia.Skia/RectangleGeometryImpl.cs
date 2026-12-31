@@ -1,4 +1,4 @@
-using SkiaSharp;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {
@@ -8,15 +8,15 @@ namespace Avalonia.Skia
     internal class RectangleGeometryImpl : GeometryImpl
     {
         public override Rect Bounds { get; }
-        public override SKPath StrokePath { get; }
-        public override SKPath? FillPath => StrokePath;
+        public override SkPath StrokePath { get; }
+        public override SkPath? FillPath => StrokePath;
 
         public RectangleGeometryImpl(Rect rect)
         {
-            var path = new SKPath();
-            path.AddRect(rect.ToSKRect());
+            using var builder = new SkPathBuilder();
+            builder.AddRect(rect.ToSkRect());
 
-            StrokePath = CachePathBounds(path);
+            StrokePath = CachePathBounds(builder.Detach());
             Bounds = rect;
         }
     }

@@ -4,7 +4,9 @@ using Avalonia.Media.Imaging;
 using Avalonia.Reactive;
 using Avalonia.Platform;
 using Avalonia.Skia.Helpers;
-using SkiaSharp;
+using Avalonia.NSkia;
+using Avalonia.NSkia.Gpu;
+using Avalonia.NSkia.Gpu.Ganesh;
 
 namespace Avalonia.Skia
 {
@@ -15,21 +17,21 @@ namespace Avalonia.Skia
         IDrawingContextBackdropSnapshotImpl
     {
         private readonly bool _useScaledDrawing;
-        private readonly ISkiaSurface _surface;
-        private readonly SKCanvas _canvas;
+        private readonly INSkiaSurface _surface;
+        private readonly SkCanvas _canvas;
         private readonly bool _disableLcdRendering;
-        private readonly GRContext? _grContext;
+        private readonly GrDirectContext? _grContext;
         private readonly ISkiaGpu? _gpu;
 
-        private class SkiaSurfaceWrapper : ISkiaSurface
+        private class SkiaSurfaceWrapper : INSkiaSurface
         {
-            private SKSurface? _surface;
+            private SkSurface? _surface;
 
-            public SKSurface Surface => _surface ?? throw new ObjectDisposedException(nameof(SkiaSurfaceWrapper));
+            public SkSurface Surface => _surface ?? throw new ObjectDisposedException(nameof(SkiaSurfaceWrapper));
             public bool CanBlit => false;
-            public void Blit(SKCanvas canvas) => throw new NotSupportedException();
+            public void Blit(SkCanvas canvas) => throw new NotSupportedException();
 
-            public SkiaSurfaceWrapper(SKSurface surface)
+            public SkiaSurfaceWrapper(SkSurface surface)
             {
                 _surface = surface;
             }
@@ -55,7 +57,7 @@ namespace Avalonia.Skia
             _grContext = createInfo.GrContext;
             _gpu = createInfo.Gpu;
 
-            ISkiaSurface? surface = null;
+            INSkiaSurface? surface = null;
 
             if (!createInfo.DisableManualFbo)
                 surface = _gpu?.TryCreateSurface(PixelSize, createInfo.Session);
@@ -81,7 +83,7 @@ namespace Avalonia.Skia
         /// <summary>
         /// The backing Skia surface. The drawing context draws into it to refresh a backdrop snapshot.
         /// </summary>
-        internal SKSurface Surface => _surface.Surface;
+        internal SkSurface Surface => _surface.Surface;
 
         /// <summary>
         /// Create backing Skia surface.
@@ -91,12 +93,13 @@ namespace Avalonia.Skia
         /// <param name="height">Height.</param>
         /// <param name="format">Format.</param>
         /// <returns></returns>
-        private static SKSurface? CreateSurface(GRContext? gpu, int width, int height, PixelFormat? format)
+        private static SkSurface? CreateSurface(GrDirectContext? gpu, int width, int height, PixelFormat? format)
         {
             var imageInfo = MakeImageInfo(width, height, format);
+            var props = new SkSurfaceProps(0, SkPixelGeometry.RGB_H);
             if (gpu != null)
-                return SKSurface.Create(gpu, false, imageInfo, new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal));
-            return SKSurface.Create(imageInfo, new SKSurfaceProperties(SKPixelGeometry.RgbHorizontal));
+                return SkSurfaces.RenderTarget(gpu, Budgeted.No, imageInfo, 0, props);
+            return SkSurfaces.Raster(imageInfo, props);
         }
 
         /// <inheritdoc />
@@ -147,7 +150,7 @@ namespace Avalonia.Skia
 
             if (_surface.CanBlit)
             {
-                _surface.Surface.Canvas.Flush();
+                _grContext?.Flush(_surface.Surface);
                 _surface.Blit(context.Canvas);
             }
             else
@@ -162,19 +165,20 @@ namespace Avalonia.Skia
         public bool CanBlit => true;
 
         /// <inheritdoc />
-        public void Draw(DrawingContextImpl context, SKRect sourceRect, SKRect destRect, SKSamplingOptions samplingOptions, SKPaint paint)
+        public void Draw(DrawingContextImpl context, SkRect sourceRect, SkRect destRect, SkSamplingOptions samplingOptions, SkPaint paint)
         {
             using var image = SnapshotImage();
-            context.Canvas.DrawImage(image, sourceRect, destRect, samplingOptions, paint);
+            context.Canvas.DrawImageRect(image, sourceRect, destRect, samplingOptions, paint,
+                SkCanvas.SrcRectConstraint.Fast);
         }
 
         /// <summary>
         /// Create Skia image snapshot from a surface.
         /// </summary>
         /// <returns>Image snapshot.</returns>
-        public SKImage SnapshotImage()
+        public SkImage SnapshotImage()
         {
-            return _surface.Surface.Snapshot();
+            return _surface.Surface.MakeImageSnapshot()!;
         }
 
         /// <summary>
@@ -184,11 +188,11 @@ namespace Avalonia.Skia
         /// <param name="height">Height.</param>
         /// <param name="format">Format.</param>
         /// <returns></returns>
-        private static SKImageInfo MakeImageInfo(int width, int height, PixelFormat? format)
+        private static SkImageInfo MakeImageInfo(int width, int height, PixelFormat? format)
         {
-            var colorType = PixelFormatHelper.ResolveColorType(format);
+            var colorType = PixelFormatHelper.ResolveSkColorType(format);
 
-            return new SKImageInfo(Math.Max(width, 1), Math.Max(height, 1), colorType, SKAlphaType.Premul);
+            return new SkImageInfo(Math.Max(width, 1), Math.Max(height, 1), colorType, SkAlphaType.Premul);
         }
 
         /// <summary>
@@ -224,11 +228,11 @@ namespace Avalonia.Skia
             /// <summary>
             /// GPU-accelerated context (optional)
             /// </summary>
-            public GRContext? GrContext;
+            public GrDirectContext? GrContext;
 
             public ISkiaGpu? Gpu;
 
-            public ISkiaGpuRenderSession? Session;
+            public INSkiaGpuRenderSession? Session;
 
             public bool DisableManualFbo;
             public bool UseScaledDrawing;
@@ -240,7 +244,7 @@ namespace Avalonia.Skia
             if (!HasRenderContextAffinity)
                 throw new InvalidOperationException();
             using var image = SnapshotImage();
-            return new ImmutableBitmap(image.ToRasterImage(true));
+            return new ImmutableBitmap(image.MakeRasterImage()!);
         }
     }
 }

@@ -1,5 +1,6 @@
 using Avalonia.Platform;
-using SkiaSharp;
+using Avalonia.Skia.Helpers;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {
@@ -17,30 +18,23 @@ namespace Avalonia.Skia
         {
             SourceGeometry = source;
             Transform = transform;
-            var matrix = transform.ToSKMatrix();
+            var matrix = transform.ToSkMatrix();
 
-            var transformedPath = source.StrokePath.Clone();
-            if (transformedPath is not null)
-                transformedPath.Transform(matrix);
+            var transformedPath = StrokePath = CachePathBounds(source.StrokePath?.MakeTransform(matrix));
 
-            StrokePath = CachePathBounds(transformedPath);
-            Bounds = transformedPath?.TightBounds.ToAvaloniaRect() ?? default;
-            
+            Bounds = transformedPath is null ? default : SKPathHelper.GetTightBounds(transformedPath).ToAvaloniaRect();
+
             if (ReferenceEquals(source.StrokePath, source.FillPath))
                 FillPath = transformedPath;
             else if (source.FillPath != null)
-            {
-                transformedPath = source.FillPath.Clone();
-                transformedPath.Transform(matrix);
-                FillPath = CachePathBounds(transformedPath);
-            }
+                FillPath = CachePathBounds(source.FillPath.MakeTransform(matrix));
         }
 
         /// <inheritdoc />
-        public override SKPath? StrokePath { get; }
-        
+        public override SkPath? StrokePath { get; }
+
         /// <inheritdoc />
-        public override SKPath? FillPath { get; }
+        public override SkPath? FillPath { get; }
 
         /// <inheritdoc />
         public IGeometryImpl SourceGeometry { get; }

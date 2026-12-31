@@ -4,7 +4,7 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.UnitTests;
 using Moq;
-using SkiaSharp;
+using Avalonia.NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests
@@ -66,20 +66,20 @@ namespace Avalonia.Skia.UnitTests
 
             // Check the old native handle before retrying: a disposed cached path can
             // otherwise crash the test process inside Skia instead of failing an assertion.
-            Assert.NotEqual(IntPtr.Zero, originalPath.Handle);
+            Assert.NotEqual(IntPtr.Zero, originalPath.RawHandle);
             Assert.Same(originalPath, GetCachedStrokePath(geometry));
 
             Assert.True(geometry.StrokeContains(pen.Object, new Point(-1.5, 50)));
             Assert.Equal(new Rect(-2, -2, 104, 104), geometry.GetRenderBounds(pen.Object));
-            Assert.Equal(IntPtr.Zero, originalPath.Handle);
+            Assert.Equal(IntPtr.Zero, originalPath.RawHandle);
         }
 
-        private static SKPath GetCachedStrokePath(GeometryImpl geometry)
+        private static SkPath GetCachedStrokePath(GeometryImpl geometry)
         {
             var cache = typeof(GeometryImpl)
                 .GetField("_pathCache", BindingFlags.NonPublic | BindingFlags.Instance)!
                 .GetValue(geometry)!;
-            return (SKPath)cache.GetType()
+            return (SkPath)cache.GetType()
                 .GetField("_path", BindingFlags.NonPublic | BindingFlags.Instance)!
                 .GetValue(cache)!;
         }

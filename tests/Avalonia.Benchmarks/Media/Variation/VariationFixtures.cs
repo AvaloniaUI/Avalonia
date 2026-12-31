@@ -5,7 +5,7 @@ using Avalonia.Media;
 using Avalonia.Media.Fonts;
 using Avalonia.Platform;
 using Avalonia.Skia;
-using SkiaSharp;
+using Avalonia.NSkia;
 
 namespace Avalonia.Benchmarks.Media.Variation
 {
@@ -104,14 +104,14 @@ namespace Avalonia.Benchmarks.Media.Variation
             using var memory = new MemoryStream();
             stream.CopyTo(memory);
 
-            // SKData.CreateCopy keeps the font bytes alive for the SKTypeface's table
+            // SkData.MakeWithCopy keeps the font bytes alive for the SkTypeface's table
             // reads even after the source stream disposes — the same pattern the
             // GlyphOutlineRenderTests use to avoid the family-name collision through
             // FontManager.
-            var skData = SKData.CreateCopy(memory.ToArray());
-            var skTypeface = SKTypeface.FromData(skData)
+            using var skData = SkData.MakeWithCopy(memory.GetBuffer().AsSpan(0, (int)memory.Length));
+            var skTypeface = SkFontMgr.Default.MakeFromData(skData)
                 ?? throw new InvalidOperationException(
-                    $"SkiaSharp failed to load the font at '{assetUri}'.");
+                    $"Skia failed to load the font at '{assetUri}'.");
 
             return new GlyphTypeface(new SkiaTypeface(skTypeface, FontSimulations.None));
         }

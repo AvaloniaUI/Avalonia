@@ -1,7 +1,7 @@
 using Avalonia.Platform.Surfaces;
 using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
-using SkiaSharp;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia;
 
@@ -12,7 +12,7 @@ internal class RenderTargetBitmapImpl : WriteableBitmapImpl,
     private readonly FramebufferRenderTarget _renderTarget;
     
     public RenderTargetBitmapImpl(PixelSize size, Vector dpi) : base(size, dpi, 
-        SKImageInfo.PlatformColorType == SKColorType.Rgba8888 ? PixelFormats.Rgba8888 : PixelFormat.Bgra8888,
+        SkImageInfo.N32ColorType == SkColorType.RGBA_8888 ? PixelFormats.Rgba8888 : PixelFormat.Bgra8888,
         Platform.AlphaFormat.Premul)
     {
         _renderTarget = new FramebufferRenderTarget(this, true);

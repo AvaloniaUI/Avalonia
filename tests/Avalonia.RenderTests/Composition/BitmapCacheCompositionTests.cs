@@ -28,7 +28,7 @@ public class BitmapCacheCompositionTests : TestBase
     private static void AssertColor(FramebufferCompositionFixture h, int x, int y, Color expected)
     {
         var px = h.Px(x, y);
-        Assert.True(px.Red == expected.R && px.Green == expected.G && px.Blue == expected.B && px.Alpha == expected.A,
+        Assert.True(px.R == expected.R && px.G == expected.G && px.B == expected.B && px.A == expected.A,
             $"pixel at ({x}, {y}): expected {expected}, got {px}");
     }
 
@@ -69,7 +69,7 @@ public class BitmapCacheCompositionTests : TestBase
         Canvas.SetTop(rect, 20);
         using var h = Start(rect);
         AssertColor(h, 40, 40, Colors.Red);
-        Assert.Equal(0, h.Px(90, 40).Alpha);
+        Assert.Equal(0, h.Px(90, 40).A);
 
         rect.Color = Colors.Blue;
         rect.RectWidth = 80;
@@ -83,8 +83,8 @@ public class BitmapCacheCompositionTests : TestBase
         rect.InvalidateVisual();
         h.Frame();
         AssertColor(h, 30, 40, Colors.Lime);
-        Assert.Equal(0, h.Px(50, 40).Alpha);
-        Assert.Equal(0, h.Px(90, 40).Alpha);
+        Assert.Equal(0, h.Px(50, 40).A);
+        Assert.Equal(0, h.Px(90, 40).A);
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public class BitmapCacheCompositionTests : TestBase
         parent.InvalidateVisual();
         h.Frame();
         AssertColor(h, 30, 30, Colors.Red);
-        Assert.Equal(0, h.Px(50, 30).Alpha);
+        Assert.Equal(0, h.Px(50, 30).A);
         AssertColor(h, 80, 30, Colors.Red);
     }
 
@@ -180,8 +180,8 @@ public class BitmapCacheCompositionTests : TestBase
         else
             parent.InvalidateVisual();
         h.Frame();
-        Assert.Equal(0, h.Px(60, 30).Alpha);
-        Assert.NotEqual(0, h.Px(90, 30).Alpha);
+        Assert.Equal(0, h.Px(60, 30).A);
+        Assert.NotEqual(0, h.Px(90, 30).A);
     }
 
     public enum CachedVisualChange

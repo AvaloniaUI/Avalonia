@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 
 using System;
 using System.Collections.Generic;
@@ -11,28 +11,39 @@ using Avalonia.Media.Fonts;
 using Avalonia.Media.Fonts.Tables;
 using Avalonia.Media.Fonts.Tables.Variation;
 using Avalonia.Platform;
-using SkiaSharp;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {
     internal class FontManagerImpl : IFontManagerImpl
     {
-        private SKFontManager _skFontManager = SKFontManager.Default;
-
+        private SkFontMgr _skFontManager = SkFontMgr.Default;
+        
         public string GetDefaultFontFamilyName()
         {
 
-            return SKTypeface.Default.FamilyName;
+            return SkiaTypeface.GetFamilyName(SkTypeface.Default);
         }
 
         public string[] GetInstalledFontFamilyNames(bool checkForUpdates = false)
         {
             if (checkForUpdates)
             {
-                _skFontManager = SKFontManager.CreateDefault();
+                _skFontManager = SkFontMgr.CreatePlatform();
             }
 
-            return _skFontManager.GetFontFamilies();
+            var fontManager = _skFontManager;
+            var familyNames = new string[fontManager.CountFamilies()];
+
+            using var familyName = new SkString();
+
+            for (var i = 0; i < familyNames.Length; i++)
+            {
+                fontManager.GetFamilyName(i, familyName);
+                familyNames[i] = familyName.CStr() ?? string.Empty;
+            }
+
+            return familyNames;
         }
 
         [ThreadStatic] private static string[]? t_languageTagBuffer;
@@ -46,7 +57,7 @@ namespace Avalonia.Skia
             CultureInfo? culture,
             [NotNullWhen(returnValue: true)] out IPlatformTypeface? platformTypeface)
         {
-            if (!TryMatchCharacter(codepoint, fontStyle, fontWeight, fontStretch, familyName, culture, out SKTypeface? skTypeface))
+            if (!TryMatchCharacter(codepoint, fontStyle, fontWeight, fontStretch, familyName, culture, out SkTypeface? skTypeface))
             {
                 platformTypeface = null;
 
@@ -63,26 +74,26 @@ namespace Avalonia.Skia
             FontStretch fontStretch,
             string? familyName,
             CultureInfo? culture,
-            [NotNullWhen(true)] out SKTypeface? skTypeface)
+            [NotNullWhen(true)] out SkTypeface? skTypeface)
         {
-            SKFontStyle skFontStyle;
+            SkFontStyle skFontStyle;
 
             switch (fontWeight)
             {
                 case FontWeight.Normal when fontStyle == FontStyle.Normal && fontStretch == FontStretch.Normal:
-                    skFontStyle = SKFontStyle.Normal;
+                    skFontStyle = SkFontStyle.Normal();
                     break;
                 case FontWeight.Normal when fontStyle == FontStyle.Italic && fontStretch == FontStretch.Normal:
-                    skFontStyle = SKFontStyle.Italic;
+                    skFontStyle = SkFontStyle.Italic();
                     break;
                 case FontWeight.Bold when fontStyle == FontStyle.Normal && fontStretch == FontStretch.Normal:
-                    skFontStyle = SKFontStyle.Bold;
+                    skFontStyle = SkFontStyle.Bold();
                     break;
                 case FontWeight.Bold when fontStyle == FontStyle.Italic && fontStretch == FontStretch.Normal:
-                    skFontStyle = SKFontStyle.BoldItalic;
+                    skFontStyle = SkFontStyle.BoldItalic();
                     break;
                 default:
-                    skFontStyle = new SKFontStyle((SKFontStyleWeight)fontWeight, (SKFontStyleWidth)fontStretch, fontStyle.ToSkia());
+                    skFontStyle = new SkFontStyle((int)fontWeight, (int)fontStretch, fontStyle.ToSkSlant());
                     break;
             }
 
@@ -91,7 +102,8 @@ namespace Avalonia.Skia
             t_languageTagBuffer ??= new string[1];
             t_languageTagBuffer[0] = culture.Name;
 
-            skTypeface = _skFontManager.MatchCharacter(string.IsNullOrEmpty(familyName) ? null : familyName, skFontStyle, t_languageTagBuffer, codepoint);
+            skTypeface = _skFontManager.MatchFamilyStyleCharacter(string.IsNullOrEmpty(familyName) ? null : familyName,
+                skFontStyle, t_languageTagBuffer, codepoint);
 
             return skTypeface != null;
         }
@@ -101,9 +113,9 @@ namespace Avalonia.Skia
         {
             platformTypeface = null;
 
-            var fontStyle = new SKFontStyle((SKFontStyleWeight)weight, (SKFontStyleWidth)stretch, style.ToSkia());
+            var fontStyle = new SkFontStyle((int)weight, (int)stretch, style.ToSkSlant());
 
-            var skTypeface = _skFontManager.MatchFamily(familyName, fontStyle);
+            var skTypeface = _skFontManager.MatchFamilyStyle(familyName, fontStyle);
 
             if (skTypeface is null)
             {
@@ -122,7 +134,7 @@ namespace Avalonia.Skia
         /// control, so a file that fails to read is logged and skipped instead of failing the text
         /// layout that asked for it.
         /// </remarks>
-        private bool TryCreateMatchedTypeface(SKTypeface skTypeface, FontStyle style, FontWeight weight,
+        private bool TryCreateMatchedTypeface(SkTypeface skTypeface, FontStyle style, FontWeight weight,
             FontStretch stretch, [NotNullWhen(true)] out IPlatformTypeface? platformTypeface)
         {
             try
@@ -133,11 +145,10 @@ namespace Avalonia.Skia
             }
             catch (Exception ex)
             {
-                // The typeface is not disposed: SkiaSharp hands out the same wrapper for a native
-                // typeface it already wraps, which another platform typeface can still be using.
+                // The typeface is not disposed: another platform typeface can still be using it.
                 Logger.TryGet(LogEventLevel.Error, LogArea.Fonts)?.Log(this,
                     "Could not create a typeface for the font family {FamilyName}: {Exception}",
-                    skTypeface.FamilyName, ex);
+                    SkiaTypeface.GetFamilyName(skTypeface), ex);
 
                 platformTypeface = null;
 
@@ -146,7 +157,7 @@ namespace Avalonia.Skia
         }
 
         /// <summary>
-        /// Wraps a typeface the platform matched like <see cref="CreatePlatformTypeface(SKTypeface, FontStyle,
+        /// Wraps a typeface the platform matched like <see cref="CreatePlatformTypeface(SkTypeface, FontStyle,
         /// FontWeight, FontStretch)"/>, after replacing a colour font face the platform simulated with the face
         /// of its family as designed.
         /// </summary>
@@ -155,7 +166,7 @@ namespace Avalonia.Skia
         /// every glyph, colour glyphs included. The face as designed takes the simulations when it is
         /// drawn instead, where the renderer decides what they do to colour glyphs.
         /// </remarks>
-        private SkiaTypeface CreateMatchedTypeface(SKTypeface skTypeface, FontStyle style, FontWeight weight,
+        private SkiaTypeface CreateMatchedTypeface(SkTypeface skTypeface, FontStyle style, FontWeight weight,
             FontStretch stretch)
         {
             var typeface = CreatePlatformTypeface(skTypeface, style, weight, stretch);
@@ -166,9 +177,9 @@ namespace Avalonia.Skia
                 return typeface;
             }
 
-            var designed = _skFontManager.MatchFamily(skTypeface.FamilyName, designedStyle);
+            var designed = _skFontManager.MatchFamilyStyle(typeface.FamilyName, designedStyle);
 
-            // SkiaSharp hands out the same wrapper for a native typeface it already wraps.
+            // NSkia hands out the same wrapper for a native typeface it already wraps.
             if (designed is null || ReferenceEquals(designed, skTypeface))
             {
                 return typeface;
@@ -188,14 +199,16 @@ namespace Avalonia.Skia
         /// <param name="style">The requested style.</param>
         /// <param name="weight">The requested weight.</param>
         /// <param name="stretch">The requested stretch.</param>
-        internal static SkiaTypeface CreatePlatformTypeface(SKTypeface skTypeface, FontStyle style, FontWeight weight,
+        internal static SkiaTypeface CreatePlatformTypeface(SkTypeface skTypeface, FontStyle style, FontWeight weight,
             FontStretch stretch)
         {
             SkiaTypeface.ReadTableDirectory(skTypeface, out _, out var hasFvar);
 
-            return CreatePlatformTypeface(skTypeface, skTypeface.FontStyle.Slant.ToAvalonia(),
-                (FontWeight)skTypeface.FontWeight, (FontStretch)skTypeface.FontWidth,
-                GetPlatformSimulations(skTypeface, hasFvar), style, weight, stretch);
+            var faceStyle = skTypeface.FontStyle;
+
+            return CreatePlatformTypeface(skTypeface, faceStyle.GetSlant().ToAvalonia(),
+                (FontWeight)faceStyle.GetWeight(), (FontStretch)faceStyle.GetWidth(),
+                GetPlatformSimulations(skTypeface, faceStyle, hasFvar), style, weight, stretch);
         }
 
         /// <param name="skTypeface">The typeface the platform matched.</param>
@@ -206,7 +219,7 @@ namespace Avalonia.Skia
         /// <param name="style">The requested style.</param>
         /// <param name="weight">The requested weight.</param>
         /// <param name="stretch">The requested stretch.</param>
-        internal static SkiaTypeface CreatePlatformTypeface(SKTypeface skTypeface, FontStyle faceStyle,
+        internal static SkiaTypeface CreatePlatformTypeface(SkTypeface skTypeface, FontStyle faceStyle,
             FontWeight faceWeight, FontStretch faceStretch, FontSimulations platformSimulations, FontStyle style,
             FontWeight weight, FontStretch stretch)
         {
@@ -219,8 +232,10 @@ namespace Avalonia.Skia
                 fontSimulations |= FontSimulations.Bold;
             }
 
-            // Any slanted face, italic or oblique, satisfies a slanted request.
-            if (style != FontStyle.Normal && faceStyle == FontStyle.Normal)
+            // Any slanted face, italic or oblique, satisfies a slanted request, and so does a face
+            // the platform already slanted.
+            if (style != FontStyle.Normal && faceStyle == FontStyle.Normal &&
+                (platformSimulations & FontSimulations.Oblique) == 0)
             {
                 fontSimulations |= FontSimulations.Oblique;
             }
@@ -249,8 +264,14 @@ namespace Avalonia.Skia
         /// typeface. It takes the slant from the face's traits, which can disagree with the OS/2
         /// table, such as Apple Chancery, designed italic without the italic bit, so the comparison
         /// would report a simulation that is not there.
+        /// <para>
+        /// A DirectWrite face reports the style it was designed with and flags the simulations
+        /// DirectWrite applies to it as synthetic, so those are taken as they are. The tables are
+        /// still compared for a face that reports the simulated style instead.
+        /// </para>
         /// </remarks>
-        private static FontSimulations GetPlatformSimulations(SKTypeface skTypeface, bool hasFvar)
+        private static FontSimulations GetPlatformSimulations(SkTypeface skTypeface, SkFontStyle faceStyle,
+            bool hasFvar)
         {
             if (OperatingSystem.IsMacOS() || OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst() ||
                 OperatingSystem.IsTvOS())
@@ -258,35 +279,47 @@ namespace Avalonia.Skia
                 return FontSimulations.None;
             }
 
-            var slant = skTypeface.FontStyle.Slant;
+            var syntheticSimulations = FontSimulations.None;
+
+            if (skTypeface.IsSyntheticBold)
+            {
+                syntheticSimulations |= FontSimulations.Bold;
+            }
+
+            if (skTypeface.IsSyntheticOblique)
+            {
+                syntheticSimulations |= FontSimulations.Oblique;
+            }
+
+            var slant = faceStyle.GetSlant();
             var hasSlantAxis = false;
 
             if (hasFvar)
             {
                 // A variable face is never reported as emboldened, so only a slant needs the tables.
-                if (slant == SKFontStyleSlant.Upright)
+                if (slant == SkFontStyle.Slant.Upright)
                 {
-                    return FontSimulations.None;
+                    return syntheticSimulations;
                 }
 
-                hasSlantAxis = skTypeface.TryGetTableData(FvarTable.Tag, out var fvar) && fvar is not null &&
+                hasSlantAxis = SkiaTypeface.TryGetTableData(skTypeface, FvarTable.Tag, out var fvar) &&
                                FvarTable.TryLoadAxisTags(fvar, out var axisTags) &&
                                (axisTags.Contains(s_slantAxisTag) || axisTags.Contains(s_italicAxisTag));
 
                 if (hasSlantAxis)
                 {
-                    return FontSimulations.None;
+                    return syntheticSimulations;
                 }
             }
 
-            if (!skTypeface.TryGetTableData(OS2Table.Tag, out var os2) || os2 is null ||
+            if (!SkiaTypeface.TryGetTableData(skTypeface, OS2Table.Tag, out var os2) ||
                 !OS2Table.TryLoad(os2, out var table))
             {
-                return FontSimulations.None;
+                return syntheticSimulations;
             }
 
-            return GetPlatformSimulations(skTypeface.FontWeight, slant, table.WeightClass, table.Selection,
-                hasFvar, hasSlantAxis);
+            return syntheticSimulations | GetPlatformSimulations(faceStyle.GetWeight(), slant, table.WeightClass,
+                table.Selection, hasFvar, hasSlantAxis);
         }
 
         private static readonly OpenTypeTag s_slantAxisTag = OpenTypeTag.Parse("slnt");
@@ -302,7 +335,7 @@ namespace Avalonia.Skia
         /// <param name="fsSelection">The fsSelection flags of the OS/2 table.</param>
         /// <param name="isVariable">Whether the font has an fvar table.</param>
         /// <param name="hasSlantAxis">Whether the fvar table declares a slnt or ital axis.</param>
-        internal static FontSimulations GetPlatformSimulations(int reportedWeight, SKFontStyleSlant reportedSlant,
+        internal static FontSimulations GetPlatformSimulations(int reportedWeight, SkFontStyle.Slant reportedSlant,
             int weightClass, OS2Table.FontSelectionFlags fsSelection, bool isVariable, bool hasSlantAxis)
         {
             // Some fonts store the weight class on the legacy 1-9 scale.
@@ -323,7 +356,7 @@ namespace Avalonia.Skia
 
             // A slant or italic axis makes the reported slant an instance too. Without one the
             // platform slants the face itself, as DirectWrite does for the oblique faces it lists.
-            if (reportedSlant != SKFontStyleSlant.Upright && !(isVariable && hasSlantAxis) &&
+            if (reportedSlant != SkFontStyle.Slant.Upright && !(isVariable && hasSlantAxis) &&
                 (fsSelection & (OS2Table.FontSelectionFlags.ITALIC | OS2Table.FontSelectionFlags.OBLIQUE)) == 0)
             {
                 platformSimulations |= FontSimulations.Oblique;
@@ -341,31 +374,39 @@ namespace Avalonia.Skia
         /// <param name="platformSimulations">The simulations the platform applied inside <paramref name="skTypeface"/>.</param>
         /// <param name="designedStyle">The style to request the face as designed with.</param>
         /// <returns><c>false</c> when the platform simulated nothing, so the typeface is the face as designed.</returns>
-        internal static bool TryGetDesignedFaceStyle(SKTypeface skTypeface, FontSimulations platformSimulations,
-            out SKFontStyle designedStyle)
+        internal static bool TryGetDesignedFaceStyle(SkTypeface skTypeface, FontSimulations platformSimulations,
+            out SkFontStyle designedStyle)
         {
             if (platformSimulations == FontSimulations.None)
             {
-                designedStyle = SKFontStyle.Normal;
+                designedStyle = SkFontStyle.Normal();
 
                 return false;
             }
 
+            var faceStyle = skTypeface.FontStyle;
             var weight = (platformSimulations & FontSimulations.Bold) != 0 ?
-                SKFontStyleWeight.Normal :
-                (SKFontStyleWeight)skTypeface.FontWeight;
+                (int)SkFontStyle.Weight.Normal :
+                faceStyle.GetWeight();
             var slant = (platformSimulations & FontSimulations.Oblique) != 0 ?
-                SKFontStyleSlant.Upright :
-                skTypeface.FontStyle.Slant;
+                SkFontStyle.Slant.Upright :
+                faceStyle.GetSlant();
 
-            designedStyle = new SKFontStyle(weight, (SKFontStyleWidth)skTypeface.FontWidth, slant);
+            designedStyle = new SkFontStyle(weight, faceStyle.GetWidth(), slant);
 
             return true;
         }
 
         public bool TryCreateGlyphTypeface(Stream stream, FontSimulations fontSimulations, [NotNullWhen(true)] out IPlatformTypeface? platformTypeface)
         {
-            var skTypeface = SKTypeface.FromStream(stream);
+            SkTypeface? skTypeface;
+
+            // The font data is copied into native memory and the stream is disposed.
+            using (stream)
+            using (var data = SkDataHelper.FromStream(stream))
+            {
+                skTypeface = SkFontMgr.Default.MakeFromData(data);
+            }
 
             if (skTypeface != null)
             {
@@ -383,18 +424,24 @@ namespace Avalonia.Skia
         {
             familyTypefaces = null;
 
-            var set = _skFontManager.GetFontStyles(familyName);
+            using var set = _skFontManager.MatchFamily(familyName);
 
-            if (set.Count == 0)
+            var count = set?.Count() ?? 0;
+
+            if (set is null || count == 0)
             {
                 return false;
             }
 
-            var typefaces = new List<Typeface>(set.Count);
+            var typefaces = new List<Typeface>(count);
 
-            foreach (var fontStyle in set)
+            for (var i = 0; i < count; i++)
             {
-                typefaces.Add(new Typeface(familyName, fontStyle.Slant.ToAvalonia(), (FontWeight)fontStyle.Weight, (FontStretch)fontStyle.Width));
+                var fontStyle = default(SkFontStyle);
+
+                set.GetStyle(i, ref fontStyle, null);
+
+                typefaces.Add(new Typeface(familyName, fontStyle.GetSlant().ToAvalonia(), (FontWeight)fontStyle.GetWeight(), (FontStretch)fontStyle.GetWidth()));
             }
 
             familyTypefaces = typefaces;

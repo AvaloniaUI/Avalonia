@@ -1,97 +1,74 @@
-﻿using System.Buffers;
-using System.Collections.Concurrent;
-using System.Collections.Generic;
-using SkiaSharp;
+﻿using System;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {
     /// <summary>
-    /// Cache for SKRoundRectCache.
+    /// Creates <see cref="SkRRect"/> values. <see cref="SkRRect"/> is a value type, so nothing is pooled and
+    /// returning a rounded rectangle does nothing.
     /// </summary>
-    internal class SKRoundRectCache : SKCacheBase<SKRoundRect, SKRoundRectCache>
+    internal class SKRoundRectCache
     {
         /// <summary>
-        /// Cache for points to use for setting the radii.
+        /// Shared instance.
         /// </summary>
-        private readonly ConcurrentBag<SKPoint[]> _radiiCache = new();
+        public static readonly SKRoundRectCache Shared = new();
 
         /// <summary>
-        /// Gets a cached SKRoundRect and sets it with the passed rectangle and Radii.
+        /// Gets an empty rounded rectangle.
         /// </summary>
-        /// <param name="rectangle">Rectangle size to set the cached rectangle to.</param>
+        public SkRRect Get() => default;
+
+        /// <summary>
+        /// Gets a rounded rectangle with the passed rectangle and radii.
+        /// </summary>
+        /// <param name="rectangle">Rectangle of the rounded rectangle.</param>
         /// <param name="roundedRect">Rounded rectangle to copy the radii from.</param>
         /// <returns>Configured rounded rectangle</returns>
-        public SKRoundRect GetAndSetRadii(in SKRect rectangle, in RoundedRect roundedRect)
+        public SkRRect GetAndSetRadii(in SkRect rectangle, in RoundedRect roundedRect)
         {
-            if (!Cache.TryTake(out var item))
-            {
-                item = new SKRoundRect();
-            }
-            
-            // Try and acquire a cached point array.
-            if (!_radiiCache.TryTake(out var skArray))
-            {
-                skArray = new SKPoint[4];
-            }
+            Span<SkPoint> radii = stackalloc SkPoint[4];
 
-            skArray[0].X = (float)roundedRect.RadiiTopLeft.X;
-            skArray[0].Y = (float)roundedRect.RadiiTopLeft.Y;
-            skArray[1].X = (float)roundedRect.RadiiTopRight.X;
-            skArray[1].Y = (float)roundedRect.RadiiTopRight.Y;
-            skArray[2].X = (float)roundedRect.RadiiBottomRight.X;
-            skArray[2].Y = (float)roundedRect.RadiiBottomRight.Y;
-            skArray[3].X = (float)roundedRect.RadiiBottomLeft.X;
-            skArray[3].Y = (float)roundedRect.RadiiBottomLeft.Y;
+            radii[0].X = (float)roundedRect.RadiiTopLeft.X;
+            radii[0].Y = (float)roundedRect.RadiiTopLeft.Y;
+            radii[1].X = (float)roundedRect.RadiiTopRight.X;
+            radii[1].Y = (float)roundedRect.RadiiTopRight.Y;
+            radii[2].X = (float)roundedRect.RadiiBottomRight.X;
+            radii[2].Y = (float)roundedRect.RadiiBottomRight.Y;
+            radii[3].X = (float)roundedRect.RadiiBottomLeft.X;
+            radii[3].Y = (float)roundedRect.RadiiBottomLeft.Y;
 
-            item.SetRectRadii(rectangle, skArray);
-
-            // Add the array back to the cache.
-            _radiiCache.Add(skArray);
-
-            return item;
+            return SkRRect.MakeRectRadii(rectangle, radii);
         }
 
         /// <summary>
-        /// Gets a cached SKRoundRect and sets it with the passed rectangle and Radii.
+        /// Gets a rounded rectangle with the passed rectangle and radii.
         /// </summary>
-        /// <param name="rectangle">Rectangle size to set the cached rectangle to.</param>
-        /// <param name="radii">point array of radii.</param>
+        /// <param name="rectangle">Rectangle of the rounded rectangle.</param>
+        /// <param name="radii">Radii of the upper-left, upper-right, lower-right and lower-left corners.</param>
         /// <returns>Configured rounded rectangle</returns>
-        public SKRoundRect GetAndSetRadii(in SKRect rectangle, in SKPoint[] radii)
-        {
-            if (!Cache.TryTake(out var item))
-            {
-                item = new SKRoundRect();
-            }
+        public SkRRect GetAndSetRadii(in SkRect rectangle, ReadOnlySpan<SkPoint> radii)
+            => SkRRect.MakeRectRadii(rectangle, radii);
 
-            item.SetRectRadii(rectangle, radii);
-
-            return item;
-        }
         /// <summary>
-        /// Returns a SKPaint and resets it for reuse later.
+        /// Returns a rounded rectangle. Does nothing.
         /// </summary>
-        /// <remarks>
-        /// Do not use the rect further.
-        /// Do not return the same rect multiple times as that will break the cache.
-        /// Uses SKRoundRect.SetEmpty(); for reuse later.
-        /// </remarks>
-        /// <param name="rect">Rectangle to reset</param>
-        public void ReturnReset(SKRoundRect rect)
+        public void Return(in SkRRect rect)
         {
-            rect.SetEmpty();
-            Cache.Add(rect);
         }
 
         /// <summary>
-        /// Clears and disposes all cached items.
+        /// Returns a rounded rectangle. Does nothing.
         /// </summary>
-        public new void Clear()
+        public void ReturnReset(in SkRRect rect)
         {
-            base.Clear();
+        }
 
-            // Clear out the cache of SKPoint arrays.
-            _radiiCache.Clear();
+        /// <summary>
+        /// Clears the cache. Does nothing.
+        /// </summary>
+        public void Clear()
+        {
         }
     }
 }

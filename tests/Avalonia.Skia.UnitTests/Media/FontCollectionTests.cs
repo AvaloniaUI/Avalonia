@@ -12,7 +12,7 @@ using Avalonia.Media.Fonts;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Platform;
 using Avalonia.UnitTests;
-using SkiaSharp;
+using Avalonia.NSkia;
 using Xunit;
 
 namespace Avalonia.Skia.UnitTests.Media
@@ -787,9 +787,11 @@ namespace Avalonia.Skia.UnitTests.Media
                 var unused = fontManager.LastFamilyMatch!;
 
                 Assert.NotSame(kept, unused);
-                Assert.Equal(IntPtr.Zero, unused.Handle);
+                // Typeface wrappers are shared per native typeface and release it when they are collected,
+                // so disposing the unused answer leaves the wrapper valid.
+                Assert.NotEqual(IntPtr.Zero, unused.RawHandle);
 
-                Assert.NotEqual(IntPtr.Zero, kept.Handle);
+                Assert.NotEqual(IntPtr.Zero, kept.RawHandle);
                 Assert.True(semiBold.CharacterToGlyphMap.TryGetGlyph('A', out _));
             }
         }
@@ -863,8 +865,9 @@ namespace Avalonia.Skia.UnitTests.Media
 
                 var source = ((SkiaTypeface)regular.PlatformTypeface).SKTypeface;
 
-                Assert.NotEqual(IntPtr.Zero, source.Handle);
-                Assert.True(source.ContainsGlyph('A'));
+                Assert.NotEqual(IntPtr.Zero, source.RawHandle);
+                using var font = new SkFont(source);
+                Assert.True(font.UnicharToGlyph('A') != 0);
             }
         }
 
@@ -1116,7 +1119,7 @@ namespace Avalonia.Skia.UnitTests.Media
         /// <summary>
         /// Font manager with one installed family, and optionally more single-face families for
         /// character fallback, backed by embedded fonts. Only the platform match itself is replaced:
-        /// the matched <see cref="SKTypeface"/> is wrapped the way <see cref="FontManagerImpl"/> wraps
+        /// the matched <see cref="SkTypeface"/> is wrapped the way <see cref="FontManagerImpl"/> wraps
         /// the typeface its platform matched.
         /// </summary>
         private sealed class InstalledFamilyFontManagerImpl : IFontManagerImpl
@@ -1160,7 +1163,7 @@ namespace Avalonia.Skia.UnitTests.Media
             public int CharacterMatches { get; private set; }
 
             /// <summary>The typeface the latest family match returned.</summary>
-            public SKTypeface? LastFamilyMatch { get; private set; }
+            public SkTypeface? LastFamilyMatch { get; private set; }
 
             private string FamilyName => _familyName ??= GetFamilyName(_regularUri);
 
@@ -1206,8 +1209,8 @@ namespace Avalonia.Skia.UnitTests.Media
 
                 // The weight and style the matched typeface reports, which differ from the design
                 // values of the font file when the platform simulated the face.
-                var faceWeight = (FontWeight)skTypeface.FontWeight;
-                var faceStyle = skTypeface.FontStyle.Slant.ToAvalonia();
+                var faceWeight = (FontWeight)skTypeface.FontStyle.GetWeight();
+                var faceStyle = skTypeface.FontStyle.GetSlant().ToAvalonia();
                 var platformSimulations = FontSimulations.None;
 
                 switch (_matching)
@@ -1234,7 +1237,7 @@ namespace Avalonia.Skia.UnitTests.Media
                 LastFamilyMatch = skTypeface;
 
                 platformTypeface = Wrap(FontManagerImpl.CreatePlatformTypeface(skTypeface, faceStyle, faceWeight,
-                    (FontStretch)skTypeface.FontWidth, platformSimulations, style, weight, stretch));
+                    (FontStretch)skTypeface.FontStyle.GetWidth(), platformSimulations, style, weight, stretch));
 
                 return true;
             }
@@ -1265,7 +1268,9 @@ namespace Avalonia.Skia.UnitTests.Media
                 {
                     var skTypeface = LoadTypeface(uri);
 
-                    if (skTypeface.ContainsGlyph(codepoint))
+                    using var font = new SkFont(skTypeface);
+
+                    if (font.UnicharToGlyph(codepoint) != 0)
                     {
                         platformTypeface = FontManagerImpl.CreatePlatformTypeface(skTypeface, fontStyle, fontWeight,
                             fontStretch);
@@ -1332,17 +1337,17 @@ namespace Avalonia.Skia.UnitTests.Media
             {
                 using var typeface = LoadTypeface(uri);
 
-                return typeface.FamilyName;
+                return SkiaTypeface.GetFamilyName(typeface);
             }
 
-            private static SKTypeface LoadTypeface(string uri)
+            private static SkTypeface LoadTypeface(string uri)
             {
                 var assetLoader = AvaloniaLocator.Current.GetRequiredService<IAssetLoader>();
 
                 using var stream = assetLoader.Open(new Uri(uri, UriKind.Absolute));
-                using var data = SKData.Create(stream);
+                using var data = SkDataHelper.FromStream(stream);
 
-                return SKTypeface.FromData(data) ??
+                return SkFontMgr.Default.MakeFromData(data) ??
                        throw new InvalidOperationException($"Could not load the test font {uri}.");
             }
         }

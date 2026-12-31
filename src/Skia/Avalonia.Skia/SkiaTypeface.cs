@@ -5,7 +5,7 @@ using Avalonia.Media;
 using Avalonia.Media.Fonts;
 using Avalonia.Media.Fonts.Tables;
 using Avalonia.Media.Fonts.Tables.Variation;
-using SkiaSharp;
+using Avalonia.NSkia;
 
 namespace Avalonia.Skia
 {
@@ -13,11 +13,16 @@ namespace Avalonia.Skia
     {
         private readonly FontSimulations _platformSimulations;
         private readonly bool _ownsTypeface;
+        private string? _familyName;
 
-        public SkiaTypeface(SKTypeface typeface, FontSimulations fontSimulations)
-            : this(typeface ?? throw new ArgumentNullException(nameof(typeface)), fontSimulations,
-                FontSimulations.None, typeface.FontStyle.Slant.ToAvalonia(), (FontWeight)typeface.FontWeight,
-                (FontStretch)typeface.FontWidth)
+        public SkiaTypeface(SkTypeface typeface, FontSimulations fontSimulations)
+            : this(typeface ?? throw new ArgumentNullException(nameof(typeface)), fontSimulations, typeface.FontStyle)
+        {
+        }
+
+        private SkiaTypeface(SkTypeface typeface, FontSimulations fontSimulations, SkFontStyle fontStyle)
+            : this(typeface, fontSimulations, FontSimulations.None, fontStyle.GetSlant().ToAvalonia(),
+                (FontWeight)fontStyle.GetWeight(), (FontStretch)fontStyle.GetWidth())
         {
         }
 
@@ -41,7 +46,7 @@ namespace Avalonia.Skia
         /// Whether the platform matched the typeface and may have applied a named instance of a
         /// variable font inside it.
         /// </param>
-        public SkiaTypeface(SKTypeface typeface, FontSimulations fontSimulations, FontSimulations platformSimulations,
+        public SkiaTypeface(SkTypeface typeface, FontSimulations fontSimulations, FontSimulations platformSimulations,
             FontStyle style, FontWeight weight, FontStretch stretch, bool ownsTypeface = true,
             bool mayBeNamedInstance = false)
         {
@@ -55,11 +60,11 @@ namespace Avalonia.Skia
             MayBeNamedInstance = mayBeNamedInstance;
         }
 
-        public SKTypeface SKTypeface { get; }
+        public SkTypeface SKTypeface { get; }
 
         public FontSimulations FontSimulations { get; }
 
-        public string FamilyName => SKTypeface.FamilyName;
+        public string FamilyName => _familyName ??= GetFamilyName(SKTypeface);
 
         public FontWeight Weight { get; }
 
@@ -74,9 +79,9 @@ namespace Avalonia.Skia
 
         public bool MayBeNamedInstance { get; }
 
-        public FontWeight InstanceWeight => (FontWeight)SKTypeface.FontWeight;
+        public FontWeight InstanceWeight => (FontWeight)SKTypeface.FontStyle.GetWeight();
 
-        public FontStretch InstanceStretch => (FontStretch)SKTypeface.FontWidth;
+        public FontStretch InstanceStretch => (FontStretch)SKTypeface.FontStyle.GetWidth();
 
         public bool TryGetNamedInstanceIndex(out int instanceIndex)
         {
@@ -91,7 +96,8 @@ namespace Avalonia.Skia
                 return false;
             }
 
-            using var stream = SKTypeface.OpenStream(out var ttcIndex);
+            var ttcIndex = 0;
+            using var stream = SKTypeface.OpenStream(ref ttcIndex);
 
             if (stream is null || ttcIndex >> 16 == 0)
             {
@@ -114,21 +120,21 @@ namespace Avalonia.Skia
 
             // Measured at one unit per pixel, unhinted, so the widths are the design advances of
             // the instance the platform draws.
-            using var font = new SKFont(SKTypeface, unitsPerEm)
+            using var font = new SkFont(SKTypeface, unitsPerEm)
             {
-                LinearMetrics = true, Subpixel = true, Hinting = SKFontHinting.None
+                LinearMetrics = true, Subpixel = true, Hinting = SkFontHinting.None
             };
 
-            font.GetGlyphWidths(glyphIndices, advances, Span<SKRect>.Empty);
+            font.GetWidths(glyphIndices, advances);
 
             return true;
         }
 
-        public SKFont CreateSKFont(float size)
+        public SkFont CreateSKFont(float size)
         {
             var appliedSimulations = FontSimulations & ~_platformSimulations;
 
-            return new(SKTypeface, size, skewX: (appliedSimulations & FontSimulations.Oblique) != 0 ? -0.3f : 0.0f)
+            return new(SKTypeface, size, 1.0f, (appliedSimulations & FontSimulations.Oblique) != 0 ? -0.3f : 0.0f)
             {
                 LinearMetrics = true,
                 Embolden = (appliedSimulations & FontSimulations.Bold) != 0
@@ -157,7 +163,7 @@ namespace Avalonia.Skia
         {
             table = default;
 
-            if (SKTypeface.TryGetTableData(tag, out var data))
+            if (TryGetTableData(SKTypeface, tag, out var data))
             {
                 table = data;
 
@@ -171,13 +177,11 @@ namespace Avalonia.Skia
         {
             try
             {
-                // SKStream.Read doesn't keep the stream alive across its native call in SkiaSharp 3.x. Without
-                // the using, the finalizer can destroy the native stream while it's still being read.
-                using var asset = SKTypeface.OpenStream();
-                var size = asset.Length;
-                var buffer = new byte[size];
+                var ttcIndex = 0;
+                using var asset = SKTypeface.OpenStream(ref ttcIndex)!;
+                var buffer = new byte[checked((int)asset.Length)];
 
-                asset.Read(buffer, size);
+                asset.Read(buffer);
 
                 stream = new MemoryStream(buffer);
 
@@ -200,7 +204,7 @@ namespace Avalonia.Skia
         /// A colour font face is simulated like any other face, since most such faces also have outline
         /// glyphs. Whether a simulation reaches its colour glyphs is up to the renderer that draws them.
         /// </remarks>
-        internal static bool IsColorFont(SKTypeface typeface)
+        internal static bool IsColorFont(SkTypeface typeface)
         {
             ReadTableDirectory(typeface, out var isColorFont, out _);
 
@@ -215,13 +219,21 @@ namespace Avalonia.Skia
         /// A face that is not an SFNT font, such as a Type 1 or bitmap font a fontconfig match can
         /// return, has no table directory and reports neither.
         /// </remarks>
-        internal static void ReadTableDirectory(SKTypeface typeface, out bool isColorFont, out bool hasFvar)
+        internal static void ReadTableDirectory(SkTypeface typeface, out bool isColorFont, out bool hasFvar)
         {
             isColorFont = false;
             hasFvar = false;
 
-            // GetTableTags throws for a face without a table directory.
-            if (!typeface.TryGetTableTags(out var tags))
+            var count = typeface.CountTables();
+
+            if (count <= 0)
+            {
+                return;
+            }
+
+            Span<uint> tags = count <= 64 ? stackalloc uint[count] : new uint[count];
+
+            if (typeface.ReadTableTags(tags) == 0)
             {
                 return;
             }
@@ -237,6 +249,42 @@ namespace Avalonia.Skia
                     hasFvar = true;
                 }
             }
+        }
+
+        /// <summary>
+        /// Gets the family name of a typeface.
+        /// </summary>
+        internal static string GetFamilyName(SkTypeface typeface)
+        {
+            using var name = new SkString();
+
+            typeface.GetFamilyName(name);
+
+            return name.CStr() ?? string.Empty;
+        }
+
+        /// <summary>
+        /// Copies a table of a typeface.
+        /// </summary>
+        /// <returns><c>false</c> when the typeface has no such table.</returns>
+        internal static unsafe bool TryGetTableData(SkTypeface typeface, uint tag, [NotNullWhen(true)] out byte[]? data)
+        {
+            var size = typeface.GetTableSize(tag);
+            var buffer = new byte[checked((int)size)];
+
+            fixed (byte* p = buffer)
+            {
+                if (typeface.GetTableData(tag, 0, size, (nint)p) == 0)
+                {
+                    data = null;
+
+                    return false;
+                }
+            }
+
+            data = buffer;
+
+            return true;
         }
 
         public void Dispose()

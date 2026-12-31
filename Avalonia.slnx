@@ -113,6 +113,7 @@
     <File Path="src/Shared/StringCompatibilityExtensions.cs" />
   </Folder>
   <Folder Name="/Skia/">
+    <Project Path="src/Skia/Avalonia.Skia.NSkia/Avalonia.Skia.NSkia.csproj" />
     <Project Path="src/Skia/Avalonia.Skia/Avalonia.Skia.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
@@ -149,6 +150,7 @@
     <Project Path="tests/Avalonia.Markup.UnitTests/Avalonia.Markup.UnitTests.csproj" />
     <Project Path="tests/Avalonia.Markup.Xaml.UnitTests/Avalonia.Markup.Xaml.UnitTests.csproj" />
     <Project Path="tests/Avalonia.RenderTests.WpfCompare/Avalonia.RenderTests.WpfCompare.csproj" />
+    <Project Path="tests/Avalonia.Skia.NSkia.UnitTests/Avalonia.Skia.NSkia.UnitTests.csproj" />
     <Project Path="tests/Avalonia.Skia.RenderTests/Avalonia.Skia.RenderTests.csproj" />
     <Project Path="tests/Avalonia.Skia.UnitTests/Avalonia.Skia.UnitTests.csproj" />
     <Project Path="tests/Avalonia.Themes.UnitTests/Avalonia.Themes.UnitTests.csproj" />
