@@ -32,6 +32,8 @@ internal partial class ServerCompositor
     
     void RT_OnContextDisposed()
     {
+        CancelGraphicsIdleTimer();
+        _graphicsIdleNotificationPending = _activeTargets.Count != 0;
         lock (_renderInterfaceFeaturesUserApiLock)
             _renderInterfaceFeatureCache = null;
     }

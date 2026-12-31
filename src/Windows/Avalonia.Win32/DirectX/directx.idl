@@ -237,6 +237,27 @@ interface IDXGIDevice : IDXGIObject
     HRESULT GetGPUThreadPriority([out, retval] INT* pPriority);
 }
 
+[uuid(77db970f-6276-48ba-ba28-070143b4392c)]
+interface IDXGIDevice1 : IDXGIDevice
+{
+    HRESULT SetMaximumFrameLatency([in] UINT MaxLatency);
+    HRESULT GetMaximumFrameLatency([out, retval] UINT* pMaxLatency);
+}
+
+[uuid(05008617-fbfd-4051-a790-144884b4f6a9)]
+interface IDXGIDevice2 : IDXGIDevice1
+{
+    HRESULT OfferResources([in] UINT NumResources, [in] IntPtr* ppResources, [in] UINT Priority);
+    HRESULT ReclaimResources([in] UINT NumResources, [in] IntPtr* ppResources, [out] BOOL* pDiscarded);
+    HRESULT EnqueueSetEvent([in] HANDLE hEvent);
+}
+
+[uuid(6007896c-3244-4afd-bf18-a6d3beda5023)]
+interface IDXGIDevice3 : IDXGIDevice2
+{
+    void Trim();
+}
+
 [uuid(ae02eedb-c735-4690-8d52-5a8dc20213aa)]
 interface IDXGIOutput : IDXGIObject
 {

@@ -1,12 +1,15 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Avalonia.Logging;
 using Avalonia.OpenGL;
 using Avalonia.OpenGL.Angle;
 using Avalonia.OpenGL.Egl;
 using Avalonia.Platform;
+using Avalonia.Win32.DirectX;
+using MicroCom.Runtime;
 
 namespace Avalonia.Win32.OpenGl.Angle;
 
@@ -36,25 +39,73 @@ internal sealed class D3D11AngleWin32PlatformGraphics : IPlatformGraphics, IPlat
 
     private static EglContext CreateContextForDisplay(AngleWin32EglDisplay display)
     {
-        var success = false;
+        IdleFeature? idle = null;
         try
         {
-            var context = display.CreateContext(new EglContextOptions
+            var features = new Dictionary<Type, Func<EglContext, object>>
+            {
+                [typeof(IGlPlatformSurfaceRenderTargetFactory)] = _ => new AngleD3DTextureFeature(),
+                [typeof(IGlContextExternalObjectsFeature)] = context => new AngleExternalObjectsFeature(context)
+            };
+            idle = IdleFeature.TryCreate(display);
+            if (idle != null)
+                features[typeof(IPlatformGraphicsContextIdleFeature)] = _ => idle;
+
+            return display.CreateContext(new EglContextOptions
             {
                 DisposeCallback = display.Dispose,
-                ExtraFeatures = new Dictionary<Type, Func<EglContext, object>>
-                {
-                    [typeof(IGlPlatformSurfaceRenderTargetFactory)] = _ => new AngleD3DTextureFeature(),
-                    [typeof(IGlContextExternalObjectsFeature)] = context => new AngleExternalObjectsFeature(context)
-                }
+                ExtraFeatures = features
             });
-            success = true;
-            return context;
         }
-        finally
+        catch
         {
-            if (!success)
-                display.Dispose();
+            // Only a successfully created context takes ownership of its features.
+            idle?.Dispose();
+            display.Dispose();
+            throw;
+        }
+    }
+
+    private sealed class IdleFeature(AngleWin32EglDisplay display, IDXGIDevice3 device)
+        : IPlatformGraphicsContextIdleFeature, IDisposable
+    {
+        private IDXGIDevice3? _device = device;
+
+        public static IdleFeature? TryCreate(AngleWin32EglDisplay display)
+        {
+            var egl = display.EglInterface;
+            if (!egl.IsQueryDisplayAttribExtAvailable || !egl.IsQueryDeviceAttribExtAvailable)
+                return null;
+
+            try
+            {
+                using var d3d = MicroComRuntime.CreateProxyOrNullFor<ID3D11Device>(
+                    display.GetDirect3DDevice(), ownsHandle: false);
+                return d3d == null ? null : new IdleFeature(display, d3d.QueryInterface<IDXGIDevice3>());
+            }
+            catch (Exception e) when (e is OpenGlException or COMException)
+            {
+                Logger.TryGet(LogEventLevel.Debug, "OpenGL")
+                    ?.Log(null, "ANGLE idle trimming is unavailable: {Error}", e);
+                return null;
+            }
+        }
+
+        public TimeSpan IdleTimeout => TimeSpan.FromSeconds(5);
+
+        public void OnAllTargetsIdle()
+        {
+            using var guard = display.Lock();
+            if (_device != null && !display.IsLost)
+                _device.Trim();
+        }
+
+        public void Dispose()
+        {
+            using var guard = display.Lock();
+            var current = _device;
+            _device = null;
+            current?.Dispose();
         }
     }
 

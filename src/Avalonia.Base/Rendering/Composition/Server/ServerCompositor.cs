@@ -30,6 +30,8 @@ namespace Avalonia.Rendering.Composition.Server
         public Stopwatch Clock { get; } = Stopwatch.StartNew();
         public TimeSpan ServerNow { get; private set; }
         private readonly List<ServerCompositionTarget> _activeTargets = new();
+        private bool _graphicsIdleNotificationPending;
+        private DispatcherTimer? _graphicsIdleTimer;
         internal BatchStreamObjectPool<object?> BatchObjectPool;
         internal BatchStreamMemoryPool BatchMemoryPool;
         public CompositorPools Pools { get; } = new();
@@ -263,7 +265,10 @@ namespace Avalonia.Rendering.Composition.Server
             try
             {
                 if (!RenderInterface.IsReady)
+                {
+                    CancelGraphicsIdleTimer();
                     return true;
+                }
                 RenderInterface.EnsureValidBackendContext();
                 ExecuteServerJobs(_receivedJobQueue);
 
@@ -284,7 +289,10 @@ namespace Avalonia.Rendering.Composition.Server
             
             // Request a tick if we have active animations or if there are recent batches
             if (Animations.NeedNextTick || _ticksSinceLastCommit < CommitGraceTicks)
+            {
+                CancelGraphicsIdleTimer();
                 return true;
+            }
             
             // Request a tick if we had unready targets in the last tick, to check if they are ready next time
             // But skip targets that are waiting for a render loop wakeup from the platform
@@ -292,13 +300,74 @@ namespace Avalonia.Rendering.Composition.Server
                 if (target.IsWaitingForReadyRenderTarget && !target.IsWaitingForRenderLoopWakeup)
                     return true;
             
-            // Otherwise there is no need to waste CPU cycles, tell the timer to pause
+            ScheduleGraphicsIdleNotification();
             return false;
+        }
+
+        private void ScheduleGraphicsIdleNotification()
+        {
+            if (!_graphicsIdleNotificationPending || _activeTargets.Count != 0 || _graphicsIdleTimer != null)
+                return;
+
+            if (RenderInterface.GpuContext is not { IsLost: false } context ||
+                context.TryGetFeature<IPlatformGraphicsContextIdleFeature>() is not { } idle)
+            {
+                _graphicsIdleNotificationPending = false;
+                return;
+            }
+
+            // Bind this deadline to its original device, not the context current when it expires.
+            var timer = new DispatcherTimer(idle.IdleTimeout, DispatcherPriority.Background, _dispatcher);
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                ThreadPool.QueueUserWorkItem(_ => TryNotifyGraphicsIdle(timer, idle));
+            };
+            _graphicsIdleTimer = timer;
+            timer.Start();
+        }
+
+        private void TryNotifyGraphicsIdle(DispatcherTimer timer, IPlatformGraphicsContextIdleFeature idle)
+        {
+            try
+            {
+                // Serialize with rendering without waking the shared render loop.
+                lock (_lock)
+                {
+                    if (_graphicsIdleTimer != timer)
+                        return;
+                    _graphicsIdleTimer = null;
+
+                    // Submissions don't take the render lock. Never hold the queue lock
+                    // across a driver call.
+                    lock (_batches)
+                    {
+                        if (_batches.Count != 0)
+                            return;
+                        _graphicsIdleNotificationPending = false;
+                    }
+
+                    idle.OnAllTargetsIdle();
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.TryGet(LogEventLevel.Error, LogArea.Visual)
+                    ?.Log(this, "Graphics idle notification failed: {Error}", e);
+            }
+        }
+
+        private void CancelGraphicsIdleTimer()
+        {
+            _graphicsIdleTimer?.Stop();
+            _graphicsIdleTimer = null;
         }
 
         public void AddCompositionTarget(ServerCompositionTarget target)
         {
+            CancelGraphicsIdleTimer();
             _activeTargets.Add(target);
+            _graphicsIdleNotificationPending = true;
         }
 
         public void RemoveCompositionTarget(ServerCompositionTarget target)
