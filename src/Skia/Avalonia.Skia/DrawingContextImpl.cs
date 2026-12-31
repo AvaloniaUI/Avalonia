@@ -771,7 +771,7 @@ namespace Avalonia.Skia
 
             _renderOptionsStack.Push(RenderOptions);
 
-            RenderOptions = RenderOptions.MergeWith(renderOptions);
+            RenderOptions = renderOptions.MergeWith(RenderOptions);
         }
 
         public void PushTextOptions(TextOptions textOptions)
@@ -780,7 +780,7 @@ namespace Avalonia.Skia
 
             _textOptionsStack.Push(TextOptions);
 
-            TextOptions = TextOptions.MergeWith(textOptions);
+            TextOptions = textOptions.MergeWith(TextOptions);
         }
 
         public void PopRenderOptions()
