@@ -262,6 +262,39 @@ namespace Avalonia.Controls.UnitTests.Automation
                 Assert.Null(child.GetParent());
             }
 
+            [Theory]
+            [InlineData(false)]
+            [InlineData(true)]
+            public void Parent_Restored_When_Control_Shown_Before_Children_Are_Read(bool readParentWhileHidden)
+            {
+                var border = new Border();
+                var parent = CreatePeer(new StackPanel { Children = { border } });
+                var target = CreatePeer(border);
+                Assert.Same(parent, target.GetParent());
+
+                border.IsVisible = false;
+                Assert.Empty(parent.GetChildren());
+
+                if (readParentWhileHidden)
+                    Assert.Null(target.GetParent());
+
+                border.IsVisible = true;
+                Assert.Same(parent, target.GetParent());
+            }
+
+            [Fact]
+            public void NonVisual_Child_Keeps_Parent_When_Hidden_And_Shown()
+            {
+                var border = new Border();
+                var child = CreatePeer(border);
+                var parent = new CustomParentPeer { Child = child };
+                Assert.Same(child, Assert.Single(parent.GetChildren()));
+
+                border.IsVisible = false;
+                border.IsVisible = true;
+                Assert.Same(parent, child.GetParent());
+            }
+
             private sealed class CustomParentPeer() : ControlAutomationPeer(new Border())
             {
                 public AutomationPeer? Child { get; set; }

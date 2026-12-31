@@ -348,6 +348,10 @@ namespace Avalonia.Automation.Peers
         {
             if (e.Property == Visual.IsVisibleProperty)
             {
+                // The parent is cleared if its children were read while this control was hidden: look it up again.
+                if (_parent is null)
+                    InvalidateParent();
+
                 var parent = GetVisualParent();
                 if (parent is Control c)
                     (GetOrCreate(c) as ControlAutomationPeer)?.InvalidateChildren();
