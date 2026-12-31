@@ -335,7 +335,7 @@ public sealed class HeadlessUnitTestSession : IDisposable, IAsyncDisposable
                 {
                 }
             }
-        }, TaskCreationOptions.DenyChildAttach);
+        }, TaskCreationOptions.LongRunning | TaskCreationOptions.DenyChildAttach);
 
         task.Start(TaskScheduler.Default);
         return tcs.Task.GetAwaiter().GetResult();
