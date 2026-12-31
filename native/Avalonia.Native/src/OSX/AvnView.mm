@@ -915,6 +915,16 @@ static bool KeyboardInputSourceComposes(NSString* sourceId)
 }
 
 - (void) doCommandBySelector:(SEL)selector{
+    // A command from a native control hosted in a NativeControlHost, passed up the responder
+    // chain because the control didn't handle it. Let it go on: WKWebView only re-sends a key
+    // it didn't handle (and so lets Cmd+C etc. reach the window) if the command comes out at
+    // the end of the chain.
+    if ([[self window] firstResponder] != self)
+    {
+        [super doCommandBySelector:selector];
+        return;
+    }
+
     // -keyDown: already raised a KeyDown for this event before handing it to the input
     // context, so nothing is left to do here. The method still has to be implemented:
     // falling back to NSResponder would perform the default action and emit a system beep.

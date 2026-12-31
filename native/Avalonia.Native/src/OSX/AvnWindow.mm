@@ -497,8 +497,60 @@
     return NO;
 }
 
+// In a Cocoa app Cmd+C, Cmd+V etc. reach a text view through the Edit menu, whose items send
+// copy:, paste:... to the first responder. Avalonia has no such menu, so a native control hosted
+// in a NativeControlHost never gets them. Do what that menu would do. AppKit only gets here
+// once the window's views and the main menu have passed on the key, so app menu items still win.
+- (BOOL)performStandardEditCommand:(NSEvent *)event
+{
+    auto responder = [self firstResponder];
+    if (![responder isKindOfClass:[NSView class]] || [responder isKindOfClass:[AvnView class]]
+        || ![(NSView*)responder isDescendantOf:[self contentView]])
+        return NO;
+
+    auto flags = [event modifierFlags] & NSEventModifierFlagDeviceIndependentFlagsMask & ~NSEventModifierFlagCapsLock;
+    // characters, not charactersIgnoringModifiers: with Cmd held, non-Latin layouts give the
+    // Latin letter here, which is what menu key equivalents match against too
+    auto key = [[event characters] lowercaseString];
+    SEL action = nil;
+    if (flags == NSEventModifierFlagCommand)
+    {
+        if ([key isEqualToString:@"x"]) action = @selector(cut:);
+        else if ([key isEqualToString:@"c"]) action = @selector(copy:);
+        else if ([key isEqualToString:@"v"]) action = @selector(paste:);
+        else if ([key isEqualToString:@"a"]) action = @selector(selectAll:);
+        else if ([key isEqualToString:@"z"]) action = @selector(undo:);
+    }
+    else if (flags == (NSEventModifierFlagCommand | NSEventModifierFlagShift) && [key isEqualToString:@"z"])
+        action = @selector(redo:);
+
+    if (action == nil)
+        return NO;
+
+    // The first responder that implements it, as the Edit menu would find it. Walked from this
+    // window rather than through NSApp, which goes by the key window.
+    NSResponder* target = responder;
+    while (target != nil && ![target respondsToSelector:action])
+        target = [target nextResponder];
+    if (target == nil)
+        return NO;
+
+    // Same check a menu item makes before it enables itself, e.g. no Copy without a selection
+    auto item = [[NSMenuItem alloc] initWithTitle:@"" action:action keyEquivalent:@""];
+    if ([target respondsToSelector:@selector(validateMenuItem:)] && ![(id)target validateMenuItem:item])
+        return NO;
+    if (![target respondsToSelector:@selector(validateMenuItem:)]
+        && [target respondsToSelector:@selector(validateUserInterfaceItem:)] && ![(id)target validateUserInterfaceItem:item])
+        return NO;
+
+    return [NSApp sendAction:action to:target from:self];
+}
+
 - (void)sendEvent:(NSEvent *_Nonnull)event
 {
+    if (event.type == NSEventTypeKeyDown && [self performStandardEditCommand:event])
+        return;
+
     if (event.type == NSEventTypeLeftMouseDown) {
         _isTitlebarSession = [self isPointInTitlebar:event.locationInWindow];
     }
