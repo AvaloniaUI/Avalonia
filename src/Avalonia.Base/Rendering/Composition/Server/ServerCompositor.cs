@@ -46,7 +46,7 @@ namespace Avalonia.Rendering.Composition.Server
         public ServerCompositorAnimations Animations { get; }
         public ReadbackIndices Readback { get; } = new();
         
-        private int _ticksSinceLastCommit;
+        private volatile int _ticksSinceLastCommit;
         private const int CommitGraceTicks = 10;
 
         public ServerCompositor(
@@ -73,7 +73,12 @@ namespace Avalonia.Rendering.Composition.Server
         {
             lock (_batches) 
                 _batches.Enqueue(batch);
-            _renderLoop.Wakeup();
+
+            // Only after a tick that took no batches, otherwise animations would run faster than the refresh rate.
+            if (_ticksSinceLastCommit > 0 && _renderLoop is DefaultRenderLoop loop)
+                loop.WakeupNow();
+            else
+                _renderLoop.Wakeup();
         }
 
         internal void UpdateServerTime() => ServerNow = Clock.Elapsed;

@@ -120,6 +120,15 @@ namespace Avalonia.Rendering
             }
         }
 
+        /// <summary>
+        /// Wakes up the loop without waiting for the next regular tick, if the timer supports it.
+        /// </summary>
+        internal void WakeupNow()
+        {
+            Wakeup();
+            (_timer as IRenderTimerWithTickNow)?.TickNow();
+        }
+
         private void TimerTick(TimeSpan time)
         {
             if (Interlocked.CompareExchange(ref _inTick, 1, 0) == 0)
