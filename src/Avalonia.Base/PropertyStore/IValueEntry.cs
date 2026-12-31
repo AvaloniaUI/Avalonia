@@ -52,8 +52,18 @@ namespace Avalonia.PropertyStore
         {
             if (entry.HasValue())
             {
-                value = entry is IValueEntry<T> typed ? typed.GetValue() : (T)entry.GetValue()!;
-                return true;
+                if (entry is IValueEntry<T> typed)
+                {
+                    value = typed.GetValue();
+                    return true;
+                }
+
+                var untyped = entry.GetValue();
+                if (!ReferenceEquals(untyped, AvaloniaProperty.UnsetValue))
+                {
+                    value = (T)untyped!;
+                    return true;
+                }
             }
 
             value = default!;
