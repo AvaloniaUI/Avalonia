@@ -20,6 +20,12 @@ namespace Avalonia.Controls
     public class VirtualizingStackPanel : VirtualizingPanel, IScrollSnapPointsInfo
     {
         /// <summary>
+        /// Defines the <see cref="Spacing"/> property.
+        /// </summary>
+        public static readonly StyledProperty<double> SpacingProperty =
+            StackPanel.SpacingProperty.AddOwner<VirtualizingStackPanel>();
+
+        /// <summary>
         /// Defines the <see cref="Orientation"/> property.
         /// </summary>
         public static readonly StyledProperty<Orientation> OrientationProperty =
@@ -89,6 +95,8 @@ namespace Avalonia.Controls
 
         static VirtualizingStackPanel()
         {
+            AffectsMeasure<VirtualizingStackPanel>(SpacingProperty);
+            AffectsArrange<VirtualizingStackPanel>(SpacingProperty);
             CacheLengthProperty.Changed.AddClassHandler<VirtualizingStackPanel>((x, e) => x.OnCacheLengthChanged(e));
         }
 
@@ -100,6 +108,15 @@ namespace Avalonia.Controls
 
             _bufferFactor = Math.Max(0, CacheLength);
             EffectiveViewportChanged += OnEffectiveViewportChanged;
+        }
+
+        /// <summary>
+        /// Gets or sets the size of the spacing to place between child controls.
+        /// </summary>
+        public double Spacing
+        {
+            get => GetValue(SpacingProperty);
+            set => SetValue(SpacingProperty, value);
         }
 
         /// <summary>
@@ -193,6 +210,7 @@ namespace Avalonia.Controls
                 return default;
 
             var orientation = Orientation;
+            var spacing = Spacing;
 
             // If we're bringing an item into view, ignore any layout passes until we receive a new
             // effective viewport.
@@ -206,6 +224,9 @@ namespace Avalonia.Controls
                 _realizedElements?.ValidateStartU(Orientation);
                 _realizedElements ??= new();
                 _measureElements ??= new();
+
+                _realizedElements.Spacing = spacing;
+                _measureElements.Spacing = spacing;
 
                 // We need to set the lastEstimatedElementSizeU before calling CalculateDesiredSize()
                 _ = EstimateElementSizeU();
@@ -251,6 +272,7 @@ namespace Avalonia.Controls
             try
             {
                 var orientation = Orientation;
+                var spacing = Spacing;
                 var u = _realizedElements!.StartU;
 
                 // Collection changes before the realized range make its exact position unstable
@@ -262,6 +284,11 @@ namespace Avalonia.Controls
 
                 for (var i = 0; i < _realizedElements.Count; ++i)
                 {
+                    // Spacing sits between consecutive realized items. The first realized
+                    // item already sits at StartU, which includes any spacing before it.
+                    if (i > 0)
+                        u += spacing;
+
                     var e = _realizedElements.Elements[i];
 
                     if (e is not null)
@@ -801,13 +828,14 @@ namespace Avalonia.Controls
 
         private Size CalculateDesiredSize(Orientation orientation, int itemCount, in MeasureViewport viewport)
         {
+            var spacing = Spacing;
             var sizeU = 0.0;
             var sizeV = viewport.measuredV;
 
             if (viewport.lastIndex >= 0)
             {
                 var remaining = itemCount - viewport.lastIndex - 1;
-                sizeU = viewport.realizedEndU + (remaining * _lastEstimatedElementSizeU);
+                sizeU = viewport.realizedEndU + (remaining * (spacing + _lastEstimatedElementSizeU));
             }
 
             return orientation == Orientation.Horizontal ? new(sizeU, sizeV) : new(sizeV, sizeU);
@@ -815,6 +843,7 @@ namespace Avalonia.Controls
 
         private Size EstimateDesiredSize(Orientation orientation, int itemCount)
         {
+            var spacing = Spacing;
             if (_scrollToIndex >= 0 && _scrollToElement is not null)
             {
                 // We have an element to scroll to, so we can estimate the desired size based on the
@@ -823,7 +852,7 @@ namespace Avalonia.Controls
                 var u = orientation == Orientation.Horizontal ?
                     _scrollToElement.Bounds.Right :
                     _scrollToElement.Bounds.Bottom;
-                var sizeU = u + (remaining * _lastEstimatedElementSizeU);
+                var sizeU = u + (remaining * (spacing + _lastEstimatedElementSizeU));
                 return orientation == Orientation.Horizontal ?
                     new(sizeU, DesiredSize.Height) :
                     new(DesiredSize.Width, sizeU);
@@ -888,6 +917,8 @@ namespace Avalonia.Controls
                 return;
             }
 
+            var spacing = Spacing;
+
             // If we have realised elements and a valid StartU then try to use this information to
             // get the anchor element.
             if (_realizedElements?.StartU is { } u && !double.IsNaN(u))
@@ -898,6 +929,11 @@ namespace Avalonia.Controls
                 {
                     if (_realizedElements.Elements[i] is not { } element)
                         continue;
+
+                    // Each realized element after the first starts one spacing after the
+                    // previous element ends. (A null element is skipped, its size is unknown.)
+                    if (i > 0)
+                        u += spacing;
 
                     var sizeU = orientation == Orientation.Horizontal ?
                         element.DesiredSize.Width :
@@ -920,9 +956,10 @@ namespace Avalonia.Controls
             var estimatedSize = EstimateElementSizeU();
 
             // Estimate the element at the start of the viewport.
-            var startIndex = Math.Min((int)(viewportStartU / estimatedSize), itemCount - 1);
+            // Each element occupies its estimated size plus one spacing.
+            var startIndex = Math.Min((int)(viewportStartU / (estimatedSize + spacing)), itemCount - 1);
             index = startIndex;
-            position = startIndex * estimatedSize;
+            position = startIndex * (estimatedSize + spacing);
         }
 
         private double GetOrEstimateElementU(int index)
@@ -935,6 +972,7 @@ namespace Avalonia.Controls
 
             // Estimate the element size.
             var estimatedSize = EstimateElementSizeU();
+            var spacing = Spacing;
 
             // If we have a valid StartU, use it to anchor estimates relative to the realized range.
             if (_realizedElements is { } realized && !double.IsNaN(realized.StartU))
@@ -961,11 +999,11 @@ namespace Avalonia.Controls
                         realizedSpan += double.IsNaN(sizeU) ? estimatedSize : sizeU;
                     }
 
-                    return realized.StartU + realizedSpan + ((index - last - 1) * estimatedSize);
+                    return realized.StartU + realizedSpan + ((index - last) * spacing) + ((index - last - 1) * estimatedSize);
                 }
             }
 
-            return index * estimatedSize;
+            return index * (estimatedSize + spacing);
         }
 
         private void RealizeElements(
@@ -973,6 +1011,7 @@ namespace Avalonia.Controls
             Size availableSize,
             ref MeasureViewport viewport)
         {
+            var spacing = Spacing;
             Debug.Assert(_measureElements is not null);
             Debug.Assert(_realizedElements is not null);
             Debug.Assert(items.Count > 0);
@@ -1012,6 +1051,13 @@ namespace Avalonia.Controls
                     u = viewportEnd - sizeU;
                     viewport.anchorU = u;
                 }
+                else if (index != viewport.anchorIndex)
+                {
+                    // Every element after the anchor starts one spacing after the
+                    // previous element ends. The anchor already sits at its final
+                    // position, spacing before it included.
+                    u += spacing;
+                }
 
                 _measureElements!.Add(index, e, u, sizeU);
                 viewport.measuredV = Math.Max(viewport.measuredV, sizeV);
@@ -1020,7 +1066,7 @@ namespace Avalonia.Controls
                 ++index;
                 _realizingIndex = -1;
                 _realizingElement = null;
-            } while (u < viewport.viewportUEnd && index < items.Count);
+            } while (u + spacing < viewport.viewportUEnd && index < items.Count);
 
             // Check if we reached the end of the collection
             _hasReachedEnd = index >= items.Count;
@@ -1043,6 +1089,8 @@ namespace Avalonia.Controls
                 e.Measure(availableSize);
                 var sizeU = horizontal ? e.DesiredSize.Width : e.DesiredSize.Height;
                 var sizeV = horizontal ? e.DesiredSize.Height : e.DesiredSize.Width;
+                // The element before the anchor ends one spacing before the anchor starts.
+                u -= spacing;
                 u -= sizeU;
 
                 _measureElements!.Add(index, e, u, sizeU);
@@ -1470,7 +1518,7 @@ namespace Avalonia.Controls
                     if (!AreHorizontalSnapPointsRegular)
                         throw new InvalidOperationException();
 
-                    snapPoint = firstRealizedChild.Bounds.Width;
+                    snapPoint = firstRealizedChild.Bounds.Width + Spacing;
                     switch (snapPointsAlignment)
                     {
                         case SnapPointsAlignment.Near:
@@ -1487,7 +1535,7 @@ namespace Avalonia.Controls
                 case Orientation.Vertical:
                     if (!AreVerticalSnapPointsRegular)
                         throw new InvalidOperationException();
-                    snapPoint = firstRealizedChild.Bounds.Height;
+                    snapPoint = firstRealizedChild.Bounds.Height + Spacing;
                     switch (snapPointsAlignment)
                     {
                         case SnapPointsAlignment.Near:
