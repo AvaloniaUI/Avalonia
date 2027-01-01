@@ -122,5 +122,14 @@ namespace Avalonia
         /// Disabling this can be useful in some scenarios like when running as a plugin inside an existing macOS application.
         /// </summary>
         public bool DisableAvaloniaAppDelegate { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether Option+key is prevented from triggering access keys (i.e. "_File").
+        /// By default, access keys take precedence, which prevents typing Option characters while a matching
+        /// access key exists, for example "@" (Option+L on a German layout) when a "_Label" is shown.
+        /// Set this to true to keep typing those characters instead. Access keys still work while the main menu is open.
+        /// The default value is false.
+        /// </summary>
+        public bool DisableOptionAccessKeys { get; set; }
     }
 }
