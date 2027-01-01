@@ -2349,12 +2349,15 @@ namespace Avalonia.Controls
             if (ShowGridLines && (_gridLinesRenderer == null))
             {
                 _gridLinesRenderer = new GridLinesRenderer();
+                // The renderer is only a visual child: make it inherit FlowDirection so it isn't mirrored on its own.
+                ((ISetInheritanceParent)_gridLinesRenderer).SetParent(this);
                 VisualChildren.Add(_gridLinesRenderer);
             }
 
             if ((!ShowGridLines) && (_gridLinesRenderer != null))
             {
                 VisualChildren.Remove(_gridLinesRenderer);
+                ((ISetInheritanceParent)_gridLinesRenderer).SetParent(null);
                 _gridLinesRenderer = null;
             }
 
