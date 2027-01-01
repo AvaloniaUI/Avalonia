@@ -483,6 +483,11 @@ namespace Avalonia.Layout
             {
                 InvalidateMeasure();
             }
+            else
+            {
+                // The control can be given the same rect again, but the child still needs a new one (#22970).
+                InvalidateArrange();
+            }
         }
 
         internal void RaiseEffectiveViewportChanged(EffectiveViewportChangedEventArgs e)
