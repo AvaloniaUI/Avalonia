@@ -31,5 +31,10 @@ internal enum VisualDirtyFlags
 
     CompositionProperties = Offset | Size | Visible | Opacity | ClipToBounds | Clip | OpacityMask | CacheMode
                             | Effect | BackdropEffect | RenderOptions | TextOptions | Transform,
-    All = CompositionProperties | Content | Children
+    All = CompositionProperties | Content | Children,
+
+    /// <summary>
+    /// The parts that hit testing depends on.
+    /// </summary>
+    HitTest = Offset | Size | Visible | ClipToBounds | Clip | Transform | Content | Children
 }

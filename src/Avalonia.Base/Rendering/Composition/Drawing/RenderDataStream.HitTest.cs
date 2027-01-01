@@ -9,6 +9,15 @@ namespace Avalonia.Rendering.Composition.Drawing;
 
 internal partial class RenderDataStream
 {
+    private Dictionary<IRenderDataGeometry, Geometry>? _clientGeometries;
+
+    /// <summary>
+    /// Makes the stream use the current shape of <paramref name="client"/> where it refers to
+    /// <paramref name="server"/>.
+    /// </summary>
+    public void SetClientGeometry(IRenderDataGeometry server, Geometry client)
+        => (_clientGeometries ??= new())[server] = client;
+
     internal struct HitTestScope
     {
         public bool SavedLive;

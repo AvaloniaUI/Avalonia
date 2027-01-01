@@ -58,8 +58,21 @@ namespace Avalonia.Rendering.Composition
         /// Connects an animation with the specified property of the object and starts the animation.
         /// </summary>
         public void StartAnimation(string propertyName, CompositionAnimation animation)
-            => StartAnimation(propertyName, animation, null);
-        
+            => StartTrackedAnimation(propertyName, animation, null);
+
+        /// <summary>
+        /// Whether an animation was ever started for a property other than the opacity. Only the render thread knows
+        /// the current value of an animated property, so the transform of this object can differ from its properties.
+        /// </summary>
+        internal bool HasTransformAnimations { get; private set; }
+
+        private void StartTrackedAnimation(string propertyName, CompositionAnimation animation,
+            ExpressionVariant? finalValue)
+        {
+            HasTransformAnimations |= propertyName != nameof(CompositionVisual.Opacity);
+            StartAnimation(propertyName, animation, finalValue);
+        }
+
         internal virtual void StartAnimation(string propertyName, CompositionAnimation animation, ExpressionVariant? finalValue)
         {
             throw new ArgumentException("Unknown property " + propertyName);
@@ -107,7 +120,7 @@ namespace Avalonia.Rendering.Composition
                 throw new ArgumentException("Animation Target can't be null");
             if (animation.Target == target)
             {
-                StartAnimation(animation.Target, animation, finalValue);
+                StartTrackedAnimation(animation.Target, animation, finalValue);
                 return true;
             }
             else

@@ -1,5 +1,6 @@
 ﻿using System;
 using Avalonia.Input.Raw;
+using Avalonia.Rendering.Composition;
 using Avalonia.VisualTree;
 
 namespace Avalonia.Input
@@ -81,9 +82,11 @@ namespace Avalonia.Input
                 else if (pointerDevice.TryGetPointer(args) is { } pointer &&
                     pointer.Type != PointerType.Touch && args.Type != RawPointerEventType.CancelCapture)
                 {
-                    var element = GetEffectivePointerOverElement(
-                        args.InputHitTestResult.firstEnabledAncestor,
-                        pointer.Captured);
+                    // The event targets the element on the screen, but pointer-over is displayed by the next frame
+                    var hit = args.Root.RootElement is { } root && GetRenderer(root) is { HasPendingFrame: true } renderer
+                        ? HitTestNextFrame(renderer, root, args.Position, enabledElementsOnly: false)
+                        : args.InputHitTestResult.firstEnabledAncestor;
+                    var element = GetEffectivePointerOverElement(hit, pointer.Captured);
 
                     SetPointerOver(pointer, args.Root, element, args.Timestamp, args.Position,
                         new PointerPointProperties(args.InputModifiers, args.Type.ToUpdateKind()),
@@ -106,9 +109,10 @@ namespace Avalonia.Input
 
                 if (dirtyRect.Contains(clientPoint))
                 {
-                    var element = GetEffectivePointerOverElement(
-                        rootElement.InputHitTest(clientPoint),
-                        pointer.Captured);
+                    var hit = GetRenderer(rootElement) is { } renderer
+                        ? HitTestNextFrame(renderer, rootElement, clientPoint, enabledElementsOnly: true)
+                        : rootElement.InputHitTest(clientPoint);
+                    var element = GetEffectivePointerOverElement(hit, pointer.Captured);
 
                     SetPointerOver(pointer, _inputRoot, element, 0, clientPoint, PointerPointProperties.None, KeyModifiers.None);
                 }
@@ -117,6 +121,25 @@ namespace Avalonia.Input
                     ClearPointerOver(pointer, _inputRoot, 0, clientPoint, PointerPointProperties.None, KeyModifiers.None);
                 }
             }
+        }
+
+        private static CompositingRenderer? GetRenderer(Visual root) =>
+            root.PresentationSource?.HitTester as CompositingRenderer;
+
+        /// <summary>
+        /// Finds the element at a point like the hit tests of the input system do, but in the frame that is rendered
+        /// next. Without <paramref name="enabledElementsOnly"/>, a disabled element is replaced by its first enabled
+        /// ancestor instead of being skipped, which is what raw input does.
+        /// </summary>
+        private static IInputElement? HitTestNextFrame(CompositingRenderer renderer, Visual root, Point p,
+            bool enabledElementsOnly)
+        {
+            var element = renderer.HitTestNextFrame(p, root, enabledElementsOnly
+                ? InputExtensions.IsHitTestVisible_EnabledOnly
+                : InputExtensions.IsHitTestVisible) as IInputElement;
+            while (element is { IsEffectivelyEnabled: false })
+                element = GetVisualParent(element);
+            return element;
         }
 
         private static IInputElement? GetEffectivePointerOverElement(IInputElement? hitTestElement, IInputElement? captured)

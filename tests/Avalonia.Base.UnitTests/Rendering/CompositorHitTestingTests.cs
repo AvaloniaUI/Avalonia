@@ -6,6 +6,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Rendering.Composition;
+using Avalonia.Threading;
 using Avalonia.UnitTests;
 using Xunit;
 
@@ -826,6 +827,53 @@ public class CompositorHitTestingTests : CompositorTestsBase
     }
 
     [Fact]
+    public void HitTest_Should_Find_New_Geometry_Before_It_Is_Rendered()
+    {
+        using (var s = new CompositorTestServices(new Size(200, 200)))
+        {
+            var control = new DrawingControl
+            {
+                Draw = context => context.DrawGeometry(Brushes.Red, null, new RectangleGeometry(new Rect(0, 0, 200, 200)))
+            };
+            s.TopLevel.Content = control;
+            s.AssertHitTest(new Point(100, 100), null, control);
+
+            // Commit a draw list with a new geometry, which the render thread doesn't get before the next tick
+            control.InvalidateVisual();
+            Dispatcher.UIThread.RunJobs(null, TestContext.Current.CancellationToken);
+
+            Assert.Equal(new[] { control }, s.Renderer.HitTest(new Point(100, 100), s.TopLevel, null));
+        }
+    }
+
+    [Fact]
+    public void HitTest_Should_Respect_New_Geometry_Clip_Before_It_Is_Rendered()
+    {
+        using (var s = new CompositorTestServices(new Size(200, 200)))
+        {
+            var clip = new Rect(0, 0, 200, 200);
+            var control = new DrawingControl
+            {
+                Draw = context =>
+                {
+                    using (context.PushGeometryClip(new RectangleGeometry(clip)))
+                        context.FillRectangle(Brushes.Red, new Rect(0, 0, 200, 200));
+                }
+            };
+            s.TopLevel.Content = control;
+            s.AssertHitTest(new Point(150, 150), null, control);
+
+            // Commit a draw list with a new clip, which the render thread doesn't get before the next tick
+            clip = new Rect(0, 0, 100, 100);
+            control.InvalidateVisual();
+            Dispatcher.UIThread.RunJobs(null, TestContext.Current.CancellationToken);
+
+            Assert.Empty(s.Renderer.HitTest(new Point(150, 150), s.TopLevel, null));
+            Assert.Equal(new[] { control }, s.Renderer.HitTest(new Point(50, 50), s.TopLevel, null));
+        }
+    }
+
+    [Fact]
     public void HitTest_Should_Accommodate_ICustomHitTest()
     {
         using (var s = new CompositorTestServices(new Size(300, 200)))
@@ -1513,5 +1561,12 @@ public class CompositorHitTestingTests : CompositorTestsBase
             s.AssertHitTest(new RectangleGeometry(new Rect(0, 0, 50, 50)), null,
                 new GeometryHitTestResult(line, IntersectionResult.Intersects));
         }
+    }
+
+    private class DrawingControl : Control
+    {
+        public Action<DrawingContext>? Draw { get; set; }
+
+        public override void Render(DrawingContext context) => Draw?.Invoke(context);
     }
 }
