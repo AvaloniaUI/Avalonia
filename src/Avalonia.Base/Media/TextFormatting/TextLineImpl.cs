@@ -575,12 +575,7 @@ namespace Avalonia.Media.TextFormatting
                     }
             }
 
-            if (characterIndex == nextCharacterHit.FirstCharacterIndex + nextCharacterHit.TrailingLength)
-            {
-                return characterHit;
-            }
-
-            return nextCharacterHit;
+            return ResolveCaretMovement(characterHit, nextCharacterHit);
         }
 
         /// <inheritdoc/>
@@ -893,7 +888,7 @@ namespace Avalonia.Media.TextFormatting
 
             if (characterHit.TrailingLength > 0 && characterHit.FirstCharacterIndex <= FirstTextSourceIndex)
             {
-                return new CharacterHit(FirstTextSourceIndex);
+                return ResolveCaretMovement(characterHit, new CharacterHit(FirstTextSourceIndex));
             }
 
             var characterIndex = characterHit.FirstCharacterIndex + characterHit.TrailingLength;
@@ -945,12 +940,30 @@ namespace Avalonia.Media.TextFormatting
                     }
             }
 
-            if (characterIndex == previousCharacterHit.FirstCharacterIndex + previousCharacterHit.TrailingLength)
+            return ResolveCaretMovement(characterHit, previousCharacterHit);
+        }
+
+        private CharacterHit ResolveCaretMovement(CharacterHit current, CharacterHit hit)
+        {
+            var from = current.FirstCharacterIndex + current.TrailingLength;
+            var to = hit.FirstCharacterIndex + hit.TrailingLength;
+
+            if (from == to)
             {
-                return characterHit;
+                return current;
             }
 
-            return previousCharacterHit;
+            if (NewLineLength > 0)
+            {
+                var end = FirstTextSourceIndex + Length - NewLineLength;
+
+                if (Math.Min(from, to) < end && Math.Max(from, to) > end)
+                {
+                    return new CharacterHit(end);
+                }
+            }
+
+            return hit;
         }
 
         private TextBounds GetTextRunBoundsRightToLeft(int firstRunIndex, int lastRunIndex, double endX,
