@@ -502,6 +502,7 @@ AvnKey VirtualKeyFromScanCode(uint16_t scanCode, NSEventModifierFlags modifierFl
     {
         const UniCharCount charCount = 4;
         UniChar chars[charCount];
+        modifierFlags &= ~NSEventModifierFlagOption; // Option enables special symbols & diacritics; we want the virtual key itself
         auto length = CharsFromScanCode(scanCode, modifierFlags, kUCKeyActionDown, chars, charCount);
         if (length > 0)
         {
