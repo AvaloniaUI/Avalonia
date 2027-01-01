@@ -144,7 +144,10 @@ namespace Avalonia.Native
                 .Bind<IPlatformLifetimeEventsImpl>().ToConstant(applicationPlatform)
                 .Bind<INativeApplicationCommands>().ToConstant(new MacOSNativeMenuCommands(_factory.CreateApplicationCommands()))
                 .Bind<IActivatableLifetime>().ToSingleton<MacOSActivatableLifetime>()
-                .Bind<IStorageProviderFactory>().ToConstant(new StorageProviderApi(_factory.CreateStorageProvider(), options.AppSandboxEnabled));
+                .Bind<IStorageProviderFactory>().ToConstant(new StorageProviderApi(
+                    _factory.CreateStorageProvider(),
+                    options.AppSandboxEnabled,
+                    !(macOpts.DisableNativeMenus || macOpts.DisableFilePickerEditMenu)));
 
             AvaloniaLocator.CurrentMutable.Bind<PlatformHotkeyConfiguration>().ToConstant(PlatformHotkeyConfiguration.Apple);
             AvaloniaLocator.CurrentMutable.Bind<KeyGestureFormatInfo>().ToConstant(KeyGestureFormatInfo.Apple);

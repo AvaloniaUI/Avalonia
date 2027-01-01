@@ -982,12 +982,14 @@ interface IAvnStorageProvider : IUnknown
      void SelectFolderDialog(IAvnTopLevel* parentTopLevel,
                              IAvnSystemDialogEvents* events,
                              bool allowMultiple,
+                             bool showEditMenu,
                              [const] char* title,
                              [const] char* initialPath);
 
      void OpenFileDialog(IAvnTopLevel* parentTopLevel,
                                  IAvnSystemDialogEvents* events,
                                  bool allowMultiple,
+                                 bool showEditMenu,
                                  [const] char* title,
                                  [const] char* initialDirectory,
                                  [const] char* initialFile,
@@ -995,6 +997,7 @@ interface IAvnStorageProvider : IUnknown
 
      void SaveFileDialog(IAvnTopLevel* parentTopLevel,
                                  IAvnSystemDialogEvents* events,
+                                 bool showEditMenu,
                                  [const] char* title,
                                  [const] char* initialDirectory,
                                  [const] char* initialFile,

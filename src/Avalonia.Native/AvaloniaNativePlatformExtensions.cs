@@ -113,6 +113,12 @@ namespace Avalonia
         public bool DisableNativeMenus { get; set; }
 
         /// <summary>
+        /// Prevents Avalonia from adding a temporary Edit menu while a native file or folder picker
+        /// has keyboard focus. The default is false. <see cref="DisableNativeMenus"/> also disables this menu.
+        /// </summary>
+        public bool DisableFilePickerEditMenu { get; set; }
+
+        /// <summary>
         /// Gets or sets a value indicating whether the native macOS should set [NSProcessInfo setProcessName] in runtime.
         /// </summary>
         public bool DisableSetProcessName { get; set; }
