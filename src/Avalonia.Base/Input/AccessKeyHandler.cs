@@ -236,7 +236,17 @@ namespace Avalonia.Input
                 MainMenu?.IsOpen != true)
                 return;
 
-            e.Handled = ProcessKey(e.KeySymbol, e.Source as IInputElement);
+            var key = e.KeySymbol;
+
+            // On macOS, Option+letter and Option+Shift+letter sequences input special symbols and
+            // diacritics, which end up in e.KeySymbol (e.g. Option+D => ∂). The original key character
+            // (e.g. d) is in AlternateKeyText.
+            //
+            // Don't use this when Control is pressed, though.
+            if ((e.KeyModifiers & (KeyModifiers.Alt | KeyModifiers.Control)) == KeyModifiers.Alt)
+                key = e.AlternateKeyText ?? key;
+
+            e.Handled = ProcessKey(key, e.Source as IInputElement);
         }
 
 
