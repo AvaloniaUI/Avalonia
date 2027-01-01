@@ -487,11 +487,10 @@ namespace Avalonia.Layout
 
                         var viewport = CalculateEffectiveViewport(l.Listener);
 
-                        if (viewport != l.Viewport)
-                        {
-                            l.Listener.RaiseEffectiveViewportChanged(new EffectiveViewportChangedEventArgs(viewport));
-                            l.Viewport = viewport;
-                        }
+                        var changed = viewport != l.Viewport;
+
+                        l.Listener.RaiseEffectiveViewportChanged(viewport, changed);
+                        l.Viewport = viewport;
                     }
                 }
                 finally
