@@ -31,6 +31,8 @@ internal class BindingExpression : UntypedBindingExpressionBase, IDescription, I
     private readonly UncommonFields? _uncommon;
     private int _updateTargetDepth;
     private bool _shouldUpdateOneTimeBindingTarget;
+    // The value being written to the source, or DoNothing when no write is in progress.
+    private object? _writingValue = BindingOperations.DoNothing;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="BindingExpression"/> class.
@@ -216,7 +218,11 @@ internal class BindingExpression : UntypedBindingExpressionBase, IDescription, I
 
                 // UpdateTarget must reapply the source value even if this expression already
                 // has it cached: a two-way target may contain an uncommitted local value.
-                var forceUpdate = _mode == BindingMode.OneWay || _updateTargetDepth > 0;
+                // So must a value which the source reports in place of the one being written to it:
+                // it can be the cached one, while the target still holds the written one (#18897).
+                var forceUpdate = _mode == BindingMode.OneWay ||
+                    _updateTargetDepth > 0 ||
+                    IsReplacingWrittenValue(value);
                 ConvertAndPublishValue(value, error, forceUpdate);
             }
             else if (IsDataValidationEnabled)
@@ -354,6 +360,9 @@ internal class BindingExpression : UntypedBindingExpressionBase, IDescription, I
         if (TypeUtilities.IdentityEquals(LeafNode!.Value, value, type) && ErrorType == BindingErrorType.None)
             return true;
 
+        var previousWritingValue = _writingValue;
+        _writingValue = value;
+
         try
         {
             return setter.WriteValueToSource(value, _nodes);
@@ -362,6 +371,16 @@ internal class BindingExpression : UntypedBindingExpressionBase, IDescription, I
         {
             return false;
         }
+        finally
+        {
+            _writingValue = previousWritingValue;
+        }
+    }
+
+    private bool IsReplacingWrittenValue(object? value)
+    {
+        return _writingValue != BindingOperations.DoNothing &&
+            !TypeUtilities.IdentityEquals(value, _writingValue, SourceType ?? typeof(object));
     }
 
     protected override bool ShouldLogError([NotNullWhen(true)] out AvaloniaObject? target)
