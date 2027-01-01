@@ -55,5 +55,15 @@ namespace Avalonia.LinuxFramebuffer
         /// If null, the preferred connector type ID will be used.
         /// </summary>
         public uint? ConnectorTypeId { get; set; }
+
+        /// <summary>
+        /// If true, the output is created without taking the display: the application renders, but nothing is presented
+        /// and whatever is on screen (e.g. a boot splash shown by another process) stays there until
+        /// <see cref="Avalonia.LinuxFramebuffer.Output.DrmOutput.CommitModeset(int)"/> is called. The application creates the
+        /// output itself and passes it to <c>StartLinuxDirect</c>, so that it can call it.
+        /// <see cref="EnableInitialBufferSwapping"/> is ignored.
+        /// Default: False
+        /// </summary>
+        public bool DeferModeset { get; set; }
     }
 }

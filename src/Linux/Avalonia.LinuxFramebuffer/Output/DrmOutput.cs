@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Avalonia.OpenGL;
 using Avalonia.OpenGL.Egl;
 using Avalonia.OpenGL.Surfaces;
@@ -115,6 +116,14 @@ namespace Avalonia.LinuxFramebuffer.Output
         [DllImport("libEGL.so.1")]
         static extern IntPtr eglGetProcAddress(string proc);
 
+        private const int EACCES = 13;
+
+        // DrmOutputOptions.DeferModeset: until the CRTC is set, each completed frame replaces _scanoutBuffer instead of
+        // being flipped. _modesetLock guards _scanoutBuffer and _modesetPending until _modesetDone is set.
+        private readonly object _modesetLock = new();
+        private volatile bool _modesetDone;
+        private bool _modesetPending;
+        private uint _connectorId;
         private drmModeModeInfo _mode;
         private IntPtr _gbmDevice;
         private EglDisplay _eglDisplay;
@@ -198,10 +207,15 @@ namespace Avalonia.LinuxFramebuffer.Output
             var mode = modeInfo.Mode;
             try
             {
-                var result = drmModeSetCrtc(_card.Fd, _crtcId, buffer.FramebufferId,
-                    0, 0, &connectorId, 1, &mode);
-                if (result != 0)
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "drmModeSetCrtc failed");
+                // With DeferModeset whoever owns the display (e.g. a boot splash) keeps it until CommitModeset
+                if (!_outputOptions.DeferModeset)
+                {
+                    var result = drmModeSetCrtc(_card.Fd, _crtcId, buffer.FramebufferId,
+                        0, 0, &connectorId, 1, &mode);
+                    if (result != 0)
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "drmModeSetCrtc failed");
+                    _modesetDone = true;
+                }
                 _scanoutBuffer = buffer;
             }
             catch
@@ -209,9 +223,10 @@ namespace Avalonia.LinuxFramebuffer.Output
                 buffer.Dispose();
                 throw;
             }
+            _connectorId = connectorId;
             _mode = mode;
 
-            if (_outputOptions.EnableInitialBufferSwapping)
+            if (_outputOptions.EnableInitialBufferSwapping && !_outputOptions.DeferModeset)
             {
                 //Go through two cycles of buffer swapping (there are render artifacts otherwise)
                 using var renderTarget = CreateGlRenderTarget();
@@ -227,8 +242,75 @@ namespace Avalonia.LinuxFramebuffer.Output
 
         }
 
+        /// <summary>
+        /// Takes the display when the output was created with <see cref="DrmOutputOptions.DeferModeset"/>: becomes DRM
+        /// master, waiting up to <paramref name="masterTimeoutMs"/> milliseconds for the current master to drop it, and
+        /// shows the last completed frame (a blank one if nothing has been rendered yet). Taking DRM master from another
+        /// process requires CAP_SYS_ADMIN. Can be called from any thread, and more than once: once the output is on screen
+        /// it returns true at once. If the display can't be taken now, the output tries again after each rendered frame.
+        /// </summary>
+        /// <param name="masterTimeoutMs">How long to wait for the current DRM master to drop it.</param>
+        /// <returns>True if the output is showing on screen.</returns>
+        public bool CommitModeset(int masterTimeoutMs = 500)
+        {
+            if (_modesetDone)
+                return true;
+
+            // Wait outside the lock, so that frames keep being rendered meanwhile. Waiting doesn't help without the
+            // permission (EACCES), but the CRTC is tried anyway: the output may already be DRM master.
+            var start = Environment.TickCount64;
+            while (drmSetMaster(_card.Fd) != 0 && Marshal.GetLastWin32Error() != EACCES
+                   && Environment.TickCount64 - start < masterTimeoutMs)
+                Thread.Sleep(5);
+
+            lock (_modesetLock)
+            {
+                if (_modesetDone || TrySetCrtc())
+                    return true;
+                _modesetPending = true;
+                return false;
+            }
+        }
+
+        // Called with _modesetLock held. Returns false if the output isn't DRM master.
+        private bool TrySetCrtc()
+        {
+            var connectorId = _connectorId;
+            var mode = _mode;
+            if (drmModeSetCrtc(_card.Fd, _crtcId, _scanoutBuffer!.FramebufferId, 0, 0, &connectorId, 1, &mode) != 0)
+            {
+                var error = Marshal.GetLastWin32Error();
+                if (error == EACCES)
+                    return false;
+                throw new Win32Exception(error, "drmModeSetCrtc failed");
+            }
+            _modesetPending = false;
+            _modesetDone = true;
+            return true;
+        }
+
+        // Before the deferred modeset, the frame just rendered replaces the one to show and the previous buffer goes back
+        // to GBM. Returns false once the CRTC is set, when frames are presented with page flips.
+        private bool KeepDeferredFrame(IRef<GbmEglSwapchain> swapchain)
+        {
+            lock (_modesetLock)
+            {
+                if (_modesetDone)
+                    return false;
+                var previous = _scanoutBuffer;
+                _scanoutBuffer = GbmEglSwapchain.LockFrontBuffer(swapchain);
+                previous?.Dispose();
+                if (_modesetPending && drmSetMaster(_card.Fd) == 0)
+                    TrySetCrtc();
+                return true;
+            }
+        }
+
         private void PageFlip(IRef<GbmEglSwapchain> swapchain)
         {
+            if (!_modesetDone && KeepDeferredFrame(swapchain))
+                return;
+
             var next = GbmEglSwapchain.LockFrontBuffer(swapchain);
             var handle = default(GCHandle);
             var submitted = false;

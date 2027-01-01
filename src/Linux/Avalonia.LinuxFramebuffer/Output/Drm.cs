@@ -210,6 +210,9 @@ namespace Avalonia.LinuxFramebuffer.Output
         [DllImport(libdrm, SetLastError = true)]
         public static extern int drmHandleEvent(int fd, DrmEventContext* context);
 
+        [DllImport(libdrm, SetLastError = true)]
+        public static extern int drmSetMaster(int fd);
+
         [DllImport(libgbm, SetLastError = true)]
         public static extern IntPtr gbm_create_device(int fd);
         
