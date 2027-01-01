@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Platform;
+using Avalonia.Threading;
 
 namespace Avalonia.FreeDesktop.AtSpi
 {
@@ -56,7 +58,38 @@ namespace Avalonia.FreeDesktop.AtSpi
                 EnsureChildren();
                 focusedNode = Server.TryGetAttachedNode(focused);
             }
+
+            if (focusedNode is null && focused is not null)
+            {
+                // The focused peer has no node yet (it's about to be added), defer the focus change.
+                Dispatcher.UIThread.Post(() => EmitPendingFocusChange(focused));
+                return;
+            }
+
             Server.EmitFocusChange(focusedNode);
+        }
+
+        private void EmitPendingFocusChange(AutomationPeer focused)
+        {
+            if (!IsAttached || !ReferenceEquals(RootProvider.GetFocus(), focused))
+                return;
+
+            var ancestors = new Stack<AutomationPeer>();
+            for (var peer = focused.GetParent(); peer is not null; peer = peer.GetParent())
+                ancestors.Push(peer);
+
+            // A node is only attached once its parent has built its children,
+            // so bring each ancestor's children up to date until the focused peer is attached.
+            while (ancestors.TryPop(out var ancestorPeer))
+            {
+                if (Server.TryGetAttachedNode(ancestorPeer) is not { } ancestor)
+                    continue;
+
+                ancestor.FlushChildrenUpdate();
+                ancestor.EnsureChildren();
+            }
+
+            Server.EmitFocusChange(Server.TryGetAttachedNode(focused));
         }
 
         private void OnWindowActivated()
