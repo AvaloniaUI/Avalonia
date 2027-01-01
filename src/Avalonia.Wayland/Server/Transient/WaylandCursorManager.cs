@@ -85,28 +85,15 @@ partial class WaylandCursorManager : IDisposable
         }
 
         var surface = _compositor.CreateSurface(null);
-        var wlBuffer =  WlBuffer.Import(this._display, null, buffer, true, null);
+        // wl_cursor_theme_destroy releases the theme's buffers.
+        var wlBuffer = WlBuffer.Import(_display, null, buffer, ownsHandle: false, listener: null);
         surface.Attach(wlBuffer, 0, 0);
         surface.Commit();
 
         _cursors[type] = new CursorEntry(surface, wlBuffer, (int)image->hotspot_x, (int)image->hotspot_y);
     }
 
-    /// <summary>
-    /// Gets the cursor surface and hotspot for the given cursor type.
-    /// Returns null for <see cref="StandardCursorType.None"/> or unknown cursors (hides cursor).
-    /// Falls back to Arrow if the specific cursor is not available.
-    /// </summary>
-    internal CursorEntry? GetCursor(StandardCursorType type)
-    {
-        if (type == StandardCursorType.None)
-            return null;
-
-        if (_cursors.TryGetValue(type, out var entry))
-            return entry ?? (type != StandardCursorType.Arrow ? GetCursor(StandardCursorType.Arrow) : null);
-
-        return GetCursor(StandardCursorType.Arrow);
-    }
+    internal CursorEntry? GetCursor(StandardCursorType type) => _cursors.GetValueOrDefault(type);
 
     public void Dispose()
     {
