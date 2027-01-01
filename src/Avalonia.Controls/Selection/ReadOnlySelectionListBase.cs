@@ -25,6 +25,8 @@ internal abstract class ReadOnlySelectionListBase<T> : IReadOnlyList<T?>, IList,
 
     public event NotifyCollectionChangedEventHandler? CollectionChanged;
 
+    public bool HasCollectionChangedHandlers => CollectionChanged is not null;
+
     public abstract IEnumerator<T?> GetEnumerator();
     public void RaiseCollectionReset() => CollectionChanged?.Invoke(this, EventArgsCache.ResetCollectionChanged);
 

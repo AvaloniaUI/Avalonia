@@ -32,6 +32,12 @@ namespace Avalonia.Controls.Selection
         void Clear();
     }
 
+    internal interface ISelectionModelCommit
+    {
+        event Action<ISelectionModel>? SelectionCommitted;
+        void CommitSelectionAfterRemoval();
+    }
+
     public static class SelectionModelExtensions
     {
         public static IDisposable BatchUpdate(this ISelectionModel model)
