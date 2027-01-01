@@ -282,22 +282,61 @@ namespace Avalonia.Base.UnitTests.Input
             Assert.Same(client, inputMethod.Client);
         }
 
+        [Fact]
+        public void TextInputMethodManager_Transforms_CursorRectangle_From_TextViewVisual_To_VisualRoot()
+        {
+            var target = new KeyboardDevice();
+            var textViewVisual = new Border
+            {
+                Width = 100,
+                Height = 30,
+                Margin = new Thickness(30, 15, 0, 0),
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
+            };
+            var focusedControl = new Border
+            {
+                Focusable = true,
+                Margin = new Thickness(40, 20, 0, 0),
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
+                Child = textViewVisual,
+            };
+
+            var inputMethod = new RecordingInputMethod();
+            var root = new TestRoot(focusedControl)
+            {
+                InputMethod = inputMethod,
+                ClientSize = new Size(300, 200),
+            };
+            root.LayoutManager.ExecuteInitialLayoutPass();
+
+            var cursorRect = new Rect(5, 2, 0, 16);
+            var client = new TestTextInputMethodClient(textViewVisual, cursorRect);
+            focusedControl.TextInputMethodClientRequested += (_, e) => e.Client = client;
+
+            target.SetFocusedElement(focusedControl, NavigationMethod.Unspecified, KeyModifiers.None);
+
+            Assert.Equal(new Rect(75, 37, 0, 16), inputMethod.CursorRect);
+        }
+
         private class RecordingInputMethod : ITextInputMethodImpl
         {
             public TextInputMethodClient? Client { get; private set; }
+            public Rect CursorRect { get; private set; }
             public void SetClient(TextInputMethodClient? client) => Client = client;
-            public void SetCursorRect(Rect rect) { }
+            public void SetCursorRect(Rect rect) => CursorRect = rect;
             public void SetOptions(TextInputOptions options) { }
             public void Reset() { }
         }
 
-        private class TestTextInputMethodClient(Visual textViewVisual) : TextInputMethodClient
+        private class TestTextInputMethodClient(Visual textViewVisual, Rect cursorRectangle = default) : TextInputMethodClient
         {
             public override Visual TextViewVisual => textViewVisual;
             public override bool SupportsPreedit => false;
             public override bool SupportsSurroundingText => false;
             public override string SurroundingText => "";
-            public override Rect CursorRectangle => default;
+            public override Rect CursorRectangle => cursorRectangle;
             public override TextSelection Selection { get; set; }
         }
     }

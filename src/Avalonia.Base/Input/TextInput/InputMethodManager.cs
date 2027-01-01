@@ -99,7 +99,7 @@ namespace Avalonia.Input.TextInput
         {
             if (_im == null || 
                 _client == null || 
-                _focusedElement is not Visual v || 
+                _client.TextViewVisual is not { } v || 
                 v.VisualRoot is not Visual root)
                 return;
 
