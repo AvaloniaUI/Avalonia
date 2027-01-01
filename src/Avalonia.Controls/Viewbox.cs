@@ -1,4 +1,5 @@
-﻿using Avalonia.Media;
+﻿using Avalonia.LogicalTree;
+using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Metadata;
 
@@ -122,6 +123,26 @@ namespace Avalonia.Controls
                     _containerVisual.TemplatedParent = templatedParent;
                 }
             }
+        }
+
+        /// <inheritdoc />
+        protected override void OnAttachedToLogicalTree(LogicalTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToLogicalTree(e);
+
+            // Replacing the template that contains this Viewbox clears the container's logical parent.
+            if (_containerVisual.Parent is null)
+                ((ISetLogicalParent)_containerVisual).SetParent(this);
+
+            // The container isn't in LogicalChildren, so it has to be notified explicitly.
+            ((ILogical)_containerVisual).NotifyAttachedToLogicalTree(e);
+        }
+
+        /// <inheritdoc />
+        protected override void OnDetachedFromLogicalTree(LogicalTreeAttachmentEventArgs e)
+        {
+            base.OnDetachedFromLogicalTree(e);
+            ((ILogical)_containerVisual).NotifyDetachedFromLogicalTree(e);
         }
 
         /// <inheritdoc />

@@ -330,6 +330,26 @@ namespace Avalonia.Controls.UnitTests
             Assert.Equal(0, host.Classes.ListenerCount);
         }
 
+        [Fact]
+        public void Viewbox_Can_Be_Readded_After_Its_Template_Is_Replaced()
+        {
+            using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+            var viewbox = new Viewbox();
+            var container = Assert.IsAssignableFrom<Control>(Assert.Single(viewbox.GetVisualChildren()));
+            var control = new TestTemplatedControl { Template = new FuncControlTemplate((_, _) => viewbox) };
+            var host = new Border();
+            var root = new TestRoot { Child = new StackPanel { Children = { control, host } } };
+            root.LayoutManager.ExecuteInitialLayoutPass();
+
+            control.Template = new FuncControlTemplate((_, _) => new Border());
+            root.LayoutManager.ExecuteLayoutPass();
+            host.Child = viewbox;
+
+            Assert.Same(viewbox, container.Parent);
+            Assert.True(((ILogical)container).IsAttachedToLogicalTree);
+        }
+
         private static Style CreateAncestorClassStyle()
         {
             return new Style(x => x.OfType<Border>().Class("host").Descendant().Is<Control>())
