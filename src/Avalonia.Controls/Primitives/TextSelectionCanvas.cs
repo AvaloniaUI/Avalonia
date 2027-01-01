@@ -155,7 +155,7 @@ namespace Avalonia.Controls.Primitives
                 var indicatorPosition = GetSearchPoint(_caretHandle);
                 var point = ToPresenter(indicatorPosition);
                 using var _ = BeginChange();
-                _presenter.MoveCaretToPoint(point);
+                _textBox.MoveCaretToPoint(point);
                 var caretIndex = _presenter.CaretIndex;
                 _textBox.SetCurrentValue(TextBox.CaretIndexProperty, caretIndex);
                 _textBox.SetCurrentValue(TextBox.SelectionStartProperty, caretIndex);
