@@ -1,5 +1,6 @@
 ﻿using System;
 using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Controls.UnitTests.Utils;
 using Avalonia.Data;
@@ -488,6 +489,37 @@ namespace Avalonia.Controls.UnitTests
                 // To check if handler was raised on the button, when it's detached, we need to pass it as a source manually.
                 window.RaiseEvent(CreateKeyDownEvent(Key.Enter, target));
                 Assert.Equal(2, raised);
+            }
+        }
+
+        [Fact]
+        public void Button_IsDefault_And_IsCancel_Work_In_Popup()
+        {
+            using (UnitTestApplication.Start(TestServices.StyledWindow))
+            {
+                var defaultRaised = 0;
+                var cancelRaised = 0;
+                var source = new Border();
+                var defaultButton = new Button { IsDefault = true };
+                var cancelButton = new Button { IsCancel = true };
+                var popup = new Popup
+                {
+                    Child = new StackPanel { Children = { source, defaultButton, cancelButton } }
+                };
+                var window = new Window { Content = popup };
+                window.Show();
+                popup.IsOpen = true;
+
+                Assert.IsType<PopupRoot>(popup.Host);
+
+                defaultButton.Click += (s, e) => ++defaultRaised;
+                cancelButton.Click += (s, e) => ++cancelRaised;
+
+                source.RaiseEvent(CreateKeyDownEvent(Key.Enter));
+                Assert.Equal(1, defaultRaised);
+
+                source.RaiseEvent(CreateKeyDownEvent(Key.Escape));
+                Assert.Equal(1, cancelRaised);
             }
         }
 

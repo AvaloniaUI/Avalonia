@@ -211,14 +211,14 @@ namespace Avalonia.Controls
 
             if (IsDefault)
             {
-                if (e.RootVisual is IInputElement inputElement)
+                if (GetKeyEventRoot(e.RootVisual) is { } inputElement)
                 {
                     ListenForDefault(inputElement);
                 }
             }
             if (IsCancel)
             {
-                if (e.RootVisual is IInputElement inputElement)
+                if (GetKeyEventRoot(e.RootVisual) is { } inputElement)
                 {
                     ListenForCancel(inputElement);
                 }
@@ -232,14 +232,14 @@ namespace Avalonia.Controls
 
             if (IsDefault)
             {
-                if (e.RootVisual is IInputElement inputElement)
+                if (GetKeyEventRoot(e.RootVisual) is { } inputElement)
                 {
                     StopListeningForDefault(inputElement);
                 }
             }
             if (IsCancel)
             {
-                if (e.RootVisual is IInputElement inputElement)
+                if (GetKeyEventRoot(e.RootVisual) is { } inputElement)
                 {
                     StopListeningForCancel(inputElement);
                 }
@@ -509,7 +509,7 @@ namespace Avalonia.Controls
             {
                 var isCancel = change.GetNewValue<bool>();
 
-                if (VisualRoot is IInputElement inputRoot)
+                if (GetKeyEventRoot(VisualRoot) is { } inputRoot)
                 {
                     if (isCancel)
                     {
@@ -525,7 +525,7 @@ namespace Avalonia.Controls
             {
                 var isDefault = change.GetNewValue<bool>();
 
-                if (VisualRoot is IInputElement inputRoot)
+                if (GetKeyEventRoot(VisualRoot) is { } inputRoot)
                 {
                     if (isDefault)
                     {
@@ -659,6 +659,13 @@ namespace Avalonia.Controls
         /// Starts listening for the Enter key when the button <see cref="IsDefault"/>.
         /// </summary>
         /// <param name="root">The input root.</param>
+        // Listen on the TopLevel rather than its TopLevelHost: the key event route from a PopupRoot
+        // goes to the popup's owner and never reaches the popup's own TopLevelHost.
+        private static IInputElement? GetKeyEventRoot(Visual? root)
+        {
+            return root is TopLevelHost host ? host.TopLevel : root as IInputElement;
+        }
+
         private void ListenForDefault(IInputElement root)
         {
             root.AddHandler(KeyDownEvent, RootDefaultKeyDown);
