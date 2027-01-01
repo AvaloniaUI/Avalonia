@@ -19,6 +19,8 @@ namespace Avalonia.Win32.OpenGl
         private readonly IntPtr _dc;
         private readonly int _pixelFormat;
         private readonly PixelFormatDescriptor _formatDescriptor;
+        private WglDxInteropExternalObjectsFeature? _externalObjects;
+        private bool _externalObjectsInitialized;
 
         public IntPtr Handle => _context;
 
@@ -46,10 +48,27 @@ namespace Avalonia.Win32.OpenGl
 
         public void Dispose()
         {
+            if (IsDisposed)
+                return;
+            if (_externalObjects != null)
+            {
+                try
+                {
+                    using (MakeCurrent())
+                        _externalObjects.Dispose();
+                }
+                catch
+                {
+                    // The context is likely lost, nothing to free
+                }
+
+                _externalObjects = null;
+            }
+
             wglDeleteContext(_context);
             WglGdiResourceManager.ReleaseDC(_hWnd, _dc);
             WglGdiResourceManager.DestroyWindow(_hWnd);
-            IsLost = true;
+            IsDisposed = true;
         }
 
         public GlVersion Version { get; }
@@ -60,14 +79,16 @@ namespace Avalonia.Win32.OpenGl
         private bool IsCurrent => wglGetCurrentContext() == _context && wglGetCurrentDC() == _dc;
         public IDisposable MakeCurrent()
         {
-            if (IsLost)
+            if (IsDisposed)
                 throw new PlatformGraphicsContextLostException();
             if(IsCurrent)
                 return Disposable.Empty;
             return new WglRestoreContext(_dc, _context, _lock);
         }
 
-        public bool IsLost { get; private set; }
+        internal bool IsDisposed { get; private set; }
+
+        public bool IsLost => IsDisposed || _externalObjects?.IsDeviceLost == true;
         public IDisposable EnsureCurrent() => MakeCurrent();
 
         internal IDisposable Lock()
@@ -103,6 +124,24 @@ namespace Avalonia.Win32.OpenGl
             return WglDisplay.CreateContext(versions, _sharedWith ?? this);
         }
 
-        public object? TryGetFeature(Type featureType) => null;
+        public object? TryGetFeature(Type featureType)
+        {
+            if (featureType == typeof(IGlContextExternalObjectsFeature))
+                return GetExternalObjectsFeature();
+            return null;
+        }
+
+        private WglDxInteropExternalObjectsFeature? GetExternalObjectsFeature()
+        {
+            lock (_lock)
+            {
+                if (_externalObjectsInitialized || IsDisposed)
+                    return _externalObjects;
+                _externalObjectsInitialized = true;
+                using (MakeCurrent())
+                    _externalObjects = WglDxInteropExternalObjectsFeature.TryCreate(this);
+                return _externalObjects;
+            }
+        }
     }
 }

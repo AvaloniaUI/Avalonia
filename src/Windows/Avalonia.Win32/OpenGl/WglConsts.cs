@@ -60,5 +60,7 @@ namespace Avalonia.Win32.OpenGl
         public const int WGL_TYPE_RGBA_ARB = 0x202B;
         public const int WGL_TYPE_COLORINDEX_ARB = 0x202C;
 
+        public const int WGL_ACCESS_READ_WRITE_NV = 0x0001;
+
     }
 }

@@ -15,6 +15,10 @@ namespace ControlCatalog.Pages;
 /// </summary>
 public partial class OpenGlInteropPage : ContentPage
 {
+    private static readonly GlVersion s_desktop = new(GlProfileType.OpenGL, 3, 3);
+    private static readonly GlVersion s_gles = new(GlProfileType.OpenGLES, 3, 0);
+    private static readonly GlVersion[]?[] s_profiles = [null, [s_desktop, s_gles], [s_gles, s_desktop]];
+
     private ICompositionGlContext? _context;
     private ICompositionGlTexture? _texture;
     private Task? _lastPresent;
@@ -52,7 +56,9 @@ public partial class OpenGlInteropPage : ContentPage
             return;
         var compositor = elementVisual.Compositor;
 
-        var context = await compositor.TryCreateCompatibleGlContextAsync();
+        var profiles = s_profiles[Math.Max(0, ProfileSelector.SelectedIndex)];
+        var context = await compositor.TryCreateCompatibleGlContextAsync(
+            profiles == null ? null : new CompositionGlContextOptions { GlProfiles = profiles });
         if (context == null)
         {
             Knobs.Info = "Compositor OpenGL interop is not available on this platform";
@@ -128,6 +134,14 @@ public partial class OpenGlInteropPage : ContentPage
     }
 
     private void OnViewportSizeChanged(object? sender, SizeChangedEventArgs e) => QueueUpdate();
+
+    private void ProfileSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!_attached)
+            return;
+        Cleanup();
+        Initialize();
+    }
 
     private void KnobsPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {

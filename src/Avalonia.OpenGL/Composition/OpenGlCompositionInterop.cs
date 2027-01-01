@@ -60,7 +60,7 @@ public static class OpenGlCompositionInterop
                 return new CompositionGlContext(compositor, context, interop, sharingFeature, null);
         }
 
-        if (AvaloniaLocator.Current.GetService<IPlatformGraphicsOpenGlContextFactory>() is not { } contextFactory)
+        if (AvaloniaLocator.Current.GetService<IPlatformGraphicsOpenGlContextFactory2>() is not { } contextFactory)
         {
             LogUnsupported("The current platform doesn't provide an OpenGL context factory");
             return null;
@@ -69,7 +69,13 @@ public static class OpenGlCompositionInterop
         IGlContext? ctx = null;
         try
         {
-            ctx = contextFactory.CreateContext(options?.GlProfiles);
+            ctx = contextFactory.TryCreateContext(options?.GlProfiles, interop.DeviceLuid);
+            if (ctx == null)
+            {
+                LogUnsupported("Unable to create an OpenGL context for the requested profiles on the compositor's GPU");
+                return null;
+            }
+
             if (ctx.TryGetFeature<IGlContextExternalObjectsFeature>(out var externalObjects)
                 && interop.SupportedImageHandleTypes.Contains(
                     KnownPlatformGraphicsExternalImageHandleTypes.D3D11TextureGlobalSharedHandle)

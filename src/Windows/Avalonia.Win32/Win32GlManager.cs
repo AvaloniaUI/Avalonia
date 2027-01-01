@@ -23,9 +23,9 @@ static class Win32GlManager
         {
             AvaloniaLocator.CurrentMutable.Bind<IPlatformGraphics>().ToConstant(gl);
         }
-        if (gl is IPlatformGraphicsOpenGlContextFactory openGlFactory)
+        if (gl is IPlatformGraphicsOpenGlContextFactory2 openGlFactory)
         {
-            AvaloniaLocator.CurrentMutable.Bind<IPlatformGraphicsOpenGlContextFactory>().ToConstant(openGlFactory);
+            AvaloniaLocator.CurrentMutable.Bind<IPlatformGraphicsOpenGlContextFactory2>().ToConstant(openGlFactory);
         }
 
         return gl;

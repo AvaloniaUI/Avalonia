@@ -6,5 +6,11 @@
     <Grid>
         <Control x:Name="Viewport" AttachedToVisualTree="ViewportAttachedToVisualTree" DetachedFromVisualTree="ViewportDetachedFromVisualTree"/>
         <openGl:GlPageKnobs x:Name="Knobs" PropertyChanged="KnobsPropertyChanged" />
+        <ComboBox x:Name="ProfileSelector" SelectedIndex="0" SelectionChanged="ProfileSelectionChanged"
+                  HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="20" MinWidth="300">
+            <ComboBoxItem>Default profile</ComboBoxItem>
+            <ComboBoxItem>Prefer desktop OpenGL</ComboBoxItem>
+            <ComboBoxItem>Prefer OpenGL ES</ComboBoxItem>
+        </ComboBox>
     </Grid>
 </ContentPage>

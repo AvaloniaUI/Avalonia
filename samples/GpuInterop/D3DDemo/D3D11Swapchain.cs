@@ -117,6 +117,9 @@ public class D3D11SwapchainImage : ISwapchainImage
                 // Ignore
             }
 
+        // The compositor holds its own reference to the texture, so there is no need to wait for it
+        if (_imported != null)
+            _ = _imported.DisposeAsync();
         _renderTargetView.Dispose();
         _mutex.Dispose();
         _texture.Dispose();
