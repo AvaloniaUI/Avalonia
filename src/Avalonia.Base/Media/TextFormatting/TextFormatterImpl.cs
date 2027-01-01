@@ -12,7 +12,15 @@ namespace Avalonia.Media.TextFormatting
     internal sealed class TextFormatterImpl : TextFormatter
     {
         private static readonly char[] s_empty = { ' ' };
-        private static readonly string s_defaultText = new string('a', TextRun.DefaultTextSourceLength);
+
+        /// <summary>
+        /// Stands in for each character of a run without text. It is neutral, so the run takes the
+        /// direction of its surroundings instead of affecting them.
+        /// </summary>
+        private const char ObjectReplacementCharacter = '\uFFFC';
+
+        private static readonly string s_defaultText =
+            new string(ObjectReplacementCharacter, TextRun.DefaultTextSourceLength);
 
         [ThreadStatic] private static BidiData? t_bidiData;
         [ThreadStatic] private static BidiAlgorithm? t_bidiAlgorithm;
@@ -371,7 +379,7 @@ namespace Avalonia.Media.TextFormatting
                     text = s_defaultText.AsSpan();
                 else
                 {
-                    text = new string('a', textRun.Length).AsSpan();
+                    text = new string(ObjectReplacementCharacter, textRun.Length).AsSpan();
                 }
 
                 bidiData.Append(text);
@@ -637,6 +645,11 @@ namespace Avalonia.Media.TextFormatting
                     processedRuns.Add(drawableRun);
 
                     levelIndex += drawableRun.Length;
+
+                    if (levelIndex < levels.Length)
+                    {
+                        runLevel = levels[levelIndex];
+                    }
 
                     continue;
                 }

@@ -170,6 +170,75 @@ namespace Avalonia.Skia.UnitTests.Media.TextFormatting
             }
         }
 
+        [Theory]
+        [InlineData("אב Hello.", ".")]
+        [InlineData("אב 'Hello'", "'")]
+        [InlineData("אב Hello ", " ")]
+        public void Should_Place_Trailing_Neutrals_At_The_End_Of_A_RightToLeft_Line(string text, string neutral)
+        {
+            using (Start())
+            {
+                var defaultProperties = new GenericTextRunProperties(Typeface.Default);
+                var textLine = FormatRightToLeft(new SimpleTextSource(text, defaultProperties), defaultProperties);
+
+                Assert.IsType<TextEndOfParagraph>(textLine.TextRuns[0]);
+                Assert.Equal(neutral, textLine.TextRuns[1].Text.ToString());
+                Assert.Equal("Hello", textLine.TextRuns[2].Text.ToString());
+            }
+        }
+
+        [Theory]
+        [InlineData("אבג", 1)]
+        [InlineData("Hello", 2)]
+        public void Should_Keep_Bidi_Level_Of_Text_After_Run_Without_Text(string text, int expectedLevel)
+        {
+            using (Start())
+            {
+                var defaultProperties = new GenericTextRunProperties(Typeface.Default);
+                var textSource = new ListTextSource(
+                    new CustomDrawableRun(new Size(30, 10), 10), new TextCharacters(text, defaultProperties));
+
+                var textLine = FormatRightToLeft(textSource, defaultProperties);
+
+                var textRun = Assert.Single(textLine.TextRuns.OfType<ShapedTextRun>());
+
+                Assert.Equal(text, textRun.Text.ToString());
+                Assert.Equal(expectedLevel, textRun.BidiLevel);
+
+                // The drawable run comes first, so it is at the right
+                Assert.IsType<CustomDrawableRun>(textLine.TextRuns[^1]);
+            }
+        }
+
+        [Fact]
+        public void Should_Detect_Alignment_From_Text_After_Run_Without_Text()
+        {
+            using (Start())
+            {
+                var defaultProperties = new GenericTextRunProperties(Typeface.Default);
+                var textSource = new ListTextSource(
+                    new CustomDrawableRun(new Size(30, 10), 10), new TextCharacters("אבג", defaultProperties));
+
+                var textLine = new TextFormatterImpl().FormatLine(textSource, 0, 500,
+                    new GenericTextParagraphProperties(FlowDirection.LeftToRight, TextAlignment.DetectFromContent, true,
+                        true, defaultProperties, TextWrapping.NoWrap, 0, 0, 0));
+
+                Assert.NotNull(textLine);
+                Assert.Equal(500 - textLine.WidthIncludingTrailingWhitespace, textLine.Start, 2);
+            }
+        }
+
+        private static TextLine FormatRightToLeft(ITextSource textSource, TextRunProperties defaultProperties)
+        {
+            var textLine = new TextFormatterImpl().FormatLine(textSource, 0, double.PositiveInfinity,
+                new GenericTextParagraphProperties(FlowDirection.RightToLeft, TextAlignment.Left, true, true,
+                    defaultProperties, TextWrapping.NoWrap, 0, 0, 0));
+
+            Assert.NotNull(textLine);
+
+            return textLine;
+        }
+
         [Fact]
         public void Should_Reset_Bidi_Levels_Of_Trailing_Whitespaces_After_TextWrapping()
         {
