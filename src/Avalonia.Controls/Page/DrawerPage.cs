@@ -28,6 +28,9 @@ namespace Avalonia.Controls
     [TemplatePart("PART_TopBar", typeof(Decorator))]
     [TemplatePart("PART_PaneButton", typeof(ToggleButton))]
     [TemplatePart("PART_CompactPaneToggle", typeof(ToggleButton))]
+    [TemplatePart("PART_CompactPaneIconPresenter", typeof(ContentPresenter))]
+    [TemplatePart("PART_PaneIconPresenter", typeof(ContentPresenter))]
+    [TemplatePart("PART_BottomPaneIconPresenter", typeof(ContentPresenter))]
     [TemplatePart("PART_Backdrop", typeof(Decorator))]
     [PseudoClasses(":placement-right", ":placement-top", ":placement-bottom", ":detail-is-navpage")]
     public class DrawerPage : Page
@@ -224,9 +227,14 @@ namespace Avalonia.Controls
         private SplitView? _splitView;
         private Decorator? _topBar;
         private ToggleButton? _paneButton;
+        private ToggleButton? _compactPaneToggle;
+        private ContentPresenter? _compactPaneIconPresenter;
+        private ContentPresenter? _paneIconPresenter;
+        private ContentPresenter? _bottomPaneIconPresenter;
         private Decorator? _backdrop;
         private Point _swipeStartPoint;
         private IDisposable? _navBarVisibleSub;
+        private IDisposable? _compactPaneToggleVisibleSub;
 
         private const double EdgeGestureWidth = 20;
         private bool _suppressDrawerEvents;
@@ -589,6 +597,10 @@ namespace Avalonia.Controls
 
             DetachBackdropPointerPressed();
 
+            SetDrawerIcon(_compactPaneIconPresenter, null);
+            SetDrawerIcon(_paneIconPresenter, null);
+            SetDrawerIcon(_bottomPaneIconPresenter, null);
+
             _contentPresenter = e.NameScope.Find<ContentPresenter>("PART_ContentPresenter");
             _drawerPresenter = e.NameScope.Find<ContentPresenter>("PART_DrawerPresenter");
             _drawerHeaderPresenter = e.NameScope.Find<ContentPresenter>("PART_DrawerHeader");
@@ -596,7 +608,15 @@ namespace Avalonia.Controls
             _splitView = e.NameScope.Find<SplitView>("PART_SplitView");
             _topBar = e.NameScope.Find<Decorator>("PART_TopBar");
             _paneButton = e.NameScope.Find<ToggleButton>("PART_PaneButton");
+            _compactPaneToggle = e.NameScope.Find<ToggleButton>("PART_CompactPaneToggle");
+            _compactPaneIconPresenter = e.NameScope.Find<ContentPresenter>("PART_CompactPaneIconPresenter");
+            _paneIconPresenter = e.NameScope.Find<ContentPresenter>("PART_PaneIconPresenter");
+            _bottomPaneIconPresenter = e.NameScope.Find<ContentPresenter>("PART_BottomPaneIconPresenter");
             _backdrop = e.NameScope.Find<Decorator>("PART_Backdrop");
+
+            _compactPaneToggleVisibleSub?.Dispose();
+            _compactPaneToggleVisibleSub = _compactPaneToggle?.GetObservable(IsVisibleProperty)
+                .Subscribe(new AnonymousObserver<bool>(_ => UpdateDrawerIconPresenters()));
 
             if (_backdrop != null)
             {
@@ -614,6 +634,7 @@ namespace Avalonia.Controls
             UpdatePanePlacement();
             UpdateBackdropState();
             UpdateContentSafeAreaPadding();
+            UpdateDrawerIconPresenters();
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -649,6 +670,7 @@ namespace Avalonia.Controls
             {
                 SyncCurrentPage();
                 UpdateBackdropState();
+                UpdateDrawerIconPresenters();
 
                 if (change.Property == IsOpenProperty)
                 {
@@ -689,6 +711,11 @@ namespace Avalonia.Controls
                 UpdateSwipeRecognizerAxes();
                 UpdatePanePlacement();
                 UpdateContentSafeAreaPadding();
+                UpdateDrawerIconPresenters();
+            }
+            else if (change.Property == DrawerIconProperty)
+            {
+                UpdateDrawerIconPresenters();
             }
             else if (change.Property == BackdropBrushProperty)
             {
@@ -952,6 +979,49 @@ namespace Avalonia.Controls
             bool drawerIsOverlay = IsOpen &&
                 (DisplayMode == SplitViewDisplayMode.Overlay || DisplayMode == SplitViewDisplayMode.CompactOverlay);
             return (drawerIsOverlay ? Drawer as Page : null) ?? Content as Page;
+        }
+
+        private void UpdateDrawerIconPresenters()
+        {
+            var icon = DrawerIcon;
+
+            if (icon is not Control)
+            {
+                // ClearValue would restore the template bindings before they receive the new icon.
+                SetDrawerIcon(_compactPaneIconPresenter, icon);
+                SetDrawerIcon(_paneIconPresenter, icon);
+                SetDrawerIcon(_bottomPaneIconPresenter, icon);
+                return;
+            }
+
+            var owner = GetDrawerIconOwner();
+
+            if (_compactPaneIconPresenter != owner)
+                SetDrawerIcon(_compactPaneIconPresenter, null);
+            if (_paneIconPresenter != owner)
+                SetDrawerIcon(_paneIconPresenter, null);
+            if (_bottomPaneIconPresenter != owner)
+                SetDrawerIcon(_bottomPaneIconPresenter, null);
+
+            SetDrawerIcon(owner, icon);
+        }
+
+        private ContentPresenter? GetDrawerIconOwner()
+        {
+            var barPresenter = DrawerPlacement == DrawerPlacement.Bottom ? _bottomPaneIconPresenter : _paneIconPresenter;
+            bool isCompact = DisplayMode == SplitViewDisplayMode.CompactOverlay ||
+                             DisplayMode == SplitViewDisplayMode.CompactInline;
+            bool paneToggleInView = (IsOpen || isCompact) && _compactPaneToggle?.IsVisible != false;
+
+            var preferredPaneIconPresenter = paneToggleInView ? _compactPaneIconPresenter ?? barPresenter : barPresenter;
+
+            return preferredPaneIconPresenter ?? _paneIconPresenter ?? _bottomPaneIconPresenter ?? _compactPaneIconPresenter;
+        }
+
+        private static void SetDrawerIcon(ContentPresenter? presenter, object? icon)
+        {
+            if (presenter != null)
+                presenter.Content = icon;
         }
 
         private void UpdatePanePlacement()

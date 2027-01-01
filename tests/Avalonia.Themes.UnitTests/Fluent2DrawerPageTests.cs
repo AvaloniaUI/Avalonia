@@ -2,14 +2,13 @@ using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Themes.Fluent2;
-using Avalonia.Themes.UnitTests.Utilities;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Xunit;
 
 namespace Avalonia.Themes.UnitTests;
 
-public class Fluent2DrawerPageTests() : ThemeTestBase(typeof(Fluent2Theme))
+public class Fluent2DrawerPageTests() : DrawerPageTests(typeof(Fluent2Theme))
 {
     [Theory]
     [InlineData(DrawerPlacement.Left, "PART_PaneButton")]
