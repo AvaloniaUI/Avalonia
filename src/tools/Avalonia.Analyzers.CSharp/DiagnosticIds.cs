@@ -5,6 +5,8 @@ public static class DiagnosticIds
     public const string OnPropertyChangedOverride = "AVA2001";
     public const string Bitmap = "AVA2002";
     public const string ApplicationLifetimeCast = "AVA2003";
+    public const string AvaloniaPropertyOverrideNotInStaticInitialization = "AVA2004";
+    public const string AvaloniaPropertyOverrideTypeArgumentMismatch = "AVA2005";
     // Avalonia property diagnostics.
     public const string AvaloniaPropertyAssociatedProperty = "AVP0001";
     public const string AvaloniaPropertyInappropriateAssignment = "AVP1000";
