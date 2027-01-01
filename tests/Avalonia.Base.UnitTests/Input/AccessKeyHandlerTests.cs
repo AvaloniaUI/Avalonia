@@ -594,5 +594,42 @@ namespace Avalonia.Base.UnitTests.Input
                 TimesOpenCalled++;
             }
         }
+
+        [Fact]
+        public void Should_Raise_AccessKey_For_AlternateKeyText_With_Alt()
+        {
+            using var app = UnitTestApplication.Start(TestServices.RealFocus);
+
+            var button = new Button();
+            var root = new TestRoot(button);
+            var target = new AccessKeyHandler();
+            var raised = 0;
+
+            KeyboardDevice.Instance?.SetFocusedElement(
+                button, NavigationMethod.Unspecified, KeyModifiers.None);
+
+            target.SetOwner(root);
+            target.Register("D", button);
+
+            button.AddHandler(AccessKeyHandler.AccessKeyEvent, (_, _) => ++raised);
+
+            KeyDown(root, Key.LeftAlt);
+
+            // On macOS, Option+D inputs ∂, but d can still be found in AlternateKeyText.
+            root.RaiseEvent(
+                new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.D,
+                    PhysicalKey = PhysicalKey.H,
+                    KeySymbol = "∂",
+                    KeyText = "∂",
+                    AlternateKeyText = "d",
+                    KeyModifiers = KeyModifiers.Alt,
+                    PlatformKeyInfo = new PlatformKeyInfo(KnownPlatformKeyInfoFormats.MacOS)
+                });
+
+            Assert.Equal(1, raised);
+        }
     }
 }
