@@ -1,5 +1,6 @@
 ﻿using System.Linq;
 using System.Text;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
@@ -1520,6 +1521,44 @@ namespace Avalonia.Controls.UnitTests
 
             Assert.NotNull(target.TextLayout);
             Assert.Empty(child.GetVisualChildren());
+        }
+
+        [Fact]
+        public void Automation_Name_Should_Not_Contain_Placeholders_Of_Embedded_Controls()
+        {
+            var target = new TextBlock
+            {
+                Inlines = new InlineCollection
+                {
+                    new Run("Read our "),
+                    new InlineUIContainer(new Button()),
+                    new Span { Inlines = { new Run(" and "), new InlineUIContainer(new Button()) } }
+                }
+            };
+
+            var name = ControlAutomationPeer.CreatePeerForElement(target).GetName();
+
+            Assert.Equal("Read our  and ", name);
+        }
+
+        [Fact]
+        public void Automation_Name_Should_Update_When_Content_Changes()
+        {
+            var run = new Run("Hello");
+            var target = new TextBlock { Inlines = new InlineCollection { run } };
+            var peer = ControlAutomationPeer.CreatePeerForElement(target);
+
+            Assert.Equal("Hello", peer.GetName());
+
+            run.Text = "Bye";
+            Assert.Equal("Bye", peer.GetName());
+
+            target.Inlines!.Add(new InlineUIContainer(new Button()));
+            target.Inlines.Add(new Run("!"));
+            Assert.Equal("Bye!", peer.GetName());
+
+            target.Text = "Plain";
+            Assert.Equal("Plain", peer.GetName());
         }
 
         private static Button CreateTemplatedChild() => new Button

@@ -670,6 +670,12 @@ namespace Avalonia.Controls
         }
 
         private bool _clearTextInternal;
+
+        /// <summary>
+        /// Gets a number that changes whenever the text or inlines may have changed.
+        /// </summary>
+        internal int ContentVersion { get; private set; }
+
         internal void ClearTextInternal()
         {
             _clearTextInternal = true;
@@ -734,6 +740,7 @@ namespace Avalonia.Controls
         /// </summary>
         protected void InvalidateTextLayout()
         {
+            ContentVersion++;
             _textRunCache?.Invalidate();
             _textRuns = null;
             DisposeTextLayout();
