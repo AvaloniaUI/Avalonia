@@ -2375,7 +2375,7 @@ namespace Avalonia.Controls
 
                 var textPosition = textLine.FirstTextSourceIndex + textLine.Length - textLine.NewLineLength;
 
-                _presenter.MoveCaretToTextPosition(textPosition, true);
+                _presenter.MoveCaretToTextPosition(textPosition, trailingEdge: textLine.NewLineLength == 0);
             }
         }
 
