@@ -1690,6 +1690,27 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Fact]
+        public void Resize_Grips_Should_Follow_CanResize_Changes()
+        {
+            using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+            var impl = MockWindowingPlatform.CreateWindowMock();
+            impl.Setup(x => x.NeedsManagedDecorations).Returns(true);
+            impl.Setup(x => x.RequestedDrawnDecorations).Returns(PlatformRequestedDrawnDecoration.ResizeGrips);
+
+            var window = new Window(impl.Object) { CanResize = false };
+            window.Show();
+
+            var grips = window.TopLevelHost.GetVisualChildren().OfType<ResizeGripLayer>().Single();
+            Assert.False(grips.IsVisible);
+
+            window.CanResize = true;
+            Assert.True(grips.IsVisible);
+
+            window.CanResize = false;
+            Assert.False(grips.IsVisible);
+        }
+
+        [Fact]
         public void WindowDecorationsTheme_Should_Apply_To_Decorations()
         {
             using var app = UnitTestApplication.Start(TestServices.StyledWindow);
