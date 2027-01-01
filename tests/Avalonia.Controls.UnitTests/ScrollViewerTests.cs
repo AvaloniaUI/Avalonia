@@ -366,6 +366,34 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Fact]
+        public void Hiding_Content_Should_Not_Leave_Content_Scrollable()
+        {
+            var content = new Border { Height = 100 };
+            var target = new ScrollViewer
+            {
+                Template = new FuncControlTemplate<ScrollViewer>(CreateTemplate),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalAlignment = VerticalAlignment.Top,
+                MaxHeight = 300,
+                Content = content,
+            };
+
+            var root = new TestRoot(target);
+            root.LayoutManager.ExecuteInitialLayoutPass();
+
+            Assert.Equal(100, target.Bounds.Height);
+            Assert.Equal(100, target.Extent.Height);
+
+            content.IsVisible = false;
+            root.LayoutManager.ExecuteLayoutPass();
+
+            // The ScrollViewer collapses to nothing, so there must be nothing to scroll and no Auto scrollbar.
+            Assert.Equal(0, target.Viewport.Height);
+            Assert.Equal(0, target.Extent.Height);
+            Assert.False(GetVerticalScrollBar(target).IsVisible);
+        }
+
+        [Fact]
         public void Scroll_Does_Not_Jump_When_Viewport_Becomes_Smaller_While_Dragging_ScrollBar_Thumb()
         {
             var content = new TestContent
@@ -768,10 +796,15 @@ namespace Avalonia.Controls.UnitTests
             };
         }
 
+        private static ScrollBar GetVerticalScrollBar(ScrollViewer target)
+        {
+            return Assert.IsType<ScrollBar>(
+                target.GetTemplateDescendants().FirstOrDefault(x => x.Name == "PART_VerticalScrollBar"));
+        }
+
         private Thumb GetVerticalThumb(ScrollViewer target)
         {
-            var scrollbar = Assert.IsType<ScrollBar>(
-                target.GetTemplateDescendants().FirstOrDefault(x => x.Name == "PART_VerticalScrollBar"));
+            var scrollbar = GetVerticalScrollBar(target);
             var track = Assert.IsType<Track>(
                 scrollbar.GetTemplateDescendants().FirstOrDefault(x => x.Name == "track"));
             return Assert.IsType<Thumb>(track.Thumb);
