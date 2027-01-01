@@ -17,7 +17,7 @@ namespace Avalonia.Controls.Chrome;
 /// and inserts them into its own visual tree.
 /// </summary>
 [PseudoClasses(pcNormal, pcMaximized, pcFullscreen, pcHasShadow, pcHasBorder, pcHasTitlebar,
-    pcHasMaximize, pcHasFullscreen, pcHasMinimize, pcHasClose, pcHasTitle)]
+    pcHasMaximize, pcHasFullscreen, pcHasMinimize, pcHasClose, pcHasTitle, pcExtended)]
 [TemplatePart(PART_CloseButton, typeof(Button))]
 [TemplatePart(PART_MinimizeButton, typeof(Button))]
 [TemplatePart(PART_MaximizeButton, typeof(Button))]
@@ -38,6 +38,7 @@ public class WindowDrawnDecorations : StyledElement
     internal const string pcHasMinimize = ":has-minimize";
     internal const string pcHasClose = ":has-close";
     internal const string pcHasTitle = ":has-title";
+    internal const string pcExtended = ":extended";
 
     // Template part names for caption buttons
     internal const string PART_CloseButton = "PART_CloseButton";
@@ -439,6 +440,8 @@ public class WindowDrawnDecorations : StyledElement
                     UpdateMaximizeButtonState();
                     UpdateFullScreenButtonState();
                 }),
+            window.GetObservable(Window.IsExtendedIntoWindowDecorationsProperty)
+                .Subscribe(isExtended => PseudoClasses.Set(pcExtended, isExtended)),
             window.GetObservable(Window.CanMinimizeProperty)
                 .Subscribe(_ => UpdateMinimizeButtonState()),
             window.GetObservable(Window.WindowStateProperty)

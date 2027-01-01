@@ -1904,6 +1904,27 @@ namespace Avalonia.Controls.UnitTests
                     decorations,
                     TitleBarDecorations.Title | TitleBarDecorations.MinimizeButton | TitleBarDecorations.CloseButton);
             }
+
+            [Fact]
+            public void Decorations_Should_Have_Extended_Class_While_Client_Area_Is_Extended()
+            {
+                using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+                var windowImpl = MockWindowingPlatform.CreateWindowMock();
+                windowImpl.Setup(x => x.NeedsManagedDecorations).Returns(true);
+                windowImpl.Setup(x => x.RequestedDrawnDecorations).Returns(PlatformRequestedDrawnDecoration.TitleBar);
+
+                var window = new Window(windowImpl.Object);
+                window.Show();
+
+                Assert.False(window.TopLevelHost.Decorations?.Classes.Contains(":extended"));
+
+                windowImpl.Object.ExtendClientAreaToDecorationsChanged?.Invoke(true);
+                Assert.True(window.TopLevelHost.Decorations?.Classes.Contains(":extended"));
+
+                windowImpl.Object.ExtendClientAreaToDecorationsChanged?.Invoke(false);
+                Assert.False(window.TopLevelHost.Decorations?.Classes.Contains(":extended"));
+            }
         }
 
         public class FullscreenPopoverTests : ScopedTestBase
