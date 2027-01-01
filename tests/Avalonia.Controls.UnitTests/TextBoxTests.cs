@@ -131,6 +131,68 @@ namespace Avalonia.Controls.UnitTests
                 TextBox.TextProperty.GetMetadata(typeof(TextBox)).DefaultBindingMode);
         }
 
+        [Theory]
+        [InlineData(FlowDirection.RightToLeft, "שלום עולם מה נשמע היום", 7, Key.Left, KeyModifiers.Control, 9)]
+        [InlineData(FlowDirection.RightToLeft, "שלום עולם מה נשמע היום", 7, Key.Right, KeyModifiers.Control, 5)]
+        [InlineData(FlowDirection.RightToLeft, "שלום עולם", 7, Key.Left, KeyModifiers.Control | KeyModifiers.Shift, 9)]
+        [InlineData(FlowDirection.RightToLeft, "שלום עולם", 7, Key.Right, KeyModifiers.Control | KeyModifiers.Shift, 5)]
+        [InlineData(FlowDirection.RightToLeft, "שלום עולם", 7, Key.Left, KeyModifiers.None, 8)]
+        [InlineData(FlowDirection.RightToLeft, "שלום עולם", 7, Key.Right, KeyModifiers.None, 6)]
+        [InlineData(FlowDirection.RightToLeft, "שלום", 0, Key.Right, KeyModifiers.Control, 0)]
+        [InlineData(FlowDirection.RightToLeft, "שלום", 4, Key.Left, KeyModifiers.Control, 4)]
+        [InlineData(FlowDirection.RightToLeft, "שלום\r\nעולם", 4, Key.Left, KeyModifiers.Control, 6)]
+        [InlineData(FlowDirection.RightToLeft, "שלום\r\nעולם", 6, Key.Right, KeyModifiers.Control, 4)]
+        [InlineData(FlowDirection.RightToLeft, "שלום Lumi עולם", 4, Key.Left, KeyModifiers.Control, 9)]
+        [InlineData(FlowDirection.LeftToRight, "hello world", 8, Key.Left, KeyModifiers.Control, 6)]
+        [InlineData(FlowDirection.LeftToRight, "hello world", 8, Key.Right, KeyModifiers.Control, 11)]
+        public void Horizontal_Arrows_Follow_FlowDirection(
+            FlowDirection flow, string text, int start, Key key, KeyModifiers modifiers, int expected)
+        {
+            using (UnitTestApplication.Start(Services))
+            {
+                var target = new TextBox
+                {
+                    Template = CreateTemplate(),
+                    FlowDirection = flow,
+                    AcceptsReturn = true,
+                    Text = text
+                };
+                target.ApplyTemplate();
+                target.Measure(Size.Infinity);
+                target.CaretIndex = start;
+
+                RaiseKeyEvent(target, key, modifiers);
+
+                Assert.Equal(expected, target.CaretIndex);
+                Assert.Equal(modifiers.HasFlag(KeyModifiers.Shift) ? start : expected, target.SelectionStart);
+                Assert.Equal(expected, target.SelectionEnd);
+            }
+        }
+
+        [Theory]
+        [InlineData(Key.Back, "עולם היום", 0)]
+        [InlineData(Key.Delete, "שלום היום", 5)]
+        public void RightToLeft_Word_Deletion_Keeps_Logical_Direction(Key key, string expected, int caret)
+        {
+            using (UnitTestApplication.Start(Services))
+            {
+                var target = new TextBox
+                {
+                    Template = CreateTemplate(),
+                    FlowDirection = FlowDirection.RightToLeft,
+                    Text = "שלום עולם היום"
+                };
+                target.ApplyTemplate();
+                target.Measure(Size.Infinity);
+                target.CaretIndex = 5;
+
+                RaiseKeyEvent(target, key, KeyModifiers.Control);
+
+                Assert.Equal(expected, target.Text);
+                Assert.Equal(caret, target.CaretIndex);
+            }
+        }
+
         [Fact]
         public void TextBox_Ignore_Word_Move_In_Password_Field()
         {
