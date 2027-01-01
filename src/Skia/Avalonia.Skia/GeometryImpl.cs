@@ -15,6 +15,7 @@ namespace Avalonia.Skia
         private readonly object _lock = new();
         private PathCache _pathCache;
         private SKPathMeasure? _cachedPathMeasure;
+        private double? _contourLength;
 
         private SKPathMeasure CachedPathMeasure => _cachedPathMeasure ??= new SKPathMeasure(StrokePath!);
 
@@ -29,7 +30,21 @@ namespace Avalonia.Skia
                 if (StrokePath is null)
                     return 0;
 
-                return CachedPathMeasure.Length;
+                if (_contourLength is null)
+                {
+                    using var pathMeasure = new SKPathMeasure(StrokePath);
+                    var length = 0d;
+
+                    do
+                    {
+                        length += pathMeasure.Length;
+                    }
+                    while (pathMeasure.NextContour());
+
+                    _contourLength = length;
+                }
+
+                return _contourLength.Value;
             }
         }
 
