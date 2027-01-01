@@ -3,6 +3,7 @@ using System.Reactive.Linq;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Platform;
 using Avalonia.UnitTests;
 using Xunit;
 
@@ -316,6 +317,56 @@ namespace Avalonia.Controls.UnitTests
             Assert.False(logicalScrollable.CanVerticallyScroll);
             target.CanVerticallyScroll = true;
             Assert.True(logicalScrollable.CanVerticallyScroll);
+        }
+
+        [Fact]
+        public void PointerWheel_Should_Use_ScrollSize_For_Logical_Scroller()
+        {
+            // Even when the platform asks for 5 lines per notch, a logical
+            // scroller must keep scrolling by its own ScrollSize (1 here):
+            // the platform wheel settings only apply to non-logical scrolling.
+            using var app = UnitTestApplication.Start(new TestServices(
+                platformSettings: new TestPlatformSettings()));
+
+            var scrollable = new TestScrollable
+            {
+                Extent = new Size(200, 200),
+                Viewport = new Size(100, 100),
+            };
+
+            var target = new ScrollContentPresenter
+            {
+                CanHorizontallyScroll = true,
+                CanVerticallyScroll = true,
+                Content = scrollable,
+            };
+
+            target.UpdateChild();
+            target.Measure(new Size(100, 100));
+            target.Arrange(new Rect(0, 0, 100, 100));
+
+            var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+            target.RaiseEvent(new PointerWheelEventArgs(
+                target,
+                pointer,
+                target,
+                new Point(50, 50),
+                0,
+                new PointerPointProperties(RawInputModifiers.None, PointerUpdateKind.Other),
+                KeyModifiers.None,
+                new Vector(0, -1))
+            {
+                RoutedEvent = InputElement.PointerWheelChangedEvent,
+            });
+
+            Assert.Equal(new Vector(0, 1), target.Offset);
+        }
+
+        private class TestPlatformSettings : DefaultPlatformSettings
+        {
+            public override int WheelScrollLines => 5;
+
+            public override int WheelScrollCharacters => 5;
         }
 
         private class TestScrollable : Control, ILogicalScrollable
