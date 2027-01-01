@@ -487,7 +487,10 @@ namespace Avalonia.Media.TextFormatting
         {
             var (x, y) = linePoint;
 
-            var isInside = x >= 0 && x <= textLine.Width && y >= 0 && y <= textLine.Height;
+            var contentLeft = _paragraphProperties.FlowDirection == FlowDirection.RightToLeft
+                ? textLine.WidthIncludingTrailingWhitespace - textLine.Width
+                : 0;
+            var isInside = x >= contentLeft && x <= contentLeft + textLine.Width && y >= 0 && y <= textLine.Height;
 
             var lastTrailingIndex = 0;
 
