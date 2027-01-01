@@ -4,6 +4,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.UnitTests;
 using Avalonia.VisualTree;
 using Xunit;
@@ -269,6 +270,72 @@ namespace Avalonia.Controls.UnitTests
             var newPresenter = Assert.IsType<ContentPresenter>(child.GetVisualParent());
             Assert.NotSame(oldPresenter, newPresenter);
             Assert.Same(root, child.GetVisualRoot());
+        }
+
+        [Fact]
+        public void Removed_Viewbox_Should_Not_Listen_To_Ancestor_Classes()
+        {
+            // Issue #23208
+            using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+            var host = new Border { Classes = { "host" }, Child = new Viewbox { Child = new Canvas() } };
+            var root = new TestRoot { Styles = { CreateAncestorClassStyle() }, Child = host };
+            root.LayoutManager.ExecuteInitialLayoutPass();
+
+            Assert.NotEqual(0, host.Classes.ListenerCount);
+
+            host.Child = null;
+
+            Assert.Equal(0, host.Classes.ListenerCount);
+        }
+
+        [Fact]
+        public void Viewbox_Container_Should_Be_Styled_Again_When_Viewbox_Is_Readded()
+        {
+            using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+            var viewbox = new Viewbox { Child = new Canvas() };
+            var container = Assert.IsAssignableFrom<Control>(Assert.Single(viewbox.GetVisualChildren()));
+            var host = new Border { Classes = { "host" }, Child = viewbox };
+            var root = new TestRoot { Styles = { CreateAncestorClassStyle() }, Child = host };
+            root.LayoutManager.ExecuteInitialLayoutPass();
+
+            Assert.Equal(0.5, container.Opacity);
+
+            host.Child = null;
+
+            Assert.Equal(1, container.Opacity);
+
+            host.Child = viewbox;
+            root.LayoutManager.ExecuteLayoutPass();
+
+            Assert.Equal(0.5, container.Opacity);
+        }
+
+        [Fact]
+        public void Viewbox_Container_Should_Be_Detached_From_Logical_Tree_When_Window_Is_Closed()
+        {
+            using var app = UnitTestApplication.Start(TestServices.StyledWindow);
+
+            var viewbox = new Viewbox { Child = new Canvas() };
+            var container = Assert.IsAssignableFrom<Control>(Assert.Single(viewbox.GetVisualChildren()));
+            var host = new Border { Classes = { "host" }, Child = viewbox };
+            var window = new Window { Styles = { CreateAncestorClassStyle() }, Content = host };
+            window.Show();
+            window.LayoutManager.ExecuteInitialLayoutPass();
+
+            window.Close();
+
+            Assert.False(((ILogical)container).IsAttachedToLogicalTree);
+            Assert.Equal(0, host.Classes.ListenerCount);
+        }
+
+        private static Style CreateAncestorClassStyle()
+        {
+            return new Style(x => x.OfType<Border>().Class("host").Descendant().Is<Control>())
+            {
+                Setters = { new Setter(Visual.OpacityProperty, 0.5) }
+            };
         }
 
         private class TestTemplatedControl : Avalonia.Controls.Primitives.TemplatedControl

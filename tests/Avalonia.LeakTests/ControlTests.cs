@@ -1170,6 +1170,51 @@ namespace Avalonia.LeakTests
             }
         }
 
+        [ReleaseFact]
+        public void Viewbox_Styled_By_Ancestor_Class_Is_Freed()
+        {
+            // Issue #23208
+            using (Start())
+            {
+                static WeakReference Run(Border host, Window window)
+                {
+                    var viewbox = new Viewbox { Child = new Canvas() };
+
+                    host.Child = viewbox;
+                    window.LayoutManager.ExecuteLayoutPass();
+
+                    host.Child = null;
+                    window.LayoutManager.ExecuteLayoutPass();
+
+                    return new WeakReference(viewbox);
+                }
+
+                var host = new Border { Classes = { "host" } };
+                var window = new Window
+                {
+                    Styles =
+                    {
+                        new Style(x => x.OfType<Border>().Class("host").Descendant().Is<Control>())
+                        {
+                            Setters = { new Setter(Visual.OpacityProperty, 0.5) }
+                        }
+                    },
+                    Content = host
+                };
+
+                window.Show();
+                window.LayoutManager.ExecuteInitialLayoutPass();
+
+                var weakViewbox = Run(host, window);
+
+                CollectGarbage();
+
+                Assert.False(weakViewbox.IsAlive);
+                GC.KeepAlive(host);
+                GC.KeepAlive(window);
+            }
+        }
+
         private static FuncControlTemplate CreateWindowTemplate()
         {
             return new FuncControlTemplate<Window>((parent, scope) =>
