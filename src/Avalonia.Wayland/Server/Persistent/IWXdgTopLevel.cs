@@ -69,7 +69,7 @@ internal interface IWXdgTopLevel : IWXdgShellSurface
     /// </summary>
     void DestroyDecoration();
     /// <summary>
-    /// Synchronously creates an xdg-foreign-v2 export of this toplevel; the returned
+    /// Synchronously creates an xdg-foreign export of this toplevel; the returned
     /// façade's HandleTask completes asynchronously when the compositor delivers the
     /// handle event. Returns null if the exporter global isn't bound or the toplevel
     /// isn't currently mapped. Generated proxy auto-wraps the result into Task&lt;...&gt;.

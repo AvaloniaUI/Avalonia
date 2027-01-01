@@ -113,7 +113,7 @@ internal partial class WindowImpl : WindowBaseImpl, IWindowImpl, IWaylandOptions
 
     private Func<Task<IStorageProvider?>>[] BuildStorageFactories() => new Func<Task<IStorageProvider?>>[]
     {
-        // Probe xdg-foreign-v2 export at factory-eval time. The DBus portal is only
+        // Probe xdg-foreign export at factory-eval time. The DBus portal is only
         // useful with a real wayland: parent_window — exposing the dialog as a
         // floating, unparented window is worse UX than a managed in-process picker.
         // If the probe fails (no exporter global, surface not mapped, or compositor

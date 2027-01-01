@@ -872,17 +872,17 @@ class WXdgTopLevel : WXdgShellSurface, IWXdgTopLevel
     }
 
     /// <summary>
-    /// Worker-thread: exports this toplevel via xdg-foreign-unstable-v2, returning a
+    /// Worker-thread: exports this toplevel via xdg-foreign, returning a
     /// handle object whose Task resolves once the  compositor has emitted the handle event.
     /// Returns <c>null</c> if the exporter  global is not bound on the current connection
     /// or this toplevel isn't currently mapped.
     /// </summary>
     public IWaylandXdgTopLevelExport? ExportToplevel()
     {
-        if (Globals?.XdgExporter is not { } exporter || WlSurface == null || _xdgTopLevel == null
-            || Connection == null)
+        if (Globals is null or { XdgExporterV2: null, XdgExporterV1: null }
+            || WlSurface == null || _xdgTopLevel == null)
             return null;
-        var export = new XdgToplevelExport(this, Worker, exporter, WlSurface, Connection.Queue);
+        var export = new XdgToplevelExport(this, Globals, WlSurface);
         _activeExports.Add(export);
         return export.GetUiThreadHandle();
     }
