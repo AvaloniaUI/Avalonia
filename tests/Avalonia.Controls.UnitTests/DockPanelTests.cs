@@ -101,6 +101,26 @@ namespace Avalonia.Controls.UnitTests
         }
 
         [Fact]
+        public void Should_Not_Add_Spacing_Before_Hidden_Last_Child()
+        {
+            var target = new DockPanel
+            {
+                HorizontalSpacing = 10,
+                VerticalSpacing = 10,
+                Children =
+                {
+                    new Border { Width = 50, Height = 50, [DockPanel.DockProperty] = Dock.Left },
+                    new Border { Width = 50, Height = 50, [DockPanel.DockProperty] = Dock.Top },
+                    new Border { IsVisible = false },
+                }
+            };
+
+            target.Measure(Size.Infinity);
+
+            Assert.Equal(new Size(110, 50), target.DesiredSize);
+        }
+
+        [Fact]
         public void Changing_Child_Dock_Invalidates_Measure()
         {
             Border child;
