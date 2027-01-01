@@ -3024,6 +3024,90 @@ namespace Avalonia.Controls.UnitTests
                 }.RegisterInNameScope(scope));
         }
 
+        [Fact]
+        public void PreeditText_On_Empty_TextBox_Toggles_Empty_PseudoClass_On_Initial_Template()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox
+            {
+                Template = CreateTemplate(),
+            };
+
+            var root = new TestRoot(textBox)
+            {
+                ClientSize = new Size(300, 200)
+            };
+            root.LayoutManager.ExecuteInitialLayoutPass();
+
+            Assert.Contains(":empty", textBox.Classes);
+
+            var query = new TextInputMethodClientRequestedEventArgs
+            {
+                RoutedEvent = InputElement.TextInputMethodClientRequestedEvent
+            };
+            textBox.RaiseEvent(query);
+
+            var client = Assert.IsAssignableFrom<TextInputMethodClient>(query.Client);
+
+            client.SetPreeditText("n", 1);
+            Assert.DoesNotContain(":empty", textBox.Classes);
+
+            client.SetPreeditText(null, null);
+            Assert.Contains(":empty", textBox.Classes);
+        }
+
+        [Fact]
+        public void PreeditText_Over_Selection_Preserves_Text_Until_Commit_And_Replaces_On_Commit()
+        {
+            using var _ = UnitTestApplication.Start(Services);
+
+            var textBox = new TextBox
+            {
+                Template = CreateTemplate(),
+                Text = "hello",
+                CaretIndex = 5,
+                SelectionStart = 0,
+                SelectionEnd = 5
+            };
+
+            var root = new TestRoot(textBox)
+            {
+                ClientSize = new Size(300, 200)
+            };
+            root.LayoutManager.ExecuteInitialLayoutPass();
+
+            Assert.Equal(0, textBox.SelectionStart);
+            Assert.Equal(5, textBox.SelectionEnd);
+
+            var presenter = textBox.FindDescendantOfType<TextPresenter>();
+            Assert.NotNull(presenter);
+
+            var query = new TextInputMethodClientRequestedEventArgs
+            {
+                RoutedEvent = InputElement.TextInputMethodClientRequestedEvent
+            };
+            textBox.RaiseEvent(query);
+
+            var client = Assert.IsAssignableFrom<TextInputMethodClient>(query.Client);
+
+            // Starting preedit must not wipe PreeditText or prematurely delete Text
+            client.SetPreeditText("ni", 2);
+            Assert.Equal("ni", presenter.PreeditText);
+            Assert.Equal("hello", textBox.Text);
+
+            // Canceling preedit keeps original text intact
+            client.SetPreeditText(null, null);
+            Assert.Null(presenter.PreeditText);
+            Assert.Equal("hello", textBox.Text);
+
+            // Committing replaces the selection atomically
+            client.SetPreeditText("ni", 2);
+            RaiseTextEvent(textBox, "你");
+            Assert.Equal("你", textBox.Text);
+            Assert.True(string.IsNullOrEmpty(presenter.PreeditText));
+        }
+
         private class TestContextMenu : ContextMenu
         {
             public TestContextMenu()

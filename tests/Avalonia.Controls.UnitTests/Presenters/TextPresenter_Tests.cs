@@ -184,5 +184,48 @@ namespace Avalonia.Controls.UnitTests.Presenters
                 Assert.True(arrangedCaret.Item1.X > initialCaret.Item1.X);
             }
         }
+
+        [Theory]
+        [InlineData(1, 5, 5)]
+        [InlineData(5, 1, 1)]
+        public void PreeditText_Should_Visually_Replace_Selection_And_Position_Caret(
+            int selectionStart, int selectionEnd, int caretIndex)
+        {
+            using (UnitTestApplication.Start(TestServices.MockPlatformRenderInterface))
+            {
+                var presenter = new TextPresenter
+                {
+                    Text = "abcdef",
+                    SelectionStart = selectionStart,
+                    SelectionEnd = selectionEnd,
+                    CaretIndex = caretIndex,
+                };
+
+                presenter.Measure(Size.Infinity);
+                presenter.Arrange(new Rect(default, presenter.DesiredSize));
+
+                presenter.PreeditText = "XY";
+                presenter.PreeditTextCursorPosition = 2;
+
+                presenter.Measure(Size.Infinity);
+                presenter.Arrange(new Rect(default, presenter.DesiredSize));
+
+                // "abcdef" with [1..5) replaced by "XY" -> "aXYf" (length 4)
+                Assert.Equal(4, presenter.TextLayout.TextLines[0].Length);
+
+                var expectedCaretX = presenter.TextLayout.HitTestTextPosition(1 + 2).Left;
+                Assert.Equal(expectedCaretX, presenter.CursorRectangle.X, precision: 2);
+
+                // Canceling preedit restores original text layout without mutating Text
+                presenter.PreeditText = null;
+                presenter.PreeditTextCursorPosition = null;
+
+                presenter.Measure(Size.Infinity);
+                presenter.Arrange(new Rect(default, presenter.DesiredSize));
+
+                Assert.Equal("abcdef", presenter.Text);
+                Assert.Equal(6, presenter.TextLayout.TextLines[0].Length);
+            }
+        }
     }
 }
