@@ -1,6 +1,10 @@
 ﻿using System;
 using System.Text;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -97,11 +101,150 @@ namespace Avalonia.X11
             _currentSmcConn = smcConn;
             _currentIceConn = SMLib.SmcGetIceConnection(smcConn);
 
+            SetSessionManagerProperties(smcConn);
+
             Task.Run(() =>
             {
                 var token = _cancellationTokenSource.Token;
                 while (!token.IsCancellationRequested) HandleRequests();
             }, _cancellationTokenSource.Token);
+        }
+
+        private void SetSessionManagerProperties(IntPtr smcConn)
+        {
+            var program = GetProgramName();
+            var processId = Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
+            var commandLine = GetCommandLine();
+            var allocations = new List<IntPtr>(64);
+
+            try
+            {
+                fixed (byte* pProgram = "Program\0"u8,
+                       pUserId = "UserID\0"u8,
+                       pProcessId = "ProcessID\0"u8,
+                       pRestartCommand = "RestartCommand\0"u8,
+                       pCloneCommand = "CloneCommand\0"u8,
+                       pRestartStyleHint = "RestartStyleHint\0"u8,
+                       pCard8 = "CARD8\0"u8,
+                       pArray8 = "ARRAY8\0"u8,
+                       pListOfArray8 = "LISTofARRAY8\0"u8)
+                {
+                    var props = new (IntPtr Name, IntPtr Type, byte[][] Values)[]
+                    {
+                        ((IntPtr)pProgram, (IntPtr)pArray8, [Encoding.UTF8.GetBytes(program)]),
+                        ((IntPtr)pUserId, (IntPtr)pArray8, [Encoding.UTF8.GetBytes(Environment.UserName)]),
+                        ((IntPtr)pProcessId, (IntPtr)pArray8, [Encoding.ASCII.GetBytes(processId)]),
+                        ((IntPtr)pRestartCommand, (IntPtr)pListOfArray8, commandLine),
+                        ((IntPtr)pCloneCommand, (IntPtr)pListOfArray8, commandLine),
+                        ((IntPtr)pRestartStyleHint, (IntPtr)pCard8, [[SMLib.SmRestartNever]])
+                    };
+
+                    var nativeProps = new SMLib.SmProp[props.Length];
+                    var nativePropPointers = new SMLib.SmProp*[props.Length];
+
+                    fixed (SMLib.SmProp* pNativeProps = nativeProps)
+                    {
+                        for (var i = 0; i < props.Length; i++)
+                        {
+                            var (name, type, values) = props[i];
+
+                            var nativeValues = Alloc<SMLib.SmPropValue>(values.Length, out var nativeValuesAddress);
+                            for (var j = 0; j < values.Length; j++)
+                            {
+                                var value = values[j];
+                                value.CopyTo(Alloc<byte>(value.Length, out var nativeValueAddress));
+                                nativeValues[j] = new SMLib.SmPropValue
+                                {
+                                    Length = value.Length,
+                                    Value = nativeValueAddress
+                                };
+                            }
+
+                            nativeProps[i] = new SMLib.SmProp
+                            {
+                                Name = (byte*)name,
+                                Type = (byte*)type,
+                                NumVals = values.Length,
+                                Vals = (SMLib.SmPropValue*)nativeValuesAddress
+                            };
+                            nativePropPointers[i] = pNativeProps + i;
+                        }
+
+                        SMLib.SmcSetProperties(smcConn, props.Length, nativePropPointers);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.TryGet(LogEventLevel.Warning, LogArea.X11Platform)?.Log(this,
+                    "Unable to set the session management properties: {Exception}", e);
+            }
+            finally
+            {
+                foreach (var allocation in allocations)
+                    Marshal.FreeHGlobal(allocation);
+            }
+
+            Span<T> Alloc<T>(int count, out IntPtr address) where T : unmanaged
+            {
+                address = Marshal.AllocHGlobal(Math.Max(count * sizeof(T), 1));
+                allocations.Add(address);
+                return new Span<T>((void*)address, count);
+            }
+        }
+
+        private string GetProgramName()
+        {
+            var program = _platform.Options.SessionManagementProgramName;
+            if (string.IsNullOrEmpty(program))
+                program = Assembly.GetEntryAssembly()?.GetName().Name;
+            if (string.IsNullOrEmpty(program))
+                program = Path.GetFileName(Environment.ProcessPath);
+            if (string.IsNullOrEmpty(program))
+                program = "Avalonia";
+            return program;
+        }
+
+        private static byte[][] GetCommandLine()
+        {
+            // Prefer the real argv: Environment.GetCommandLineArgs() replaces its first element with the managed assembly path.
+            // See https://github.com/dotnet/runtime/pull/131671 (fixed in .NET 11)
+            const string procCmdLinePath = "/proc/self/cmdline";
+
+            if (File.Exists(procCmdLinePath))
+            {
+                try
+                {
+                    var cmdLine = File.ReadAllBytes(procCmdLinePath);
+                    var procArgs = new List<byte[]>();
+                    var start = 0;
+
+                    for (var i = 0; i < cmdLine.Length; i++)
+                    {
+                        if (cmdLine[i] != 0)
+                            continue;
+                        procArgs.Add(cmdLine.AsSpan(start, i - start).ToArray());
+                        start = i + 1;
+                    }
+
+                    if (start < cmdLine.Length)
+                        procArgs.Add(cmdLine.AsSpan(start).ToArray());
+
+                    if (procArgs.Count > 0)
+                        return procArgs.ToArray();
+                }
+                catch (Exception e)
+                {
+                    Logger.TryGet(LogEventLevel.Warning, LogArea.X11Platform)
+                        ?.Log(null, "Unable to read {Path}: {Exception}", procCmdLinePath, e);
+                }
+            }
+
+            var args = Environment.GetCommandLineArgs();
+            var result = new byte[args.Length][];
+            for (var i = 0; i < args.Length; i++)
+                result[i] = Encoding.UTF8.GetBytes(args[i]);
+            return result;
         }
 
         public void Dispose()

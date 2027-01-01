@@ -73,7 +73,12 @@ public partial class LibInputBackend
                                     , InputRoot
                                     , _mousePosition
                                     , new Vector(0, -value)
-                                    , modifiers));
+                                    , modifiers)
+                                {
+                                    PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                                        KnownPointerWheelPlatformDeltaFormats.LibInput,
+                                        new Vector(0, value), PointerWheelPlatformDeltaUnit.Detents)
+                                });
                             }
                             break;
                         case LibInputPointerAxisSource.LIBINPUT_POINTER_AXIS_SOURCE_FINGER:
@@ -89,15 +94,20 @@ public partial class LibInputBackend
             // Hi-Res wheel
             case LibInputEventType.LIBINPUT_EVENT_POINTER_SCROLL_WHEEL:
                 {
-                    var value = new Vector(0,
-                        -libinput_event_pointer_get_scroll_value_v120(pev,
-                            LibInputPointerAxis.LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL) / 120);
+                    var v120 = libinput_event_pointer_get_scroll_value_v120(pev,
+                        LibInputPointerAxis.LIBINPUT_POINTER_AXIS_SCROLL_VERTICAL);
+                    var value = new Vector(0, -v120 / 120);
                     ScheduleInput(new RawMouseWheelEventArgs(_mouse
                         , ts
                         , InputRoot
                         , _mousePosition
                         , value
-                        , modifiers));
+                        , modifiers)
+                    {
+                        PlatformDeltaInfo = new PointerWheelPlatformDeltaInfo(
+                            KnownPointerWheelPlatformDeltaFormats.LibInput,
+                            new Vector(0, v120), PointerWheelPlatformDeltaUnit.Value120)
+                    });
                 }
                 break;
             default:

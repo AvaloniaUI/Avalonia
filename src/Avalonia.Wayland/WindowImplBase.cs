@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Platform;
@@ -31,12 +32,12 @@ internal abstract partial class WindowBaseImpl : IWindowBaseImpl
     protected IInputRoot? InputRoot { get; private set; }
     protected MouseDevice Mouse { get; }
     protected TouchDevice Touch { get; }
-    protected KeyboardDevice Keyboard  { get; }
+    protected KeyboardDevice Keyboard { get; }
     public double RenderScaling { get; set; } = 1;
     protected WaylandCursorImpl? CurrentCursor { get; private set; }
-    protected bool IsEnabled  { get; set; } = true;
-    protected bool IsDisposed  { get; private set; }
-    
+    protected bool IsEnabled { get; set; } = true;
+    protected bool IsDisposed { get; private set; }
+
     internal IReadOnlyList<object> CurrentOutputIds { get; set; } = Array.Empty<object>();
 
     protected WindowBaseImpl(WaylandWorkerClient client)
@@ -231,15 +232,16 @@ internal abstract partial class WindowBaseImpl : IWindowBaseImpl
         {
             if (IsDisposed || InputRoot is null)
                 return;
+ 
+            // Releases and focus loss must clear repeat state even while the owner is disabled.
+            if (HandleKeyboardDispatch(args))
+                return;
 
             if (!Parent.IsEnabled)
             {
                 OnInputWhileDisabled();
                 return;
             }
-
-            if (HandleKeyboardDispatch(args))
-                return;
 
             if (HandleDragDropDispatch(args))
                 return;
@@ -252,8 +254,17 @@ internal abstract partial class WindowBaseImpl : IWindowBaseImpl
             if (HandleDragDropPostDispatch(args))
                 return;
 
-            if (!args.Handled && args is RawKeyEventArgs { KeySymbol: { } text, Type: RawKeyEventType.KeyDown })
-                Parent.Input?.Invoke(new RawTextInputEventArgs(Keyboard, args.Timestamp, InputRoot, text));
+            if (!args.Handled && args is RawKeyEventArgs { KeyText: { } text, Type: RawKeyEventType.KeyDown } && FilterControlChars(text) is { } filtered)
+            {
+                Parent.Input?.Invoke(new RawTextInputEventArgs(Keyboard, args.Timestamp, InputRoot, filtered));
+            }
+        }
+
+        private static string? FilterControlChars(string? text)
+        {
+            if (text is { Length: 1 } && (text[0] < ' ' || text[0] == 0x7f)) // Control codes or DEL
+                return null;
+            return text;
         }
 
         /// <summary>

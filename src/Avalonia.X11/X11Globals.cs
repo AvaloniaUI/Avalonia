@@ -1,23 +1,16 @@
 using System;
-using System.Linq;
-using System.Runtime.InteropServices;
 using static Avalonia.X11.XLib;
 
 namespace Avalonia.X11
 {
     internal unsafe class X11Globals
     {
-        private readonly AvaloniaX11Platform _plat;
-        private readonly int _screenNumber;
         private readonly X11Info _x11;
         private readonly IntPtr _rootWindow;
-        private readonly IntPtr _compositingAtom;
-        
-        private string? _wmName;
-        private IntPtr _compositionAtomOwner;
+        private readonly X11WindowManagerTracker _windowManager;
+        private readonly X11SelectionOwnerTracker _wmSelectionOwner;
+        private readonly X11SelectionOwnerTracker _compositionOwner;
         private bool _isCompositionEnabled;
-        private WindowActivationTrackingMode _activationTrackingMode;
-        private IntPtr[]? _netSupported;
 
         public event Action? WindowManagerChanged;
         public event Action? CompositionChanged;
@@ -36,10 +29,9 @@ namespace Avalonia.X11
 
         public X11Globals(AvaloniaX11Platform plat)
         {
-            _plat = plat;
             _x11 = plat.Info;
-            _screenNumber = XDefaultScreen(_x11.Display);
-            _rootWindow = XRootWindow(_x11.Display, _screenNumber);
+            var screenNumber = XDefaultScreen(_x11.Display);
+            _rootWindow = XRootWindow(_x11.Display, screenNumber);
             plat.Windows[_rootWindow] = new X11WindowInfo(OnRootWindowEvent, null);
             XSelectInput(_x11.Display, _rootWindow,
                 new IntPtr((int)(EventMask.StructureNotifyMask | EventMask.PropertyChangeMask)));
@@ -49,195 +41,56 @@ namespace Avalonia.X11
                 nint supportsDetectable = 0;
                 XkbSetDetectableAutoRepeat(_x11.Display, true, supportsDetectable);
             }
-            
-            _compositingAtom = XInternAtom(_x11.Display, "_NET_WM_CM_S" + _screenNumber, false);
-            OnNewWindowManager();
-            UpdateCompositingAtomOwner();
+
+            _windowManager = new X11WindowManagerTracker(plat, _rootWindow);
+            _windowManager.Changed += OnWindowManagerStateChanged;
+
+            // Not all window managers own WM_Sn, so its owner is only an additional trigger.
+            _wmSelectionOwner = new X11SelectionOwnerTracker(plat,
+                XInternAtom(_x11.Display, "WM_S" + screenNumber, false));
+            _wmSelectionOwner.OwnerChanged += _windowManager.OnWmSelectionOwnerChanged;
+
+            _compositionOwner = new X11SelectionOwnerTracker(plat,
+                XInternAtom(_x11.Display, "_NET_WM_CM_S" + screenNumber, false));
+            _compositionOwner.OwnerChanged += UpdateIsCompositionEnabled;
+            UpdateIsCompositionEnabled();
         }
-        
-        public string? WmName
+
+        public string? WmName => _windowManager.State.Name;
+
+        public bool IsCompositionEnabled => _isCompositionEnabled;
+
+        public WindowActivationTrackingMode ActivationTrackingMode => _windowManager.State.ActivationTrackingMode;
+
+        public IntPtr[]? NetSupported => _windowManager.State.NetSupported;
+
+        private void UpdateIsCompositionEnabled()
         {
-            get => _wmName;
-            private set
+            var isEnabled = _compositionOwner.Owner != IntPtr.Zero;
+            if (_isCompositionEnabled != isEnabled)
             {
-                if (_wmName != value)
-                {
-                    _wmName = value;
-                    WindowManagerChanged?.Invoke();
-                }
+                _isCompositionEnabled = isEnabled;
+                CompositionChanged?.Invoke();
             }
         }
 
-        private IntPtr CompositionAtomOwner
+        private void OnWindowManagerStateChanged(X11WindowManagerTracker.WmState oldState, bool isNewWindowManager)
         {
-            get => _compositionAtomOwner;
-            set
-            {
-                if (_compositionAtomOwner != value)
-                {
-                    _compositionAtomOwner = value;
-                    IsCompositionEnabled = _compositionAtomOwner != IntPtr.Zero;
-                }
-            }
-        }
-
-        public bool IsCompositionEnabled
-        {
-            get => _isCompositionEnabled;
-            set
-            {
-                if (_isCompositionEnabled != value)
-                {
-                    _isCompositionEnabled = value;
-                    CompositionChanged?.Invoke();
-                }
-            }
-        }
-        
-        public WindowActivationTrackingMode ActivationTrackingMode
-        {
-            get => _activationTrackingMode;
-            set
-            {
-                if (_activationTrackingMode != value)
-                {
-                    _activationTrackingMode = value;
-                    WindowActivationTrackingModeChanged?.Invoke();
-                }
-            }
-        }
-
-        public IntPtr[]? NetSupported
-        {
-            get => _netSupported;
-            private set
-            {
-                _netSupported = value;
+            var state = _windowManager.State;
+            if (isNewWindowManager || state.Name != oldState.Name)
+                WindowManagerChanged?.Invoke();
+            if (state.ActivationTrackingMode != oldState.ActivationTrackingMode)
+                WindowActivationTrackingModeChanged?.Invoke();
+            if (isNewWindowManager
+                || !(state.NetSupported ?? []).AsSpan().SequenceEqual(oldState.NetSupported ?? []))
                 NetSupportedChanged?.Invoke();
-            }
-        }
-
-        private IntPtr GetSupportingWmCheck(IntPtr window)
-        {
-            XGetWindowProperty(_x11.Display, _rootWindow, _x11.Atoms._NET_SUPPORTING_WM_CHECK,
-                IntPtr.Zero, new IntPtr(IntPtr.Size), false,
-                _x11.Atoms.WINDOW, out IntPtr actualType, out int actualFormat, out IntPtr nitems,
-                out IntPtr bytesAfter, out IntPtr prop);
-            if (nitems.ToInt32() != 1)
-                return IntPtr.Zero;
-            try
-            {
-                if (actualType != _x11.Atoms.WINDOW)
-                    return IntPtr.Zero;
-                return *(IntPtr*)prop.ToPointer();
-            }
-            finally
-            {
-                XFree(prop);
-            }
-        }
-
-        private void UpdateCompositingAtomOwner()
-        {
-            // This procedure is described in https://tronche.com/gui/x/icccm/sec-2.html#s-2.8
-            
-            // Check the server-side selection owner
-            var newOwner = XGetSelectionOwner(_x11.Display, _compositingAtom);
-            while (CompositionAtomOwner != newOwner)
-            {
-                // We have a new owner, unsubscribe from the previous one first
-                if (CompositionAtomOwner != IntPtr.Zero)
-                {
-                    _plat.Windows.Remove(CompositionAtomOwner);
-                    XSelectInput(_x11.Display, CompositionAtomOwner, IntPtr.Zero);
-                }
-
-                // Set it as the current owner and select input
-                CompositionAtomOwner = newOwner;
-                if (CompositionAtomOwner != IntPtr.Zero)
-                {
-                    _plat.Windows[newOwner] = new X11WindowInfo(HandleCompositionAtomOwnerEvents, null);
-                    XSelectInput(_x11.Display, CompositionAtomOwner, new IntPtr((int)(EventMask.StructureNotifyMask)));
-                }
-                
-                // Check for the new owner again and repeat the procedure if it was changed between XGetSelectionOwner and XSelectInput call
-                newOwner = XGetSelectionOwner(_x11.Display, _compositingAtom);
-            }
-        }
-
-        private void HandleCompositionAtomOwnerEvents(ref XEvent ev)
-        {
-            if(ev.type == XEventName.DestroyNotify)
-                UpdateCompositingAtomOwner();
-        }
-
-        IntPtr GetActiveWm() => GetSupportingWmCheck(_rootWindow) is { } wmWindow
-                                && wmWindow != IntPtr.Zero
-                                && wmWindow == GetSupportingWmCheck(wmWindow)
-            ? wmWindow
-            : IntPtr.Zero;
-        
-        private string? GetWmName(IntPtr wm)
-        {
-            if (wm == IntPtr.Zero)
-                return null;
-            XGetWindowProperty(_x11.Display, wm, _x11.Atoms._NET_WM_NAME,
-                IntPtr.Zero, new IntPtr(0x7fffffff),
-                false, _x11.Atoms.UTF8_STRING, out var actualType, out var actualFormat,
-                out var nitems, out _, out var prop);
-            if (nitems == IntPtr.Zero)
-                return null;
-            try
-            {
-                if (actualFormat != 8)
-                    return null;
-                return Marshal.PtrToStringAnsi(prop, nitems.ToInt32());
-            }
-            finally
-            {
-                XFree(prop);
-            }
-        }
-
-        private WindowActivationTrackingMode GetWindowActivityTrackingMode(IntPtr wm, IntPtr[]? supportedFeatures)
-        {
-            if (Environment.GetEnvironmentVariable("AVALONIA_DEBUG_FORCE_X11_ACTIVATION_TRACKING_MODE") is
-                    { } forcedModeString
-                && Enum.TryParse<WindowActivationTrackingMode>(forcedModeString, true, out var forcedMode))
-                return forcedMode;
-            
-            if (wm == IntPtr.Zero || supportedFeatures == null)
-                return WindowActivationTrackingMode.FocusEvents;
-
-            if (supportedFeatures.Contains(_x11.Atoms._NET_WM_STATE_FOCUSED))
-                return WindowActivationTrackingMode._NET_WM_STATE_FOCUSED;
-            
-            if (supportedFeatures.Contains(_x11.Atoms._NET_ACTIVE_WINDOW))
-                return WindowActivationTrackingMode._NET_ACTIVE_WINDOW;
-            
-            return WindowActivationTrackingMode.FocusEvents;
-        }
-
-        private void OnNewWindowManager()
-        {
-            var wm = GetActiveWm();
-            var supportedFeatures = wm != IntPtr.Zero
-                ? XGetWindowPropertyAsIntPtrArray(_x11.Display, _x11.RootWindow,
-                    _x11.Atoms._NET_SUPPORTED, _x11.Atoms.ATOM)
-                : null;
-            WmName = GetWmName(wm);
-            ActivationTrackingMode = GetWindowActivityTrackingMode(wm, supportedFeatures);
-            NetSupported = supportedFeatures;
         }
         
         private void OnRootWindowEvent(ref XEvent ev)
         {
             if (ev.type == XEventName.PropertyNotify)
             {
-                if (ev.PropertyEvent.atom == _x11.Atoms._NET_SUPPORTING_WM_CHECK)
-                {
-                    OnNewWindowManager();
-                }
+                _windowManager.OnRootPropertyChanged(ev.PropertyEvent.atom);
 
                 if (ev.PropertyEvent.atom == _x11.Atoms._NET_ACTIVE_WINDOW)
                     NetActiveWindowPropertyChanged?.Invoke();
@@ -252,9 +105,11 @@ namespace Avalonia.X11
 
             if (ev.type == XEventName.ClientMessage)
             {
-                if(ev.ClientMessageEvent.message_type == _x11.Atoms.MANAGER
-                    && ev.ClientMessageEvent.ptr2 == _compositingAtom)
-                    UpdateCompositingAtomOwner();
+                if (ev.ClientMessageEvent.message_type == _x11.Atoms.MANAGER)
+                {
+                    _compositionOwner.OnManagerMessage(ev.ClientMessageEvent.ptr2);
+                    _wmSelectionOwner.OnManagerMessage(ev.ClientMessageEvent.ptr2);
+                }
             }
         }
     }

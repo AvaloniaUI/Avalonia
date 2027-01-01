@@ -306,7 +306,8 @@ namespace Avalonia.Controls.Primitives
                     e.KeyModifiers,
                     e.Delta)
                 {
-                    IsInertial = e.IsInertial
+                    IsInertial = e.IsInertial,
+                    PlatformDeltaInfo = e.PlatformDeltaInfo
                 };
                 presenter.RaiseEvent(e);
             }

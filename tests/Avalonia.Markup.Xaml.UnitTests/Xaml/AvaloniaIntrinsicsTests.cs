@@ -57,6 +57,33 @@ public class AvaloniaIntrinsicsTests : XamlTestBase
         Assert.Equal(new[] { new Point(1, 1), new Point(2, 2) }, target.PointsProperty);
     }
 
+    [Theory]
+    [InlineData("1 2 1 2", "1 1 2 2")]
+    [InlineData("1 1 2 2", "1 2 1 2")]
+    [InlineData("1 2 3 4", "1 2 3 4")]
+    [InlineData("0 -0 0 -0", "0 0 -0 -0")]
+    public void Thickness_And_CornerRadius_Preserve_Each_Component(string thickness, string radius)
+    {
+        var xaml = $"""
+            <Border xmlns="https://github.com/avaloniaui" Padding="{thickness}" CornerRadius="{radius}" />
+            """;
+        var border = AvaloniaRuntimeXamlLoader.Parse<Border>(xaml);
+        var t = Thickness.Parse(thickness);
+        var r = CornerRadius.Parse(radius);
+
+        static void AssertComponent(double expected, double actual)
+            => Assert.Equal(BitConverter.DoubleToInt64Bits(expected), BitConverter.DoubleToInt64Bits(actual));
+
+        AssertComponent(t.Left, border.Padding.Left);
+        AssertComponent(t.Top, border.Padding.Top);
+        AssertComponent(t.Right, border.Padding.Right);
+        AssertComponent(t.Bottom, border.Padding.Bottom);
+        AssertComponent(r.TopLeft, border.CornerRadius.TopLeft);
+        AssertComponent(r.TopRight, border.CornerRadius.TopRight);
+        AssertComponent(r.BottomRight, border.CornerRadius.BottomRight);
+        AssertComponent(r.BottomLeft, border.CornerRadius.BottomLeft);
+    }
+
     [Fact]
     public void All_Intrinsics_Report_Errors_If_Failed()
     {

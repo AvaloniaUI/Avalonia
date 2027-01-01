@@ -341,12 +341,12 @@ namespace Avalonia
 
             LogPropertySet(property, value, priority);
 
-            if (value is UnsetValueType)
+            if (IsUnsetValue(value))
             {
                 if (priority == BindingPriority.LocalValue)
                     _values.ClearValue(property);
             }
-            else if (value is not DoNothingType)
+            else if (!IsDoNothing(value))
             {
                 return _values.SetValue(property, value, priority);
             }
@@ -411,11 +411,11 @@ namespace Avalonia
 
             LogPropertySet(property, value, BindingPriority.LocalValue);
 
-            if (value is UnsetValueType)
+            if (IsUnsetValue(value))
             {
                 _values.ClearValue(property);
             }
-            else if (value is not DoNothingType)
+            else if (!IsDoNothing(value))
             {
                 _values.SetCurrentValue(property, value);
             }
@@ -778,11 +778,11 @@ namespace Avalonia
         /// <param name="value">The value.</param>
         internal void SetDirectValueUnchecked<T>(DirectPropertyBase<T> property, T value)
         {
-            if (value is UnsetValueType)
+            if (IsUnsetValue(value))
             {
                 property.InvokeSetter(this, property.GetUnsetValue(this));
             }
-            else if (!(value is DoNothingType))
+            else if (!IsDoNothing(value))
             {
                 property.InvokeSetter(this, value);
             }
@@ -833,6 +833,10 @@ namespace Avalonia
             var description = o as IDescription;
             return description?.Description ?? o.ToString() ?? o.GetType().Name;
         }
+
+        // Both sentinels are classes. Checking IsValueType first avoids a box in ahead-of-time compiled code.
+        private static bool IsUnsetValue<T>(T value) => !typeof(T).IsValueType && value is UnsetValueType;
+        private static bool IsDoNothing<T>(T value) => !typeof(T).IsValueType && value is DoNothingType;
 
         /// <summary>
         /// Logs a property set message.

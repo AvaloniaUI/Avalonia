@@ -72,10 +72,17 @@ namespace Avalonia.Markup.Xaml.XamlIl.CompilerExtensions
             {
                 try
                 {
-                    var thickness = Thickness.Parse(text);
+                    var t = Thickness.Parse(text);
 
-                    result = new AvaloniaXamlIlVectorLikeConstantAstNode(node, types, types.Thickness, types.ThicknessFullConstructor,
-                        new[] { thickness.Left, thickness.Top, thickness.Right, thickness.Bottom });
+                    if (!SameBits(t.Left, t.Right) || !SameBits(t.Top, t.Bottom))
+                        result = new AvaloniaXamlIlVectorLikeConstantAstNode(node, types, type,
+                            types.ThicknessFullConstructor, [t.Left, t.Top, t.Right, t.Bottom]);
+                    else if (!SameBits(t.Left, t.Top))
+                        result = new AvaloniaXamlIlVectorLikeConstantAstNode(node, types, type,
+                            types.ThicknessPairConstructor, [t.Left, t.Top]);
+                    else
+                        result = new AvaloniaXamlIlVectorLikeConstantAstNode(node, types, type,
+                            types.ThicknessUniformConstructor, [t.Left]);
 
                     return true;
                 }
@@ -157,10 +164,17 @@ namespace Avalonia.Markup.Xaml.XamlIl.CompilerExtensions
             {
                 try
                 {
-                    var cornerRadius = CornerRadius.Parse(text);
+                    var r = CornerRadius.Parse(text);
 
-                    result = new AvaloniaXamlIlVectorLikeConstantAstNode(node, types, types.CornerRadius, types.CornerRadiusFullConstructor,
-                        new[] { cornerRadius.TopLeft, cornerRadius.TopRight, cornerRadius.BottomRight, cornerRadius.BottomLeft });
+                    if (!SameBits(r.TopLeft, r.TopRight) || !SameBits(r.BottomLeft, r.BottomRight))
+                        result = new AvaloniaXamlIlVectorLikeConstantAstNode(node, types, type,
+                            types.CornerRadiusFullConstructor, [r.TopLeft, r.TopRight, r.BottomRight, r.BottomLeft]);
+                    else if (!SameBits(r.TopLeft, r.BottomLeft))
+                        result = new AvaloniaXamlIlVectorLikeConstantAstNode(node, types, type,
+                            types.CornerRadiusPairConstructor, [r.TopLeft, r.BottomLeft]);
+                    else
+                        result = new AvaloniaXamlIlVectorLikeConstantAstNode(node, types, type,
+                            types.CornerRadiusUniformConstructor, [r.TopLeft]);
 
                     return true;
                 }
@@ -444,6 +458,10 @@ namespace Avalonia.Markup.Xaml.XamlIl.CompilerExtensions
             result = null;
             return false;
         }
+
+        // Coalescing +0 and -0 changes the sign of the parsed component.
+        private static bool SameBits(double left, double right)
+            => BitConverter.DoubleToInt64Bits(left) == BitConverter.DoubleToInt64Bits(right);
 
         private static IXamlType? GetElementType(IXamlType type)
         {

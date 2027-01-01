@@ -115,7 +115,7 @@ namespace Avalonia.Reactive
 
         protected void PublishNext(T value)
         {
-            if (Volatile.Read(ref _observers) != null)
+            if (Volatile.Read(ref _observers) is { Count: > 0 })
             {
                 IObserver<T>[]? observers = null;
                 int count = 0;

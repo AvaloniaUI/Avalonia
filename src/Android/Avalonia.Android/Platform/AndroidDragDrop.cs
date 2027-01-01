@@ -2,18 +2,17 @@
 using System.Threading.Tasks;
 using Android.App;
 using Android.Views;
-using AndroidX.Core.View;
 using Avalonia.Android.Platform.SkiaPlatform;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 
 namespace Avalonia.Android.Platform
 {
-    internal class AndroidDragDrop : Java.Lang.Object, DragStartHelper.IOnDragStartListener, View.IOnDragListener, IDisposable
+    internal class AndroidDragDrop : Java.Lang.Object, View.IOnDragListener, IDisposable
     {
+        private const DragFlags DragFlags = DragFlags.Global | DragFlags.GlobalUriRead;
         private readonly TopLevelImpl _topLevel;
         private View? _view;
-        private IDataTransfer? _currentDataTransfer;
         private TaskCompletionSource<DragDropEffects>? _currentDragTcs;
         private bool _isInActiveDragDrop;
         private bool _initialEventSent;
@@ -30,9 +29,8 @@ namespace Avalonia.Android.Platform
 
         void IDisposable.Dispose()
         {
-            _currentDragTcs?.SetResult(DragDropEffects.None);
+            _currentDragTcs?.TrySetResult(DragDropEffects.None);
             _currentDragTcs = null;
-            _currentDataTransfer = null;
             _topLevel.View?.SetOnDragListener(null);
             _view = null;
         }
@@ -51,7 +49,7 @@ namespace Avalonia.Android.Platform
 
                         // Android currently doesn't supprt drag effects. Drag and Drop actions are treated as copying, though the drag source
                         // can allow the target to modify the source data. We set our data to read-only.
-                        _currentDragTcs?.SetResult(result ? DragDropEffects.Copy : DragDropEffects.None);
+                        _currentDragTcs?.TrySetResult(result ? DragDropEffects.Copy : DragDropEffects.None);
                         _currentDragTcs = null;
                         break;
                     case DragAction.Entered:
@@ -89,7 +87,6 @@ namespace Avalonia.Android.Platform
                                 return true;
 
                             _lastposition = new PixelPoint((int)ev.GetX(), (int)ev.GetY()).ToPoint(_topLevel.RenderScaling);
-
                             dragEvent = new RawDragEvent(
                                 _dragDropDevice,
                                 _initialEventSent ? RawDragEventType.DragOver : RawDragEventType.DragEnter,
@@ -106,7 +103,7 @@ namespace Avalonia.Android.Platform
                         break;
                     case DragAction.Started:
                         // This event is sent when any drag operation start on the device, including from other apps. Even if the pointer isn't within
-                        // the bounds of the view, the will receive this event.
+                        // the bounds of the view, we will still receive this event.
                         break;
                     case DragAction.Drop:
                         _initialEventSent = false;
@@ -150,37 +147,34 @@ namespace Avalonia.Android.Platform
             return true;
         }
 
-        public bool OnDragStart(View? v, DragStartHelper? helper)
+        public async Task<DragDropEffects> StartDragDrop(IDataTransfer dataTransfer)
         {
-            if (_currentDataTransfer is not { } dataTransfer || _view == null)
-                return false;
-
-            _currentDataTransfer = null;
+            _currentDragTcs?.TrySetResult(DragDropEffects.None);
 
             var clipWrapper = new DataTransferToClipDataWrapper(dataTransfer);
-            var clipData = clipWrapper.GetClipData().GetAwaiter().GetResult();
+            var clipData = await clipWrapper.GetClipData();
             if (clipData == null)
-                return false;
+            {
+                return DragDropEffects.None;
+            }
 
-            var flags = DragFlags.Global | DragFlags.GlobalUriRead;
-
-            return _view.StartDragAndDrop(clipData,
+            var started = _view?.StartDragAndDrop(clipData,
                 new View.DragShadowBuilder(_view),
                 this,
-                (int)flags);
-        }
+                (int)DragFlags);
 
-        public Task<DragDropEffects> StartDragDrop(IDataTransfer dataTransfer)
-        {
-            _currentDragTcs?.SetResult(DragDropEffects.None);
-            _currentDragTcs = new TaskCompletionSource<DragDropEffects>();
-            _currentDataTransfer = dataTransfer;
+            if (started == true)
+            {
+                _currentDragTcs = new TaskCompletionSource<DragDropEffects>();
 
-            var dragHelper = new DragStartHelper(_view, this);
+                var result = await _currentDragTcs.Task;
+                dataTransfer.Dispose();
 
-            dragHelper.Attach();
+                return result;
+            }
 
-            return _currentDragTcs.Task;
+
+            return DragDropEffects.None;
         }
     }
 }

@@ -75,8 +75,10 @@ public class WaylandPlatformOptions
     };
 
     /// <summary>
-    /// Whether to use a dmabuf-based swapchain for GPU rendering. When <c>null</c>, the backend
-    /// decides based on compositor and driver capabilities.
+    /// Whether to use a dmabuf-based swapchain for GPU rendering. When <c>null</c> (the default)
+    /// or <c>false</c>, EGL window surfaces (<c>wl_egl_window</c>) are used. Set to <c>true</c> to
+    /// opt in to the dmabuf swapchain; it is used only when the compositor offers
+    /// <c>zwp_linux_dmabuf_v1</c> version 4 or later, otherwise EGL window surfaces are used.
     /// </summary>
     public bool? UseDmabufSwapchain { get; set; }
 

@@ -180,6 +180,10 @@
         case AutomationList: return @"AXContentList";
         case AutomationListItem: return NSAccessibilityTableRowSubrole;
         case AutomationTabItem: return NSAccessibilityTabButtonSubrole;
+        case AutomationEdit:
+            if (_peer->IsPassword())
+                return NSAccessibilitySecureTextFieldSubrole;
+            break;
     }
 
     auto landmarkType = _peer->GetLandmarkType();
@@ -254,6 +258,11 @@
     }
     
     return [super accessibilityTitle];
+}
+
+- (id)accessibilityTitleUIElement
+{
+    return [AvnAccessibilityElement acquire:_peer->GetLabeledBy()];
 }
 
 - (NSString *)accessibilityHelp
@@ -542,6 +551,10 @@
         return (_peer->IsExpandCollapseProvider() && _peer->ExpandCollapseProvider_GetShowsMenu()) ||
                _peer->HasContextMenu();
     }
+    else if (selector == @selector(accessibilityTitleUIElement))
+    {
+        return _peer->GetLabeledBy() != nullptr;
+    }
     else if (selector == @selector(isAccessibilityExpanded))
     {
         return _peer->IsExpandCollapseProvider();
@@ -655,6 +668,9 @@
             break;
         case ToggleProvider_ToggleState:
             NSAccessibilityPostNotification(self, NSAccessibilityValueChangedNotification);
+            break;
+        case AutomationPeer_IsPassword:
+            NSAccessibilityPostNotification(self, NSAccessibilityLayoutChangedNotification);
             break;
         case ExpandCollapseProvider_ExpandCollapseState:
             NSAccessibilityPostNotification(self, NSAccessibilityValueChangedNotification);
