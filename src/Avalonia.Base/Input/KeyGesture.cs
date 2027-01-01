@@ -58,10 +58,13 @@ namespace Avalonia.Input
         }
 
         public Key Key { get; }
-        
+
         public KeyModifiers KeyModifiers { get; }
 
         public static KeyGesture Parse(string gesture)
+            => Parse(gesture, KeyGestureFormatInfo.Invariant);
+
+        public static KeyGesture Parse(string gesture, KeyGestureFormatInfo formatInfo)
         {
             // string.Split can't be used here because "Ctrl++" is a perfectly valid key gesture
 
@@ -75,13 +78,15 @@ namespace Avalonia.Input
                 var ch = c == gesture.Length ? '\0' : gesture[c];
                 bool isLast = c == gesture.Length;
 
-                if (isLast || (ch == '+' && cstart != c))
+                bool isPlus = (ch == formatInfo.Plus) || (ch == '+');
+
+                if (isLast || (isPlus && cstart != c))
                 {
                     var partSpan = gesture.AsSpan(cstart, c - cstart).Trim();
 
                     if (!TryParseKey(partSpan.ToString(), out key))
                     {
-                        keyModifiers |= ParseModifier(partSpan);
+                        keyModifiers |= ParseModifier(partSpan, formatInfo);
                     }
                     cstart = c + 1;
                 }
@@ -115,11 +120,11 @@ namespace Avalonia.Input
 
             var s = StringBuilderCache.Acquire();
 
-            static void Plus(StringBuilder s)
+            void Plus(StringBuilder s)
             {
                 if (s.Length > 0)
                 {
-                    s.Append("+");
+                    s.Append(formatInfo.Plus);
                 }
             }
 
@@ -173,8 +178,35 @@ namespace Avalonia.Input
             return false;
         }
 
-        private static KeyModifiers ParseModifier(ReadOnlySpan<char> modifier)
+        private static KeyModifiers ParseModifier(ReadOnlySpan<char> modifier, KeyGestureFormatInfo info)
         {
+            if (modifier.IsWhiteSpace())
+            {
+                return KeyModifiers.None;
+            }
+
+            // FormatInfo-specific
+            if (modifier.Equals(info.Meta, StringComparison.OrdinalIgnoreCase))
+            {
+                return KeyModifiers.Meta;
+            }
+
+            if (modifier.Equals(info.Ctrl, StringComparison.OrdinalIgnoreCase))
+            {
+                return KeyModifiers.Control;
+            }
+
+            if (modifier.Equals(info.Alt, StringComparison.OrdinalIgnoreCase))
+            {
+                return KeyModifiers.Alt;
+            }
+
+            if (modifier.Equals(info.Shift, StringComparison.OrdinalIgnoreCase))
+            {
+                return KeyModifiers.Shift;
+            }
+
+            // Fallback/common
             if (modifier.Equals("ctrl".AsSpan(), StringComparison.OrdinalIgnoreCase))
             {
                 return KeyModifiers.Control;
