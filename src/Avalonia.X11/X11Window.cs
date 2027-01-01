@@ -1078,10 +1078,10 @@ namespace Avalonia.X11
                         
                         if (moveResizeSide.HasValue)
                         {
-                            var pos = GetCursorPos(_x11);
+                            var pos = PointToScreen(mouse.Position);
                             XUngrabPointer(_x11.Display, IntPtr.Zero);
                             SendNetWMMessage(_x11.Atoms._NET_WM_MOVERESIZE,
-                                (IntPtr)pos.x, (IntPtr)pos.y,
+                                (IntPtr)pos.X, (IntPtr)pos.Y,
                                 (IntPtr)moveResizeSide.Value,
                                 (IntPtr)1, (IntPtr)1);
                             return;
@@ -1543,9 +1543,9 @@ namespace Avalonia.X11
 
         private void BeginMoveResize(NetWmMoveResize side, PointerPressedEventArgs e)
         {
-            var pos = GetCursorPos(_x11);
+            var pos = PointToScreen(e.GetPosition(null));
             XUngrabPointer(_x11.Display, new IntPtr(0));
-            SendNetWMMessage (_x11.Atoms._NET_WM_MOVERESIZE, (IntPtr) pos.x, (IntPtr) pos.y,
+            SendNetWMMessage (_x11.Atoms._NET_WM_MOVERESIZE, (IntPtr) pos.X, (IntPtr) pos.Y,
                 (IntPtr) side,
                 (IntPtr) 1, (IntPtr)1); // left button
                 
