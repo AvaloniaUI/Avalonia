@@ -118,7 +118,7 @@ namespace Avalonia.Media.Transformation
                     part = part.Slice(0, unitIndex);
                 }
 
-                var value = double.Parse(part.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture);
+                var value = double.Parse(part, NumberStyles.Float, CultureInfo.InvariantCulture);
 
                 return new UnitValue(unit, value);
             }

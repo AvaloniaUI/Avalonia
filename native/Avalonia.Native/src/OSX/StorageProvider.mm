@@ -7,7 +7,7 @@ const int kFileTypePopupTag = 10975;
 
 // Target for NSPopupButton control in file dialog's accessory view.
 // ExtensionDropdownHandler is copied from Chromium MIT code of select_file_dialog_bridge
-@interface ExtensionDropdownHandler : NSObject {
+@interface AVNExtensionDropdownHandler : NSObject {
  @private
   // The file dialog to which this target object corresponds. Weak reference
   // since the dialog_ will stay alive longer than this object.
@@ -32,7 +32,7 @@ const int kFileTypePopupTag = 10975;
 @end
 
 
-@implementation ExtensionDropdownHandler
+@implementation AVNExtensionDropdownHandler
 
 - (instancetype)initWithDialog:(NSSavePanel*)dialog
                  fileTypeLists:(NSArray<NSArray<NSString*>*>*)fileTypeLists {
@@ -66,7 +66,7 @@ const int kFileTypePopupTag = 10975;
 
 class StorageProvider : public ComSingleObject<IAvnStorageProvider, &IID_IAvnStorageProvider>
 {
-    ExtensionDropdownHandler* __strong _extension_dropdown_handler;
+    AVNExtensionDropdownHandler* __strong _extension_dropdown_handler;
     
 public:
     FORWARD_IUNKNOWN()
@@ -598,10 +598,10 @@ private:
             return;
 
         if (@available(macOS 11, *))
-            _extension_dropdown_handler = [[ExtensionDropdownHandler alloc] initWithDialog:panel
+            _extension_dropdown_handler = [[AVNExtensionDropdownHandler alloc] initWithDialog:panel
                                                                           fileUTTypeLists:file_uttype_lists];
         else
-            _extension_dropdown_handler = [[ExtensionDropdownHandler alloc] initWithDialog:panel
+            _extension_dropdown_handler = [[AVNExtensionDropdownHandler alloc] initWithDialog:panel
                                                                             fileTypeLists:file_type_lists];
         
         [popup setTarget: _extension_dropdown_handler];
