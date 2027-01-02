@@ -338,6 +338,23 @@ namespace Avalonia.Automation.Peers
         /// </remarks>
         public int GetHeadingLevel() => GetHeadingLevelCore();
 
+        /// <summary>
+        /// Gets the one-based position of the element within its set, or -1 if it is not part of a set.
+        /// </summary>
+        /// <remarks>
+        /// Exposed as <c>UIA_PositionInSetPropertyId</c> on Windows and as the AT-SPI
+        /// <c>posinset</c> attribute on Linux.
+        /// </remarks>
+        public int GetPositionInSet() => GetPositionInSetCore();
+
+        /// <summary>
+        /// Gets the number of elements in the element's set, or -1 if it is not part of a set.
+        /// </summary>
+        /// <remarks>
+        /// Exposed as <c>UIA_SizeOfSetPropertyId</c> on Windows and as the AT-SPI
+        /// <c>setsize</c> attribute on Linux.
+        /// </remarks>
+        public int GetSizeOfSet() => GetSizeOfSetCore();
 
         /// <summary>
         /// Gets the item type that is associated with this automation peer.
@@ -641,6 +658,8 @@ namespace Avalonia.Automation.Peers
         protected virtual string? GetPlaceholderTextCore() => null;
         protected virtual AutomationLandmarkType? GetLandmarkTypeCore() => null;
         protected virtual int GetHeadingLevelCore() => 0;
+        protected virtual int GetPositionInSetCore() => -1;
+        protected virtual int GetSizeOfSetCore() => -1;
         protected virtual string? GetItemTypeCore() => null;
         protected virtual string? GetItemStatusCore() => null;
         protected abstract AutomationPeer? GetParentCore();

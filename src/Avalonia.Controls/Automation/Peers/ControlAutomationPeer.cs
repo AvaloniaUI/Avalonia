@@ -116,6 +116,25 @@ namespace Avalonia.Automation.Peers
 
             return result;
         }
+
+        protected override int GetPositionInSetCore()
+        {
+            if (Owner.IsSet(AutomationProperties.PositionInSetProperty))
+                return AutomationProperties.GetPositionInSet(Owner);
+
+            var itemsControl = ItemsControl.ItemsControlFromItemContainer(Owner);
+            var index = itemsControl?.IndexFromContainer(Owner) ?? -1;
+            return index >= 0 ? index + 1 : -1;
+        }
+
+        protected override int GetSizeOfSetCore()
+        {
+            if (Owner.IsSet(AutomationProperties.SizeOfSetProperty))
+                return AutomationProperties.GetSizeOfSet(Owner);
+
+            return ItemsControl.ItemsControlFromItemContainer(Owner)?.ItemCount ?? -1;
+        }
+
         protected override string? GetHelpTextCore()
         {
             var result = AutomationProperties.GetHelpText(Owner);

@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
@@ -36,6 +37,27 @@ public class AutomationNodeTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal(ToggleState.On, state);
+    }
+
+    [Fact]
+    public async Task Reports_Position_And_Size_Of_Set_Properties()
+    {
+        var (node, positionProperty, sizeProperty) = await Dispatcher.UIThread.InvokeAsync(
+            () =>
+            {
+                var control = new ListBoxItem();
+                AutomationProperties.SetPositionInSet(control, 2);
+                AutomationProperties.SetSizeOfSet(control, 5);
+                return (
+                    new AutomationNode(new ControlAutomationPeer(control)),
+                    (int)UIA.UiaPropertyId.PositionInSet,
+                    (int)UIA.UiaPropertyId.SizeOfSet);
+            },
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, node.GetPropertyValue(positionProperty));
+        Assert.Equal(5, node.GetPropertyValue(sizeProperty));
     }
 
     [Fact]
