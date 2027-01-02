@@ -45,6 +45,27 @@ public class AutomationNodeTests
     }
 
     [Fact]
+    public async Task Reports_Position_And_Size_Of_Set_Properties()
+    {
+        var (node, positionProperty, sizeProperty) = await Dispatcher.UIThread.InvokeAsync(
+            () =>
+            {
+                var control = new ListBoxItem();
+                AutomationProperties.SetPositionInSet(control, 2);
+                AutomationProperties.SetSizeOfSet(control, 5);
+                return (
+                    new AutomationNode(new ControlAutomationPeer(control)),
+                    (int)UIA.UiaPropertyId.PositionInSet,
+                    (int)UIA.UiaPropertyId.SizeOfSet);
+            },
+            DispatcherPriority.Normal,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, node.GetPropertyValue(positionProperty));
+        Assert.Equal(5, node.GetPropertyValue(sizeProperty));
+    }
+
+    [Fact]
     public async Task Invoke_Returns_Without_Waiting_For_Click_Handler_Running_Nested_Frame()
     {
         var clicked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

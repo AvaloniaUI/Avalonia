@@ -141,6 +141,8 @@ namespace Avalonia.Win32.Automation
                 UiaPropertyId.LandmarkType => InvokeSync(() => ToUiaLandmarkType(Peer.GetLandmarkType())),
                 UiaPropertyId.LocalizedLandmarkType => InvokeSync(() => ToUiaLocalizedLandmarkType(Peer.GetLandmarkType())),
                 UiaPropertyId.HeadingLevel => InvokeSync(() => ToUiaHeadingLevel(Peer.GetHeadingLevel())),
+                UiaPropertyId.PositionInSet => InvokeSync(() => Peer.GetPositionInSet()) is var position && position > 0 ? position : null,
+                UiaPropertyId.SizeOfSet => InvokeSync(() => Peer.GetSizeOfSet()) is var size && size > 0 ? size : null,
                 UiaPropertyId.LiveSetting => InvokeSync(() => ToUiaLiveSetting(Peer.GetLiveSetting())),
                 UiaPropertyId.PositionInSet => InvokeSync(() => ToUiaPositionOrSizeOfSet(Peer.GetPositionInSet())),
                 UiaPropertyId.SizeOfSet => InvokeSync(() => ToUiaPositionOrSizeOfSet(Peer.GetSizeOfSet())),

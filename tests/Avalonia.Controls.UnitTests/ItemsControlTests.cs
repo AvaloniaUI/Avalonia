@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Linq;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Collections;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
@@ -957,6 +959,37 @@ namespace Avalonia.Controls.UnitTests
 
             Assert.Equal(2, result.Count);
             Assert.Equal(target.GetRealizedContainers().Skip(2), result);
+        }
+
+        [Fact]
+        public void Automation_Peer_Reports_Item_Position_And_Set_Size()
+        {
+            using var app = Start();
+            var target = CreateTarget(items: new[] { "Foo", "Bar", "Baz" });
+            var containers = target.GetRealizedContainers().ToArray();
+            var peers = containers.Select(ControlAutomationPeer.CreatePeerForElement).ToArray();
+
+            Assert.Equal(new[] { 1, 2, 3 }, peers.Select(x => x.GetPositionInSet()));
+            Assert.All(peers, x => Assert.Equal(3, x.GetSizeOfSet()));
+
+            target.Items.Insert(0, "Qux");
+
+            Assert.Equal(new[] { 2, 3, 4 }, peers.Select(x => x.GetPositionInSet()));
+            Assert.All(peers, x => Assert.Equal(4, x.GetSizeOfSet()));
+        }
+
+        [Fact]
+        public void Explicit_Automation_Position_And_Size_Override_Item_Set()
+        {
+            using var app = Start();
+            var target = CreateTarget(items: new[] { "Foo", "Bar" });
+            var container = target.ContainerFromIndex(1)!;
+            var peer = ControlAutomationPeer.CreatePeerForElement(container);
+            AutomationProperties.SetPositionInSet(container, 7);
+            AutomationProperties.SetSizeOfSet(container, 12);
+
+            Assert.Equal(7, peer.GetPositionInSet());
+            Assert.Equal(12, peer.GetSizeOfSet());
         }
 
         [Fact]
